@@ -38,7 +38,7 @@ public class FightMonsterPortraitPanelBuilderTests(ITestOutputHelper outputHelpe
         panel[0].ShouldBe(@"┌────────────────┐");
         panel[1].ShouldBe(@"│                │");
         panel[2].ShouldBe(@"│     5/6 HP     │");
-        panel[3].ShouldBe(@"│                │");
+        terminal.StripAnsi(panel[3]).ShouldBe(@"│  ████████████  │");
         // Art rows carry embedded SGR from .ans when ANSI is on; compare visible glyphs only.
         terminal.StripAnsi(panel[4]).ShouldBe(@"│     .-----.    │");
         terminal.StripAnsi(panel[5]).ShouldBe(@"│     o    o     │");

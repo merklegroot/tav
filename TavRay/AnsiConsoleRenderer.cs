@@ -7,6 +7,8 @@ namespace TavRay;
 /// <summary>Parses common ANSI SGR sequences and draws text with the font supplied by <see cref="RayMonoFont"/>.</summary>
 internal static class AnsiConsoleRenderer
 {
+    private const int FullBlockCodepoint = 0x2588;
+
     private static readonly Color DefaultFg = new((byte)220, (byte)220, (byte)220, (byte)255);
 
     /// <summary>Draws a multi-line snapshot with margins; clips to the given area.</summary>
@@ -78,11 +80,33 @@ internal static class AnsiConsoleRenderer
             int ch = char.ConvertToUtf32(line, i);
             int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
             string glyph = line.Substring(i, adv);
-            x += Raylib.MeasureTextEx(font, glyph, fontSize, spacing).X;
+            x += MeasureGlyphWidth(font, glyph, fontSize, spacing);
             i += adv;
         }
 
         return x;
+    }
+
+    private static float MeasureCellHeight(Font font, float fontSize, float spacing)
+    {
+        float h = Raylib.MeasureTextEx(font, "Mg", fontSize, spacing).Y;
+        if (h < 1f)
+            h = fontSize * 1.15f;
+        return h;
+    }
+
+    private static float MeasureGlyphWidth(Font font, string glyph, float fontSize, float spacing) =>
+        Raylib.MeasureTextEx(font, glyph, fontSize, spacing).X;
+
+    private static void DrawFullBlock(Font font, float x, float y, float fontSize, float spacing, Color color, Rectangle clip)
+    {
+        float w = MeasureGlyphWidth(font, "\u2588", fontSize, spacing);
+        float h = MeasureCellHeight(font, fontSize, spacing);
+        var rect = new Rectangle(x, y, w, h);
+        if (rect.X >= clip.X + clip.Width || rect.X + rect.Width <= clip.X)
+            return;
+
+        Raylib.DrawRectangleRec(rect, color);
     }
 
     private static void DrawLine(
@@ -112,10 +136,13 @@ internal static class AnsiConsoleRenderer
             int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
             string glyph = line.Substring(i, adv);
             Color drawColor = dim ? DimColor(fg) : fg;
-            if (x <= clip.X + clip.Width && x + Raylib.MeasureTextEx(font, glyph, fontSize, spacing).X >= clip.X)
+            float glyphWidth = MeasureGlyphWidth(font, glyph, fontSize, spacing);
+            if (ch == FullBlockCodepoint)
+                DrawFullBlock(font, x, y, fontSize, spacing, drawColor, clip);
+            else if (x <= clip.X + clip.Width && x + glyphWidth >= clip.X)
                 Raylib.DrawTextEx(font, glyph, new Vector2(x, y), fontSize, spacing, drawColor);
 
-            x += Raylib.MeasureTextEx(font, glyph, fontSize, spacing).X;
+            x += glyphWidth;
             i += adv;
         }
     }
