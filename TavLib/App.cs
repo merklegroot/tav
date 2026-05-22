@@ -103,8 +103,9 @@ public class App(
 
         int rowCount = 1 + blankLinesAfterTitle + bodyRows + (trailingBlankLine ? 1 : 0);
         var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console);
-        buffer.DrawText(0, 0, AdventureLayout.BuildTitleBar(terminal, title, state, screenWidth, arm));
-        for (int b = 0; b < blankLinesAfterTitle; b++)
+        buffer.DrawText(0, 0, AdventureLayout.BuildTitleBarFirstRow(terminal, title, state, screenWidth, arm));
+        buffer.DrawText(0, 1, AdventureLayout.BuildTitleBarSecondRow(terminal, state, screenWidth, arm));
+        for (int b = 1; b < blankLinesAfterTitle; b++)
             buffer.DrawText(0, 1 + b, "");
 
         int bodyY = 1 + blankLinesAfterTitle;
@@ -252,9 +253,14 @@ public class App(
         const int rightPanelTopOffset = 1; // fixed: match main view
         int H = Math.Max(newLeft.Count, rightPanelTopOffset + panelRows);
 
-        string titleBar = AdventureLayout.BuildTitleBar(
+        string titleBarFirst = AdventureLayout.BuildTitleBarFirstRow(
             terminal,
             "== Adventure Game ==",
+            afterNavigate,
+            screenWidth,
+            EquippedArmorRating(afterNavigate));
+        string titleBarSecond = AdventureLayout.BuildTitleBarSecondRow(
+            terminal,
             afterNavigate,
             screenWidth,
             EquippedArmorRating(afterNavigate));
@@ -281,8 +287,8 @@ public class App(
         {
             double t = frames <= 1 ? 1 : f / (double)(frames - 1);
             var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console);
-            buffer.DrawText(0, 0, titleBar);
-            buffer.DrawText(0, 1, "");
+            buffer.DrawText(0, 0, titleBarFirst);
+            buffer.DrawText(0, 1, titleBarSecond);
 
             // North: new map above old in the strip; scroll down. South: old above new; scroll down.
             // One hallway row sits between the two room panels (only during this animation).
@@ -392,13 +398,21 @@ public class App(
     /// <summary>Full-width title line: screen title (left) and HP, gold, armor (right), matching the adventure view.</summary>
     private void WriteFullWidthTitleBar(string screenTitle, GameState state)
     {
+        int w = AdventureLayout.ScreenWidth;
+        int arm = EquippedArmorRating(state);
         console.WriteLine(
-            AdventureLayout.BuildTitleBar(
+            AdventureLayout.BuildTitleBarFirstRow(
                 terminal,
                 screenTitle,
                 state,
-                AdventureLayout.ScreenWidth,
-                EquippedArmorRating(state)));
+                w,
+                arm));
+        console.WriteLine(
+            AdventureLayout.BuildTitleBarSecondRow(
+                terminal,
+                state,
+                w,
+                arm));
     }
 
     private string FormatGroundStackLine(GroundItemStack stack)

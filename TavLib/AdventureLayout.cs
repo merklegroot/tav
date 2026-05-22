@@ -22,6 +22,9 @@ public static class AdventureLayout
 
     public const int ScreenWidth = LeftColumnWidth + Gap + PortraitCardOuterWidth;
 
+    /// <summary>Segment count for HP bars in the title row and monster portrait.</summary>
+    public const int HealthBarWidth = 12;
+
     /// <summary>First column of the right panel in wide layout (map, portrait, compass).</summary>
     public const int RightPanelStartX = LeftColumnWidth + Gap;
 
@@ -132,7 +135,7 @@ public static class AdventureLayout
         return lines;
     }
 
-    public static string BuildTitleBar(
+    public static string BuildTitleBarFirstRow(
         ITerminal t,
         string screenTitle,
         GameState state,
@@ -140,19 +143,59 @@ public static class AdventureLayout
         int equippedArmorRating)
     {
         string left = t.Title(screenTitle);
-        string right = t.HpStatus(state.HitPoints, state.MaxHitPoints)
+        string bar = BuildHealthBar(t, state.HitPoints, state.MaxHitPoints);
+        int barStart = TitleBarStatsStartColumn(t, state, screenWidth, equippedArmorRating);
+
+        int leftV = t.VisibleLength(left);
+        int pad = leftV >= barStart ? 1 : barStart - leftV;
+        return PadRightVisual(t, left + new string(' ', pad) + bar, screenWidth);
+    }
+
+    public static string BuildTitleBarSecondRow(
+        ITerminal t,
+        GameState state,
+        int screenWidth,
+        int equippedArmorRating)
+    {
+        string stats = BuildTitleBarStatsContent(t, state, equippedArmorRating);
+        int start = TitleBarStatsStartColumn(t, state, screenWidth, equippedArmorRating);
+        return PadRightVisual(t, new string(' ', start) + stats, screenWidth);
+    }
+
+    private static string BuildTitleBarStatsContent(ITerminal t, GameState state, int equippedArmorRating)
+    {
+        string stats = t.HpStatus(state.HitPoints, state.MaxHitPoints)
                        + t.Muted("  Gold: ")
                        + t.Gold(state.Gold.ToString())
                        + PlayerLeveling.BuildXpTitleFragment(t, state);
         if (equippedArmorRating > 0)
-        {
-            right += t.Muted("  Armor ") + t.Accent(equippedArmorRating.ToString());
-        }
+            stats += t.Muted("  Armor ") + t.Accent(equippedArmorRating.ToString());
+        return stats;
+    }
 
-        int leftV = t.VisibleLength(left);
-        int rightV = t.VisibleLength(right);
-        int spaces = Math.Max(1, screenWidth - leftV - rightV);
-        return PadRightVisual(t, left + new string(' ', spaces) + right, screenWidth);
+    private static int TitleBarStatsStartColumn(ITerminal t, GameState state, int screenWidth, int equippedArmorRating)
+    {
+        string stats = BuildTitleBarStatsContent(t, state, equippedArmorRating);
+        return screenWidth - t.VisibleLength(stats);
+    }
+
+    public static string BuildHealthBar(ITerminal t, int currentHp, int maxHp, int barWidth = HealthBarWidth)
+    {
+        if (maxHp <= 0)
+            return "";
+
+        int shown = Math.Max(0, currentHp);
+        int filled = (int)Math.Round((double)shown / maxHp * barWidth);
+        filled = Math.Clamp(filled, 0, barWidth);
+        int empty = barWidth - filled;
+        string filledGlyphs = new string('█', filled);
+        string emptyGlyphs = new string('█', empty);
+        if (!t.UseAnsi)
+            return filledGlyphs + emptyGlyphs;
+
+        double ratio = (double)shown / maxHp;
+        string fillOpen = ratio <= 0.25 ? "\x1b[91m" : ratio <= 0.5 ? "\x1b[93m" : "\x1b[92m";
+        return fillOpen + filledGlyphs + t.Reset + t.Muted(emptyGlyphs);
     }
 
     public static List<string> BuildLeftColumnLines(ITerminal t, GameState state, int leftColWidth)
@@ -595,7 +638,8 @@ public static class AdventureLayout
         int panelOuter = MapPanelOuterWidth;
         int screenWidth = ScreenWidth;
 
-        string titleBar = BuildTitleBar(t, "== Adventure Game ==", state, screenWidth, equippedArmorRating);
+        string titleBarFirst = BuildTitleBarFirstRow(t, "== Adventure Game ==", state, screenWidth, equippedArmorRating);
+        string titleBarSecond = BuildTitleBarSecondRow(t, state, screenWidth, equippedArmorRating);
         var leftLines = BuildMainViewLeftPanelLines(t, state, menuItems, leftColWidth);
 
         bool showCompass = menuItems.Count > 0;
@@ -603,8 +647,8 @@ public static class AdventureLayout
             ? BuildMainViewRightPanel(t, state.CurrentRoom, panelOuter, isCurrentRoom: true)
             : BuildRoomPanel(t, state.CurrentRoom, panelOuter, isCurrentRoom: true);
 
-        buffer.DrawText(0, 0, titleBar);
-        buffer.DrawText(0, 1, "");
+        buffer.DrawText(0, 0, titleBarFirst);
+        buffer.DrawText(0, 1, titleBarSecond);
 
         if (CanUseWideLayout(console, screenWidth))
         {

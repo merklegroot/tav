@@ -39,7 +39,10 @@ public static class FightMonsterPortraitPanelBuilder
     {
         int shown = Math.Max(0, currentHp);
         string hpLine = AdventureLayout.CenterVisual(terminal, terminal.Combat($"{shown}/{monster.HitPoints} HP"), innerWidth);
-        string barLine = BuildHealthBarLine(terminal, shown, monster.HitPoints, innerWidth);
+        string barLine = AdventureLayout.CenterVisual(
+            terminal,
+            AdventureLayout.BuildHealthBar(terminal, shown, monster.HitPoints),
+            innerWidth);
         var lines = new List<string> { hpLine, barLine };
         lines.AddRange(monsterImages.Lines(monster.Id).Select(line => StyleMonsterPortraitLine(terminal, line, silhouetteArt)));
         lines.Add("");
@@ -47,37 +50,6 @@ public static class FightMonsterPortraitPanelBuilder
         int tier = Math.Clamp(monster.DifficultyRating, 1, 5);
         lines.Add(AdventureLayout.CenterVisual(terminal, terminal.Muted($"Threat {tier}/5"), innerWidth));
         return lines;
-    }
-
-    private const int HealthBarWidth = 12;
-
-    private static string BuildHealthBarLine(ITerminal terminal, int currentHp, int maxHp, int innerWidth)
-    {
-        if (maxHp <= 0)
-            return AdventureLayout.CenterVisual(terminal, "", innerWidth);
-
-        int filled = (int)Math.Round((double)currentHp / maxHp * HealthBarWidth);
-        filled = Math.Clamp(filled, 0, HealthBarWidth);
-        int empty = HealthBarWidth - filled;
-        string bar = StyleHealthBarSegments(terminal, filled, empty, currentHp, maxHp);
-        return AdventureLayout.CenterVisual(terminal, bar, innerWidth);
-    }
-
-    private static string StyleHealthBarSegments(
-        ITerminal terminal,
-        int filled,
-        int empty,
-        int currentHp,
-        int maxHp)
-    {
-        string filledGlyphs = new string('█', filled);
-        string emptyGlyphs = new string('█', empty);
-        if (!terminal.UseAnsi)
-            return filledGlyphs + emptyGlyphs;
-
-        double ratio = (double)currentHp / maxHp;
-        string fillOpen = ratio <= 0.25 ? "\x1b[91m" : ratio <= 0.5 ? "\x1b[93m" : "\x1b[92m";
-        return fillOpen + filledGlyphs + terminal.Reset + terminal.Muted(emptyGlyphs);
     }
 
     /// <summary>Same convention as <see cref="InventoryManipulativePortraitPanelBuilder"/>: embedded SGR in <c>.ans</c> lines when ANSI is on; strip for plain output.</summary>
