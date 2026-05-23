@@ -33,4 +33,11 @@ public class ConsoleWrapper : IConsoleWrapper
     }
 
     public void FlushOutput() => Console.Out.Flush();
+
+    public bool SupportsSubCellPlayer => false;
+
+    public void SetActionRpgOverlay(float? playerX, float? playerY, int arenaWidth, int arenaHeight, int arenaLeft)
+    {
+        // Classic console has no sub-cell drawing; the baked '@' in the text is used instead.
+    }
 }

@@ -38,7 +38,12 @@ public partial class App(
         {
             if (actionRpgMode)
             {
-                if (RunActionRpg(roomsById, monstersById, snapshotExitAfterFirstFrame))
+                bool shouldExitGame = RunActionRpg(roomsById, monstersById, snapshotExitAfterFirstFrame);
+
+                // The action-rpg overlay (if any) is no longer valid for subsequent classic frames or on exit.
+                console.SetActionRpgOverlay(null, null, 0, 0, 0);
+
+                if (shouldExitGame)
                     break;
 
                 actionRpgMode = false;

@@ -32,7 +32,7 @@ public class ActionRpgArena
         return _exitAt[y, x];
     }
 
-    public static (ActionRpgArena Arena, int StartX, int StartY) Create(Room room, ActionRpgDirection? enteredFrom)
+    public static (ActionRpgArena Arena, float StartX, float StartY) Create(Room room, ActionRpgDirection? enteredFrom)
     {
         var walkable = new bool[Height, Width];
         var exitAt = new char?[Height, Width];
@@ -67,7 +67,7 @@ public class ActionRpgArena
         if (HasExit(room, 'e'))
             MarkDoor(walkable, exitAt, Width - 1, midY, 'e');
 
-        (int startX, int startY) = enteredFrom switch
+        (int sx, int sy) = enteredFrom switch
         {
             ActionRpgDirection.North => (midX, 1),
             ActionRpgDirection.South => (midX, Height - 2),
@@ -75,6 +75,9 @@ public class ActionRpgArena
             ActionRpgDirection.East => (Width - 2, midY),
             _ => (midX, midY),
         };
+
+        float startX = sx;
+        float startY = sy;
 
         return (new ActionRpgArena(walkable, exitAt), startX, startY);
     }

@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 using Raylib_cs;
 using Tav;
@@ -49,6 +50,13 @@ public class RayConsoleWrapper : IConsoleWrapper
     private bool? _cursorVisibleRequest;
     private readonly Queue<ConsoleKeyInfo> _keys = new();
     private readonly HashSet<char> _heldMovementKeys = new();
+
+    // Action-rpg smooth overlay state (set by game thread, read on main draw thread)
+    private float? _arpgPlayerX;
+    private float? _arpgPlayerY;
+    private int _arpgArenaWidth;
+    private int _arpgArenaHeight;
+    private int _arpgArenaLeft;
 
     public bool IsOutputRedirected => false;
 
@@ -152,6 +160,20 @@ public class RayConsoleWrapper : IConsoleWrapper
             return _presented.Length > 0 ? _presented : _buffer.ToString();
     }
 
+    public bool SupportsSubCellPlayer => true;
+
+    public void SetActionRpgOverlay(float? playerX, float? playerY, int arenaWidth, int arenaHeight, int arenaLeft)
+    {
+        lock (_ioLock)
+        {
+            _arpgPlayerX = playerX;
+            _arpgPlayerY = playerY;
+            _arpgArenaWidth = arenaWidth;
+            _arpgArenaHeight = arenaHeight;
+            _arpgArenaLeft = arenaLeft;
+        }
+    }
+
     /// <summary>Main-thread only: call right after <c>EndDrawing</c> (after raylib’s internal <c>PollInputEvents</c>).</summary>
     public void CollectInputAfterPresent()
     {
@@ -185,6 +207,104 @@ public class RayConsoleWrapper : IConsoleWrapper
             surface = _presented;
 
         AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea);
+
+        DrawActionRpgPlayerOverlayIfNeeded(surface, RayMonoFont.Font, contentArea);
+    }
+
+    private void DrawActionRpgPlayerOverlayIfNeeded(string surface, Font font, Rectangle contentArea)
+    {
+        float? px, py;
+        int aw, ah, aleft;
+        lock (_ioLock)
+        {
+            px = _arpgPlayerX;
+            py = _arpgPlayerY;
+            aw = _arpgArenaWidth;
+            ah = _arpgArenaHeight;
+            aleft = _arpgArenaLeft;
+        }
+
+        if (px is not float playerX || py is not float playerY || aw <= 0 || ah <= 0)
+            return;
+
+        if (string.IsNullOrEmpty(surface))
+            return;
+
+        string[] lines = surface.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        const float spacing = 1f;
+
+        float fontSize = AnsiConsoleRenderer.ComputeFontSize(font, lines, contentArea, spacing);
+        float lineH = AnsiConsoleRenderer.MeasureCellHeight(font, fontSize, spacing);
+        if (lineH < 1f)
+            lineH = fontSize * 1.15f;
+
+        float cellW = AnsiConsoleRenderer.MeasureGlyphWidth(font, ".", fontSize, spacing);
+        if (cellW < 0.5f)
+            cellW = fontSize * 0.6f; // fallback for degenerate fonts
+
+        // Find the first line in the source whose centered arena slice (after stripping ANSI)
+        // contains only arena tile glyphs. This works because the emitted rows are full-width
+        // (trailing spaces for the right side of the layout), so we inspect the fixed column
+        // range [aleft .. aleft+aw) rather than relying on total line length.
+        int arenaTopSrc = -1;
+        var arenaGlyphs = new System.Collections.Generic.HashSet<char> { ' ', '.', '#', '+', '@' };
+        for (int li = 0; li < lines.Length; li++)
+        {
+            string vis = AnsiConsoleRenderer.StripAnsi(lines[li]);
+            if (aleft >= 0 && aleft + aw <= vis.Length)
+            {
+                bool looksLikeArena = true;
+                for (int k = 0; k < aw; k++)
+                {
+                    char c = vis[aleft + k];
+                    if (!arenaGlyphs.Contains(c))
+                    {
+                        looksLikeArena = false;
+                        break;
+                    }
+                }
+                if (looksLikeArena)
+                {
+                    arenaTopSrc = li;
+                    break;
+                }
+            }
+        }
+
+        if (arenaTopSrc < 0)
+            return; // not an action-rpg frame or layout didn't match
+
+        // Same tail selection DrawScreen uses
+        int maxLines = Math.Max(1, (int)Math.Floor(contentArea.Height / lineH));
+        int startSrc = Math.Max(0, lines.Length - maxLines);
+
+        int playerCellX = (int)(playerX + 0.5f);
+        int playerCellY = (int)(playerY + 0.5f);
+        int playerSrcRow = arenaTopSrc + playerCellY;
+
+        if (playerSrcRow < startSrc || playerSrcRow >= lines.Length)
+            return; // off-screen in the current scrollback tail
+
+        int drawnRow = playerSrcRow - startSrc;
+        float rowY = contentArea.Y + drawnRow * lineH;
+
+        float arenaLeftPx = contentArea.X + aleft * cellW;
+
+        float fracX = playerX - playerCellX;
+        float fracY = playerY - playerCellY;
+
+        float drawX = arenaLeftPx + (playerCellX + fracX) * cellW;
+        float drawY = rowY + fracY * lineH;
+
+        // Accent-ish gold for the player so it stands out over the muted tiles
+        var color = new Color(255, 210, 80, 255);
+
+        // Draw a subtle full-block background under the glyph for contrast, then the @
+        // (keeps it readable while sliding across different tile colors)
+        float h = lineH;
+        float w = cellW;
+        Raylib.DrawRectangleRec(new Rectangle(drawX, drawY, w, h), new Color(20, 20, 20, 140));
+        Raylib.DrawTextEx(font, "@", new Vector2(drawX, drawY), fontSize, spacing, color);
     }
 
     private void AppendWithClearReset(string value)

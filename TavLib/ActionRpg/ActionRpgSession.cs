@@ -2,9 +2,9 @@ namespace Tav.ActionRpg;
 
 public class ActionRpgSession
 {
-    public int PlayerX { get; set; }
+    public float PlayerX { get; set; }
 
-    public int PlayerY { get; set; }
+    public float PlayerY { get; set; }
 
     public int MoveCooldownMs { get; set; }
 
