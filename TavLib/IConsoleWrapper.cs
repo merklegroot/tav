@@ -21,6 +21,9 @@ public interface IConsoleWrapper
 
     ConsoleKeyInfo ReadKey(bool intercept);
 
+    /// <summary>Returns a queued key when one is available; does not block.</summary>
+    ConsoleKeyInfo? TryReadKey(bool intercept);
+
     void FlushOutput();
 }
 

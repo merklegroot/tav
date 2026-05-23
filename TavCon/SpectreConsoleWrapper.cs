@@ -39,5 +39,13 @@ public sealed class SpectreConsoleWrapper : IConsoleWrapper
         return Console.ReadKey(intercept);
     }
 
+    public ConsoleKeyInfo? TryReadKey(bool intercept)
+    {
+        if (!Console.KeyAvailable)
+            return null;
+
+        return ReadKey(intercept);
+    }
+
     public void FlushOutput() => AnsiConsole.Profile.Out.Writer.Flush();
 }

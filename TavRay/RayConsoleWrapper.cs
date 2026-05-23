@@ -115,6 +115,20 @@ public class RayConsoleWrapper : IConsoleWrapper
         }
     }
 
+    public ConsoleKeyInfo? TryReadKey(bool intercept)
+    {
+        lock (_keyLock)
+        {
+            if (_keys.Count == 0)
+                return null;
+
+            lock (_ioLock)
+                _presented = _buffer.ToString();
+
+            return _keys.Dequeue();
+        }
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)

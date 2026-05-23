@@ -20,5 +20,13 @@ public class ConsoleWrapper : IConsoleWrapper
 
     public ConsoleKeyInfo ReadKey(bool intercept) => Console.ReadKey(intercept);
 
+    public ConsoleKeyInfo? TryReadKey(bool intercept)
+    {
+        if (!Console.KeyAvailable)
+            return null;
+
+        return Console.ReadKey(intercept);
+    }
+
     public void FlushOutput() => Console.Out.Flush();
 }

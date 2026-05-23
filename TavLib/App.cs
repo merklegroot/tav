@@ -9,7 +9,7 @@ public interface IApp
     void Run();
 }
 
-public class App(
+public partial class App(
     GameState state,
     IRoomStore roomStore,
     IMonsterStore monsterStore,
@@ -33,6 +33,15 @@ public class App(
             "1",
             StringComparison.Ordinal);
 
+        if (!RunActionRpg(roomsById, monstersById, snapshotExitAfterFirstFrame))
+            RunClassicAdventure(roomsById, monstersById, snapshotExitAfterFirstFrame);
+    }
+
+    private void RunClassicAdventure(
+        IReadOnlyDictionary<string, Room> roomsById,
+        IReadOnlyDictionary<string, Monster> monstersById,
+        bool snapshotExitAfterFirstFrame)
+    {
         while (!state.ShouldExit)
         {
             var menuItems = BuildMenuItems(monstersById, state, () => state.ShouldExit = true);
