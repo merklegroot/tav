@@ -48,6 +48,7 @@ public class RayConsoleWrapper : IConsoleWrapper
     private volatile int _cachedScreenWidth = 800;
     private bool? _cursorVisibleRequest;
     private readonly Queue<ConsoleKeyInfo> _keys = new();
+    private readonly HashSet<char> _heldMovementKeys = new();
 
     public bool IsOutputRedirected => false;
 
@@ -129,6 +130,15 @@ public class RayConsoleWrapper : IConsoleWrapper
         }
     }
 
+    public void MergeHeldMovementKeys(HashSet<char> heldKeys)
+    {
+        lock (_keyLock)
+        {
+            foreach (char key in _heldMovementKeys)
+                heldKeys.Add(key);
+        }
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)
@@ -149,6 +159,7 @@ public class RayConsoleWrapper : IConsoleWrapper
             _cachedScreenWidth = Raylib.GetScreenWidth();
 
         EnqueueKeyboardInput();
+        UpdateHeldMovementKeys();
     }
 
     /// <summary>Main-thread only: after <c>ClearBackground</c>, apply cursor requests and draw the last flushed screen.</summary>
@@ -191,6 +202,26 @@ public class RayConsoleWrapper : IConsoleWrapper
             value = string.Concat(value.AsSpan(0, idx), value.AsSpan(idx + HomeClearSequence.Length));
             if (value.Length == 0)
                 return;
+        }
+    }
+
+    private void UpdateHeldMovementKeys()
+    {
+        var next = new HashSet<char>();
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_W))
+            next.Add('w');
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_A))
+            next.Add('a');
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_S))
+            next.Add('s');
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_D))
+            next.Add('d');
+
+        lock (_keyLock)
+        {
+            _heldMovementKeys.Clear();
+            foreach (char key in next)
+                _heldMovementKeys.Add(key);
         }
     }
 

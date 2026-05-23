@@ -23,7 +23,7 @@ public class ActionRpgEngine
         if (session.MoveCooldownMs > 0)
             return;
 
-        ActionRpgDirection? direction = PickDirection(heldKeys);
+        ActionRpgDirection? direction = ActionRpgDirectionExtensions.FromHeldKeys(heldKeys);
         if (direction is null)
             return;
 
@@ -49,31 +49,23 @@ public class ActionRpgEngine
         return true;
     }
 
-    private static ActionRpgDirection? PickDirection(IReadOnlySet<char> heldKeys)
-    {
-        foreach (char key in new[] { 'w', 'a', 's', 'd' })
-        {
-            if (heldKeys.Contains(key))
-                return ActionRpgDirectionExtensions.FromMovementKey(key);
-        }
-
-        return null;
-    }
-
     private static bool TryStep(ActionRpgSession session, ActionRpgArena arena, ActionRpgDirection direction)
     {
-        (int dx, int dy) = direction switch
-        {
-            ActionRpgDirection.North => (0, -1),
-            ActionRpgDirection.East => (1, 0),
-            ActionRpgDirection.South => (0, 1),
-            _ => (-1, 0),
-        };
+        (int dx, int dy) = direction.ToDelta();
 
         int nextX = session.PlayerX + dx;
         int nextY = session.PlayerY + dy;
         if (!arena.IsWalkable(nextX, nextY))
             return false;
+
+        if (dx != 0 && dy != 0)
+        {
+            if (!arena.IsWalkable(session.PlayerX + dx, session.PlayerY))
+                return false;
+
+            if (!arena.IsWalkable(session.PlayerX, session.PlayerY + dy))
+                return false;
+        }
 
         session.PlayerX = nextX;
         session.PlayerY = nextY;

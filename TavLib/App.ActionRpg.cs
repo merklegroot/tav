@@ -176,7 +176,7 @@ public partial class App
         {
             ConsoleKeyInfo? key = console.TryReadKey(intercept: true);
             if (key is null)
-                return result;
+                break;
 
             if (key.Value.Key == ConsoleKey.Tab)
                 return ActionRpgInputResult.SwitchToClassic;
@@ -194,5 +194,8 @@ public partial class App
             if (c is 'w' or 'a' or 's' or 'd')
                 heldKeys.Add(c);
         }
+
+        console.MergeHeldMovementKeys(heldKeys);
+        return result;
     }
 }

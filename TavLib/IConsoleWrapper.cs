@@ -24,6 +24,9 @@ public interface IConsoleWrapper
     /// <summary>Returns a queued key when one is available; does not block.</summary>
     ConsoleKeyInfo? TryReadKey(bool intercept);
 
+    /// <summary>Adds movement keys that are currently held down (W/A/S/D).</summary>
+    void MergeHeldMovementKeys(HashSet<char> heldKeys);
+
     void FlushOutput();
 }
 

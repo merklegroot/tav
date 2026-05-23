@@ -28,5 +28,9 @@ public class ConsoleWrapper : IConsoleWrapper
         return Console.ReadKey(intercept);
     }
 
+    public void MergeHeldMovementKeys(HashSet<char> heldKeys)
+    {
+    }
+
     public void FlushOutput() => Console.Out.Flush();
 }
