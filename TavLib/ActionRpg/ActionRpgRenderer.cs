@@ -45,7 +45,7 @@ public static class ActionRpgRenderer
             bodyLines.Add(terminal.Ok(session.StatusMessage));
 
         bodyLines.Add(
-            terminal.Muted("WASD move · Tab/Esc adventure mode · Q quit"));
+            terminal.Muted("WASD move · Tab/Esc switch mode · Q quit"));
 
         int rowCount = 2 + bodyLines.Count;
         var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console);

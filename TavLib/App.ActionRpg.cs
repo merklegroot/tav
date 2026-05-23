@@ -96,19 +96,47 @@ public partial class App
 
         while (!state.ShouldExit)
         {
-            var input = ReadInputChar();
-            var normalized = char.ToLowerInvariant(input);
-            if (normalized == '\t')
-                return false;
-            if (normalized is 'q' or 'x')
+            if (console.IsInputRedirected)
             {
-                state.ShouldExit = true;
-                return true;
-            }
+                var line = console.ReadLine();
+                if (line is null)
+                {
+                    state.ShouldExit = true;
+                    return true;
+                }
 
-            ActionRpgDirection? direction = ActionRpgDirectionExtensions.FromMovementKey(normalized);
-            if (direction is ActionRpgDirection moveDirection)
-                engine.TryMoveOnce(session, arena, moveDirection);
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                string trimmed = line.Trim();
+                if (IsClassicExploreModeInput(trimmed))
+                    return false;
+
+                char normalized = char.ToLowerInvariant(trimmed[0]);
+                if (normalized is 'q' or 'x')
+                {
+                    state.ShouldExit = true;
+                    return true;
+                }
+
+                ActionRpgDirection? direction = ActionRpgDirectionExtensions.FromMovementKey(normalized);
+                if (direction is ActionRpgDirection moveDirection)
+                    engine.TryMoveOnce(session, arena, moveDirection);
+            }
+            else
+            {
+                var input = ReadInputChar();
+                var normalized = char.ToLowerInvariant(input);
+                if (normalized is 'q' or 'x')
+                {
+                    state.ShouldExit = true;
+                    return true;
+                }
+
+                ActionRpgDirection? direction = ActionRpgDirectionExtensions.FromMovementKey(normalized);
+                if (direction is ActionRpgDirection moveDirection)
+                    engine.TryMoveOnce(session, arena, moveDirection);
+            }
 
             if (engine.TryRoomTransition(session, out char exitKey, out ActionRpgDirection enteredNext)
                 && state.CurrentRoom.Exits is not null

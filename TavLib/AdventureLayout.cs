@@ -257,6 +257,9 @@ public static class AdventureLayout
                 lines.Add("");
         }
 
+        lines.Add("");
+        lines.Add(t.Muted("Tab/Esc explore mode"));
+
         return lines;
     }
 

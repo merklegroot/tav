@@ -33,36 +33,126 @@ public partial class App(
             "1",
             StringComparison.Ordinal);
 
-        if (!RunActionRpg(roomsById, monstersById, snapshotExitAfterFirstFrame))
-            RunClassicAdventure(roomsById, monstersById, snapshotExitAfterFirstFrame);
+        bool actionRpgMode = true;
+        while (!state.ShouldExit)
+        {
+            if (actionRpgMode)
+            {
+                if (RunActionRpg(roomsById, monstersById, snapshotExitAfterFirstFrame))
+                    break;
+
+                actionRpgMode = false;
+                continue;
+            }
+
+            switch (RunClassicAdventureStep(roomsById, monstersById, snapshotExitAfterFirstFrame))
+            {
+                case ClassicAdventureStepResult.Exit:
+                    break;
+                case ClassicAdventureStepResult.SwitchToActionRpg:
+                    actionRpgMode = true;
+                    break;
+                case ClassicAdventureStepResult.Continue:
+                    break;
+            }
+
+            if (state.ShouldExit)
+                break;
+        }
     }
 
-    private void RunClassicAdventure(
+    private enum ClassicAdventureStepResult
+    {
+        Continue,
+        SwitchToActionRpg,
+        Exit,
+    }
+
+    private ClassicAdventureStepResult RunClassicAdventureStep(
         IReadOnlyDictionary<string, Room> roomsById,
         IReadOnlyDictionary<string, Monster> monstersById,
         bool snapshotExitAfterFirstFrame)
     {
-        while (!state.ShouldExit)
+        var menuItems = BuildMenuItems(monstersById, state, () => state.ShouldExit = true);
+
+        PrintScreen(state, menuItems);
+
+        if (snapshotExitAfterFirstFrame)
         {
-            var menuItems = BuildMenuItems(monstersById, state, () => state.ShouldExit = true);
+            state.ShouldExit = true;
+            console.FlushOutput();
+            return ClassicAdventureStepResult.Exit;
+        }
 
-            PrintScreen(state, menuItems);
+        ReadClassicAdventureInput(out char input, out bool switchToActionRpg);
+        if (switchToActionRpg)
+            return ClassicAdventureStepResult.SwitchToActionRpg;
 
-            if (snapshotExitAfterFirstFrame)
+        var normalized = char.ToLowerInvariant(input);
+        if (TryParseCompassMovementKey(normalized, out char compassExit) &&
+            TryNavigateCompass(compassExit, roomsById, state, monstersById))
+            return ClassicAdventureStepResult.Continue;
+
+        menuItems.FirstOrDefault(m => m.Key == normalized)?.Action.Invoke();
+        return ClassicAdventureStepResult.Continue;
+    }
+
+    private void ReadClassicAdventureInput(out char inputChar, out bool switchToActionRpg)
+    {
+        inputChar = default;
+        switchToActionRpg = false;
+
+        if (console.IsInputRedirected)
+        {
+            while (true)
             {
-                state.ShouldExit = true;
-                console.FlushOutput();
-                continue;
+                var line = console.ReadLine();
+                if (line is null)
+                {
+                    inputChar = 'x';
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                string trimmed = line.Trim();
+                if (IsClassicExploreModeInput(trimmed))
+                {
+                    switchToActionRpg = true;
+                    return;
+                }
+
+                inputChar = trimmed[0];
+                return;
+            }
+        }
+
+        while (true)
+        {
+            var key = console.ReadKey(intercept: true);
+            if (key.Key is ConsoleKey.Tab or ConsoleKey.Escape)
+            {
+                switchToActionRpg = true;
+                return;
             }
 
-            var input = ReadInputChar();
-            var normalized = char.ToLowerInvariant(input);
-            if (TryParseCompassMovementKey(normalized, out char compassExit) &&
-                TryNavigateCompass(compassExit, roomsById, state, monstersById))
-                continue;
-
-            menuItems.FirstOrDefault(m => m.Key == normalized)?.Action.Invoke();
+            if (key.KeyChar != '\0' && !char.IsWhiteSpace(key.KeyChar))
+            {
+                inputChar = key.KeyChar;
+                return;
+            }
         }
+    }
+
+    private static bool IsClassicExploreModeInput(string trimmed)
+    {
+        if (trimmed.Length == 1 && trimmed[0] == '\t')
+            return true;
+
+        return string.Equals(trimmed, "tab", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(trimmed, "esc", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(trimmed, "escape", StringComparison.OrdinalIgnoreCase);
     }
 
     private void ClearConsole()
@@ -1659,6 +1749,7 @@ public partial class App(
         console.WriteLine(
             terminal.Muted(
                 "Move with WASD (see compass). N, E, and S also move north, east, and south; west is A only."));
+        console.WriteLine(terminal.Muted("Tab/Esc switches to explore mode (@ on the map)."));
         int helpW = HelpScreenMenuLineWidth();
         console.WriteLine(
             AdventureLayout.FormatMenuLine(
