@@ -135,6 +135,13 @@ public class RayConsoleWrapper : IConsoleWrapper
             _presented = _buffer.ToString();
     }
 
+    /// <summary>Last flushed screen text (ANSI), for CI snapshot dumps.</summary>
+    public string GetPresentedText()
+    {
+        lock (_ioLock)
+            return _presented.Length > 0 ? _presented : _buffer.ToString();
+    }
+
     /// <summary>Main-thread only: call right after <c>EndDrawing</c> (after raylib’s internal <c>PollInputEvents</c>).</summary>
     public void CollectInputAfterPresent()
     {

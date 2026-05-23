@@ -1,8 +1,16 @@
-# ASCII Adventure
+# Tav
 
-A simple ASCII adventure game.
+A small ASCII-styled adventure game rendered in a Raylib window.
 
 ![screenshot](img/2026-04-10-14-34-49.png)
+
+## Run
+
+```bash
+dotnet run --project TavRay/TavRay.csproj
+```
+
+The game starts in **explore mode** (`@` on the map, WASD to move). Press **Tab** or **Esc** to switch to the classic adventure menus, and the same keys to return.
 
 ## Layout
 

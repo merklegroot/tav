@@ -50,6 +50,9 @@ public static class Program
             }
 
             appTask.GetAwaiter().GetResult();
+
+            if (IsSnapshotMode())
+                Console.Write(rayConsole.GetPresentedText());
         }
         finally
         {
@@ -57,4 +60,7 @@ public static class Program
             Raylib.CloseWindow();
         }
     }
+
+    private static bool IsSnapshotMode() =>
+        string.Equals(Environment.GetEnvironmentVariable("TAV_SNAPSHOT"), "1", StringComparison.Ordinal);
 }
