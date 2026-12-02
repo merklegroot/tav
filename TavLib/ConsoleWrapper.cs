@@ -20,24 +20,5 @@ public class ConsoleWrapper : IConsoleWrapper
 
     public ConsoleKeyInfo ReadKey(bool intercept) => Console.ReadKey(intercept);
 
-    public ConsoleKeyInfo? TryReadKey(bool intercept)
-    {
-        if (!Console.KeyAvailable)
-            return null;
-
-        return Console.ReadKey(intercept);
-    }
-
-    public void MergeHeldMovementKeys(HashSet<char> heldKeys)
-    {
-    }
-
     public void FlushOutput() => Console.Out.Flush();
-
-    public bool SupportsSubCellPlayer => false;
-
-    public void SetActionRpgOverlay(float? playerX, float? playerY, int arenaWidth, int arenaHeight, int arenaLeft)
-    {
-        // Classic console has no sub-cell drawing; the baked '@' in the text is used instead.
-    }
 }

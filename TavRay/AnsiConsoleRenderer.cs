@@ -37,7 +37,7 @@ internal static class AnsiConsoleRenderer
         }
     }
 
-    internal static float ComputeFontSize(Font font, string[] lines, Rectangle area, float spacing)
+    private static float ComputeFontSize(Font font, string[] lines, Rectangle area, float spacing)
     {
         for (float size = 22f; size >= 9f; size -= 0.5f)
         {
@@ -87,7 +87,7 @@ internal static class AnsiConsoleRenderer
         return x;
     }
 
-    internal static float MeasureCellHeight(Font font, float fontSize, float spacing)
+    private static float MeasureCellHeight(Font font, float fontSize, float spacing)
     {
         float h = Raylib.MeasureTextEx(font, "Mg", fontSize, spacing).Y;
         if (h < 1f)
@@ -95,7 +95,7 @@ internal static class AnsiConsoleRenderer
         return h;
     }
 
-    internal static float MeasureGlyphWidth(Font font, string glyph, float fontSize, float spacing) =>
+    private static float MeasureGlyphWidth(Font font, string glyph, float fontSize, float spacing) =>
         Raylib.MeasureTextEx(font, glyph, fontSize, spacing).X;
 
     private static void DrawFullBlock(Font font, float x, float y, float fontSize, float spacing, Color color, Rectangle clip)
@@ -154,7 +154,7 @@ internal static class AnsiConsoleRenderer
             (byte)(c.B * 0.55f),
             c.A);
 
-    internal static bool TryConsumeCsi(string s, ref int i, out char final, out ReadOnlySpan<char> paramSpan)
+    private static bool TryConsumeCsi(string s, ref int i, out char final, out ReadOnlySpan<char> paramSpan)
     {
         final = '\0';
         paramSpan = ReadOnlySpan<char>.Empty;
@@ -288,31 +288,4 @@ internal static class AnsiConsoleRenderer
             (byte)255);
     }
 
-    /// <summary>Removes ANSI SGR/CSI sequences and returns only the visible characters.</summary>
-    internal static string StripAnsi(string s)
-    {
-        if (string.IsNullOrEmpty(s))
-            return s;
-
-        var sb = new System.Text.StringBuilder(s.Length);
-        int i = 0;
-        while (i < s.Length)
-        {
-            if (TryConsumeCsi(s, ref i, out _, out _))
-                continue;
-
-            // copy one codepoint
-            if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
-            {
-                sb.Append(s, i, 2);
-                i += 2;
-            }
-            else
-            {
-                sb.Append(s[i]);
-                i++;
-            }
-        }
-        return sb.ToString();
-    }
 }

@@ -10,7 +10,7 @@ A small ASCII-styled adventure game rendered in a Raylib window.
 dotnet run --project TavRay/TavRay.csproj
 ```
 
-The game starts in **explore mode** (`@` on the map, WASD to move). Press **Tab** or **Esc** to switch to the classic adventure menus, and the same keys to return.
+Move between rooms from the main adventure screen with **WASD** (see [Movement](#movement) below).
 
 ## Layout
 
