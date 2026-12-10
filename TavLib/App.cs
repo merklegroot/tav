@@ -232,7 +232,7 @@ public class App(
     }
 
     /// <summary>
-    /// Slides only the room box (five lines); compass is omitted here — same as when the main menu is hidden.
+    /// Slides only the room box (five lines); the destination room's compass stays fixed below it.
     /// Inserts one hallway row (N/S) or one E/W connector column (a single space between rooms; <c>-</c> one row above and below center) for the duration of the animation.
     /// Left column uses description only (no menu), matching that layout.
     /// </summary>
@@ -251,7 +251,13 @@ public class App(
         var newLeft = AdventureLayout.BuildLeftColumnLines(terminal, afterNavigate, leftColWidth);
         int panelRows = oldPanel.Length;
         const int rightPanelTopOffset = 1; // fixed: match main view
-        int H = Math.Max(newLeft.Count, rightPanelTopOffset + panelRows);
+        const int compassGapRows = 2; // matches BuildMainViewRightPanel
+        string[] compass = AdventureLayout.BuildCompassPanel(terminal, afterNavigate.CurrentRoom, panelOuter);
+        int compassTop = panelRows + compassGapRows;
+        int H = Math.Max(newLeft.Count, rightPanelTopOffset + compassTop + compass.Length);
+
+        string RightCompassOr(int pi, string fallback) =>
+            pi >= compassTop && pi < compassTop + compass.Length ? compass[pi - compassTop] : fallback;
 
         string titleBarFirst = AdventureLayout.BuildTitleBarFirstRow(
             terminal,
@@ -309,7 +315,7 @@ public class App(
                         : new string(' ', leftColWidth);
 
                     int pi = r - rightPanelTopOffset;
-                    string right = blankRight;
+                    string right = RightCompassOr(pi, blankRight);
                     if (pi >= 0 && pi < panelRows)
                         right = strip[scroll + pi];
 
@@ -342,7 +348,7 @@ public class App(
                         : new string(' ', leftColWidth);
 
                     int pi = r - rightPanelTopOffset;
-                    string right = blankRight;
+                    string right = RightCompassOr(pi, blankRight);
                     if (pi >= 0 && pi < panelRows)
                     {
                         char hallChar = pi == eastWestHallCenterRow - 1 || pi == eastWestHallCenterRow + 1
