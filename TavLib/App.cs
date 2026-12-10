@@ -1811,22 +1811,41 @@ public class App(
                         ? "Hold WASD / arrows to scroll · Esc back"
                         : "WASD / arrows scroll · Esc back"));
 
+            // Vertical camera in text rows; the fractional part is drawn as a sub-row pixel shift when the host supports it.
+            double topRow = (cy - viewRadius) * cellPitchY;
+            int baseRow;
+            double rowFraction;
+            if (console.SupportsHeldDirection)
+            {
+                baseRow = (int)Math.Floor(topRow);
+                rowFraction = topRow - baseRow;
+                if (rowFraction < 0.001)
+                    rowFraction = 0;
+            }
+            else
+            {
+                baseRow = (int)Math.Round(topRow);
+                rowFraction = 0;
+            }
+
+            int clipBottom = mapTop + viewH + (rowFraction > 0 ? 1 : 0);
+
             foreach (var (cell, _) in placed)
             {
                 (int rx, int ry) = cell;
                 int screenX = (int)Math.Round(indent + (rx - (cx - viewRadius)) * cellPitchX);
-                int screenY = (int)Math.Round(mapTop + (ry - (cy - viewRadius)) * cellPitchY);
+                int screenY = mapTop + ry * cellPitchY - baseRow;
 
                 if (screenX + outerW <= indent || screenX >= indent + viewW)
                     continue;
-                if (screenY + outerH <= mapTop || screenY >= mapTop + viewH)
+                if (screenY + outerH <= mapTop || screenY >= clipBottom)
                     continue;
 
                 string[] panel = BoxFor(cell);
                 for (int line = 0; line < outerH; line++)
                 {
                     int y = screenY + line;
-                    if (y < mapTop || y >= mapTop + viewH)
+                    if (y < mapTop || y >= clipBottom)
                         continue;
 
                     int drawX = screenX;
@@ -1849,6 +1868,7 @@ public class App(
             }
 
             buffer.DrawText(0, footerY, terminal.EscBackHint());
+            console.SetSmoothScrollRegion(mapTop, viewH, rowFraction);
             buffer.RenderToConsole();
         }
 
@@ -1873,52 +1893,81 @@ public class App(
             }
         }
 
-        DrawMapFrame(viewX, viewY);
-
-        if (console.SupportsHeldDirection && !console.IsInputRedirected)
+        try
         {
-            const int frameDelayMs = 16;
+            RunMapScrollLoop();
+        }
+        finally
+        {
+            console.SetSmoothScrollRegion(0, 0, 0);
+        }
+
+        void RunMapScrollLoop()
+        {
+            DrawMapFrame(viewX, viewY);
+
+            if (console.SupportsHeldDirection && !console.IsInputRedirected)
+            {
+                RunHeldMapScroll();
+                return;
+            }
+
+            RunSteppedMapScroll();
+        }
+
+        void RunHeldMapScroll()
+        {
+            const int frameDelayMs = 8;
             const double roomsPerSecond = 1.75;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            double last = clock.Elapsed.TotalSeconds;
 
             while (true)
             {
-                long frameStart = Environment.TickCount64;
-
                 while (console.TryReadKey(out var key))
                 {
                     if (key.Key == ConsoleKey.Escape)
                         return;
                 }
 
+                double now = clock.Elapsed.TotalSeconds;
+                double dt = Math.Min(now - last, 0.05);
+                last = now;
+
                 if (console.TryGetHeldDirection(out int dx, out int dy))
                 {
                     double len = Math.Sqrt(dx * dx + dy * dy);
-                    double step = roomsPerSecond * (frameDelayMs / 1000.0) / len;
-                    viewX = Math.Clamp(viewX + dx * step, minX, maxX);
-                    viewY = Math.Clamp(viewY + dy * step, minY, maxY);
-                    DrawMapFrame(viewX, viewY);
+                    double step = roomsPerSecond * dt / len;
+                    double nextX = Math.Clamp(viewX + dx * step, minX, maxX);
+                    double nextY = Math.Clamp(viewY + dy * step, minY, maxY);
+                    if (nextX != viewX || nextY != viewY)
+                    {
+                        viewX = nextX;
+                        viewY = nextY;
+                        DrawMapFrame(viewX, viewY);
+                    }
                 }
 
-                int elapsed = (int)(Environment.TickCount64 - frameStart);
-                int sleepMs = frameDelayMs - elapsed;
-                if (sleepMs > 0)
-                    Thread.Sleep(sleepMs);
+                Thread.Sleep(frameDelayMs);
             }
         }
 
-        while (true)
+        void RunSteppedMapScroll()
         {
-            if (!TryReadMapScroll(out int dx, out int dy))
-                return;
+            while (true)
+            {
+                if (!TryReadMapScroll(out int dx, out int dy))
+                    return;
 
-            double nextX = Math.Clamp(viewX + dx, minX, maxX);
-            double nextY = Math.Clamp(viewY + dy, minY, maxY);
-            if (nextX == viewX && nextY == viewY)
-                continue;
+                double nextX = Math.Clamp(viewX + dx, minX, maxX);
+                double nextY = Math.Clamp(viewY + dy, minY, maxY);
+                if (nextX == viewX && nextY == viewY)
+                    continue;
 
-            AnimateMapScroll(viewX, viewY, nextX, nextY);
-            viewX = nextX;
-            viewY = nextY;
+                AnimateMapScroll(viewX, viewY, nextX, nextY);
+                viewX = nextX;
+                viewY = nextY;
+            }
         }
     }
 

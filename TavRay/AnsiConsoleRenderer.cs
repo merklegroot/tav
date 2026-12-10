@@ -4,15 +4,29 @@ using Raylib_cs;
 
 namespace TavRay;
 
+/// <summary>
+/// Rows <see cref="FirstRow"/>..<see cref="FirstRow"/>+<see cref="RowCount"/> (one extra overflow row included) drawn
+/// shifted up by <see cref="OffsetRows"/> of a line and clipped to <see cref="RowCount"/> rows.
+/// </summary>
+public struct SmoothScrollRegion
+{
+    public int FirstRow { get; init; }
+    public int RowCount { get; init; }
+    public float OffsetRows { get; init; }
+
+    public readonly bool IsActive => RowCount > 0 && OffsetRows > 0f;
+}
+
 /// <summary>Parses common ANSI SGR sequences and draws text with the font supplied by <see cref="RayMonoFont"/>.</summary>
 internal static class AnsiConsoleRenderer
 {
     private const int FullBlockCodepoint = 0x2588;
 
     private static readonly Color DefaultFg = new((byte)220, (byte)220, (byte)220, (byte)255);
+    private static readonly Color Background = Color.BLACK;
 
     /// <summary>Draws a multi-line snapshot with margins; clips to the given area.</summary>
-    public static void DrawScreen(string surface, Font font, Rectangle contentArea)
+    public static void DrawScreen(string surface, Font font, Rectangle contentArea, SmoothScrollRegion scroll = default)
     {
         if (string.IsNullOrEmpty(surface))
             return;
@@ -26,14 +40,43 @@ internal static class AnsiConsoleRenderer
 
         int maxLines = Math.Max(1, (int)Math.Floor(contentArea.Height / lineHeight));
         int startLine = Math.Max(0, lines.Length - maxLines);
-        float y = contentArea.Y;
+        float bottom = contentArea.Y + contentArea.Height;
+        float RowY(int li) => contentArea.Y + (li - startLine) * lineHeight;
+
+        bool smooth = scroll.IsActive;
+        int regionFirst = scroll.FirstRow;
+        int regionLast = scroll.FirstRow + scroll.RowCount; // inclusive: overflow row
+        float shift = scroll.OffsetRows * lineHeight;
+
         for (int li = startLine; li < lines.Length; li++)
         {
-            if (y + lineHeight > contentArea.Y + contentArea.Height)
+            float y = RowY(li);
+            if (y + lineHeight > bottom)
                 break;
 
+            if (smooth && li >= regionFirst && li <= regionLast)
+                y -= shift;
+
             DrawLine(font, lines[li], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
-            y += lineHeight;
+        }
+
+        if (!smooth)
+            return;
+
+        // Mask the shifted region's spill: the band above the region (redrawing its row) and the overflow row's band.
+        int above = regionFirst - 1;
+        if (above >= startLine && above < lines.Length)
+        {
+            float y = RowY(above);
+            Raylib.DrawRectangleRec(new Rectangle(contentArea.X, y, contentArea.Width, lineHeight), Background);
+            DrawLine(font, lines[above], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
+        }
+
+        if (regionLast >= startLine && regionLast < lines.Length)
+        {
+            float y = RowY(regionLast);
+            if (y + lineHeight <= bottom)
+                Raylib.DrawRectangleRec(new Rectangle(contentArea.X, y, contentArea.Width, lineHeight), Background);
         }
     }
 

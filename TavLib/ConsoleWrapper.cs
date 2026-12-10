@@ -41,5 +41,9 @@ public class ConsoleWrapper : IConsoleWrapper
         return false;
     }
 
+    public void SetSmoothScrollRegion(int firstRow, int rowCount, double offsetRows)
+    {
+    }
+
     public void FlushOutput() => Console.Out.Flush();
 }

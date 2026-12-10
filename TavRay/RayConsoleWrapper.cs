@@ -50,6 +50,8 @@ public class RayConsoleWrapper : IConsoleWrapper
     private readonly Queue<ConsoleKeyInfo> _keys = new();
     private int _heldDirDx;
     private int _heldDirDy;
+    private SmoothScrollRegion _pendingScroll;
+    private SmoothScrollRegion _presentedScroll;
 
     public bool IsOutputRedirected => false;
 
@@ -107,13 +109,13 @@ public class RayConsoleWrapper : IConsoleWrapper
                 // Direct console.Write paths (e.g. inventory) never call FlushOutput; the real terminal
                 // shows writes immediately. Mirror that by publishing the buffer before we block for input.
                 lock (_ioLock)
-                    _presented = _buffer.ToString();
+                    PublishLocked();
 
                 Monitor.Wait(_keyLock);
             }
 
             lock (_ioLock)
-                _presented = _buffer.ToString();
+                PublishLocked();
 
             return _keys.Dequeue();
         }
@@ -144,10 +146,29 @@ public class RayConsoleWrapper : IConsoleWrapper
         }
     }
 
+    public void SetSmoothScrollRegion(int firstRow, int rowCount, double offsetRows)
+    {
+        lock (_ioLock)
+        {
+            _pendingScroll = new SmoothScrollRegion
+            {
+                FirstRow = firstRow,
+                RowCount = rowCount,
+                OffsetRows = (float)Math.Clamp(offsetRows, 0, 1),
+            };
+        }
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)
-            _presented = _buffer.ToString();
+            PublishLocked();
+    }
+
+    private void PublishLocked()
+    {
+        _presented = _buffer.ToString();
+        _presentedScroll = _pendingScroll;
     }
 
     /// <summary>Last flushed screen text (ANSI), for CI snapshot dumps.</summary>
@@ -185,10 +206,14 @@ public class RayConsoleWrapper : IConsoleWrapper
         }
 
         string surface;
+        SmoothScrollRegion scroll;
         lock (_ioLock)
+        {
             surface = _presented;
+            scroll = _presentedScroll;
+        }
 
-        AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea);
+        AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll);
     }
 
     private void AppendWithClearReset(string value)
