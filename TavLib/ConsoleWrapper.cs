@@ -8,6 +8,8 @@ public class ConsoleWrapper : IConsoleWrapper
 
     public int WindowWidth => Console.WindowWidth;
 
+    public bool SupportsHeldDirection => false;
+
     public void SetCursorVisible(bool visible) => Console.CursorVisible = visible;
 
     public void Write(string? value) => Console.Write(value);
@@ -19,6 +21,25 @@ public class ConsoleWrapper : IConsoleWrapper
     public string? ReadLine() => Console.ReadLine();
 
     public ConsoleKeyInfo ReadKey(bool intercept) => Console.ReadKey(intercept);
+
+    public bool TryReadKey(out ConsoleKeyInfo key)
+    {
+        key = default;
+        if (IsInputRedirected)
+            return false;
+        if (!Console.KeyAvailable)
+            return false;
+
+        key = Console.ReadKey(intercept: true);
+        return true;
+    }
+
+    public bool TryGetHeldDirection(out int dx, out int dy)
+    {
+        dx = 0;
+        dy = 0;
+        return false;
+    }
 
     public void FlushOutput() => Console.Out.Flush();
 }

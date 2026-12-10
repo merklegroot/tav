@@ -1662,7 +1662,7 @@ public class App(
         console.WriteLine(
             AdventureLayout.FormatMenuLine(
                 terminal,
-                "(M)ap: overview of how the areas connect. WASD / arrows scroll; Esc backs out.",
+                "(M)ap: overview of how the areas connect. Hold WASD / arrows to scroll; Esc backs out.",
                 'm',
                 helpW));
         console.WriteLine(
@@ -1755,8 +1755,8 @@ public class App(
         int minY = placed.Keys.Min(p => p.y);
         int maxY = placed.Keys.Max(p => p.y);
 
-        int viewX = 0;
-        int viewY = 0;
+        double viewX = 0;
+        double viewY = 0;
 
         int cellPitchX = outerW + gap;
         int cellPitchY = outerH + 1;
@@ -1806,7 +1806,10 @@ public class App(
             buffer.DrawText(
                 0,
                 4,
-                terminal.Muted("WASD / arrows scroll · Esc back"));
+                terminal.Muted(
+                    console.SupportsHeldDirection
+                        ? "Hold WASD / arrows to scroll · Esc back"
+                        : "WASD / arrows scroll · Esc back"));
 
             foreach (var (cell, _) in placed)
             {
@@ -1849,7 +1852,7 @@ public class App(
             buffer.RenderToConsole();
         }
 
-        void AnimateMapScroll(int fromX, int fromY, int toX, int toY)
+        void AnimateMapScroll(double fromX, double fromY, double toX, double toY)
         {
             if (console.IsOutputRedirected || (fromX == toX && fromY == toY))
             {
@@ -1872,13 +1875,44 @@ public class App(
 
         DrawMapFrame(viewX, viewY);
 
+        if (console.SupportsHeldDirection && !console.IsInputRedirected)
+        {
+            const int frameDelayMs = 16;
+            const double roomsPerSecond = 1.75;
+
+            while (true)
+            {
+                long frameStart = Environment.TickCount64;
+
+                while (console.TryReadKey(out var key))
+                {
+                    if (key.Key == ConsoleKey.Escape)
+                        return;
+                }
+
+                if (console.TryGetHeldDirection(out int dx, out int dy))
+                {
+                    double len = Math.Sqrt(dx * dx + dy * dy);
+                    double step = roomsPerSecond * (frameDelayMs / 1000.0) / len;
+                    viewX = Math.Clamp(viewX + dx * step, minX, maxX);
+                    viewY = Math.Clamp(viewY + dy * step, minY, maxY);
+                    DrawMapFrame(viewX, viewY);
+                }
+
+                int elapsed = (int)(Environment.TickCount64 - frameStart);
+                int sleepMs = frameDelayMs - elapsed;
+                if (sleepMs > 0)
+                    Thread.Sleep(sleepMs);
+            }
+        }
+
         while (true)
         {
             if (!TryReadMapScroll(out int dx, out int dy))
                 return;
 
-            int nextX = Math.Clamp(viewX + dx, minX, maxX);
-            int nextY = Math.Clamp(viewY + dy, minY, maxY);
+            double nextX = Math.Clamp(viewX + dx, minX, maxX);
+            double nextY = Math.Clamp(viewY + dy, minY, maxY);
             if (nextX == viewX && nextY == viewY)
                 continue;
 

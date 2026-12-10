@@ -48,10 +48,14 @@ public class RayConsoleWrapper : IConsoleWrapper
     private volatile int _cachedScreenWidth = 800;
     private bool? _cursorVisibleRequest;
     private readonly Queue<ConsoleKeyInfo> _keys = new();
+    private int _heldDirDx;
+    private int _heldDirDy;
 
     public bool IsOutputRedirected => false;
 
     public bool IsInputRedirected => false;
+
+    public bool SupportsHeldDirection => true;
 
     public int WindowWidth
     {
@@ -112,6 +116,31 @@ public class RayConsoleWrapper : IConsoleWrapper
                 _presented = _buffer.ToString();
 
             return _keys.Dequeue();
+        }
+    }
+
+    public bool TryReadKey(out ConsoleKeyInfo key)
+    {
+        lock (_keyLock)
+        {
+            if (_keys.Count == 0)
+            {
+                key = default;
+                return false;
+            }
+
+            key = _keys.Dequeue();
+            return true;
+        }
+    }
+
+    public bool TryGetHeldDirection(out int dx, out int dy)
+    {
+        lock (_keyLock)
+        {
+            dx = _heldDirDx;
+            dy = _heldDirDy;
+            return dx != 0 || dy != 0;
         }
     }
 
@@ -265,6 +294,26 @@ public class RayConsoleWrapper : IConsoleWrapper
                 continue;
 
             EnqueueKey(new ConsoleKeyInfo(c, KeyFromChar(c), shift, alt, ctrl));
+        }
+
+        // Sample held pan on the main thread; game code reads via TryGetHeldDirection.
+        int heldDx = 0;
+        int heldDy = 0;
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_LEFT) || Raylib.IsKeyDown(KeyboardKey.KEY_A))
+            heldDx--;
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_RIGHT) || Raylib.IsKeyDown(KeyboardKey.KEY_D)
+            || Raylib.IsKeyDown(KeyboardKey.KEY_E))
+            heldDx++;
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_UP) || Raylib.IsKeyDown(KeyboardKey.KEY_W)
+            || Raylib.IsKeyDown(KeyboardKey.KEY_N))
+            heldDy--;
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_DOWN) || Raylib.IsKeyDown(KeyboardKey.KEY_S))
+            heldDy++;
+
+        lock (_keyLock)
+        {
+            _heldDirDx = heldDx;
+            _heldDirDy = heldDy;
         }
     }
 
