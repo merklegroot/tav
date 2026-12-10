@@ -408,8 +408,9 @@ public static class AdventureLayout
         bool s = HasExit(room, 's');
         bool w = HasExit(room, 'w');
 
+        // Closed exits keep the "(X)" footprint so letters don't shift with availability.
         string DirLetter(bool open, char letter) =>
-            open ? t.MenuParenKey(letter) : t.Muted(letter.ToString());
+            open ? t.MenuParenKey(letter) : " " + t.Muted(letter.ToString()) + " ";
 
         string rowN = CenterVisual(t, DirLetter(n, 'W'), outerWidth);
         string rowS = CenterVisual(t, DirLetter(s, 'S'), outerWidth);
