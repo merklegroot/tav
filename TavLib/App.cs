@@ -1660,7 +1660,11 @@ public class App(
         console.WriteLine(
             AdventureLayout.FormatMenuLine(terminal, "(G)round appears when something lies on the ground here.", 'g', helpW));
         console.WriteLine(
-            AdventureLayout.FormatMenuLine(terminal, "(M)ap: overview of how the areas connect.", 'm', helpW));
+            AdventureLayout.FormatMenuLine(
+                terminal,
+                "(M)ap: overview of how the areas connect. WASD / arrows scroll; Esc backs out.",
+                'm',
+                helpW));
         console.WriteLine(
             AdventureLayout.FormatMenuLine(
                 terminal,
@@ -1690,22 +1694,15 @@ public class App(
 
     private void PrintMapScreen(GameState state)
     {
-        ClearConsole();
-        WriteFullWidthTitleBar("== Map ==", state);
-        console.WriteLine();
-        console.WriteLine(
-            terminal.Muted("Rough layout of the grounds. Your room is drawn in yellow."));
-        console.WriteLine();
-
-        // Map overview: a 3×3 window centered on the current room, drawn using the same room box as the right panel.
-        // Coordinates: (0,0) is current. North is y=-1, south is y=+1.
+        // Full reachable graph in map coordinates: (0,0) is the player's room.
+        // North is y=-1, south is y=+1. A 3×3 viewport is scrolled with WASD / arrows.
         var allRooms = roomStore.LoadAll();
         var roomsById = allRooms.ToDictionary(r => r.Id.ToLowerInvariant());
 
         int outerW = AdventureLayout.MapPanelOuterWidth;
         int outerH = AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, outerW, isCurrentRoom: true, forMapOverview: true)
             .Length;
-        const int maxRadius = 1; // 3×3
+        const int viewRadius = 1; // 3×3 window
         const int gap = 2;
         const int indent = 2;
 
@@ -1719,9 +1716,6 @@ public class App(
         while (q.Count > 0)
         {
             var (room, x, y) = q.Dequeue();
-            if (Math.Abs(x) > maxRadius || Math.Abs(y) > maxRadius)
-                continue;
-
             if (!placed.ContainsKey((x, y)))
                 placed[(x, y)] = room;
 
@@ -1751,14 +1745,29 @@ public class App(
 
                 int nx = x + dx;
                 int ny = y + dy;
-                if (Math.Abs(nx) > maxRadius || Math.Abs(ny) > maxRadius)
-                    continue;
-
                 if (seen.Add(dest.Id))
                     q.Enqueue((dest, nx, ny));
             }
         }
 
+        int minX = placed.Keys.Min(p => p.x);
+        int maxX = placed.Keys.Max(p => p.x);
+        int minY = placed.Keys.Min(p => p.y);
+        int maxY = placed.Keys.Max(p => p.y);
+
+        int viewX = 0;
+        int viewY = 0;
+
+        int cellPitchX = outerW + gap;
+        int cellPitchY = outerH + 1;
+        int viewW = 3 * outerW + 2 * gap;
+        int viewH = 3 * outerH + 2;
+        const int mapTop = 6; // title(2) + blank + 2 hints + blank
+        int footerY = mapTop + viewH + 1;
+        int rowCount = footerY + 1;
+        int arm = EquippedArmorRating(state);
+
+        var panelCache = new Dictionary<(int x, int y), string[]>();
         string[] BlankPanel()
         {
             string blankLine = new string(' ', outerW);
@@ -1770,39 +1779,261 @@ public class App(
 
         string[] BoxFor((int x, int y) cell)
         {
+            if (panelCache.TryGetValue(cell, out var cached))
+                return cached;
             if (!placed.TryGetValue(cell, out var room))
-                return BlankPanel();
+                return panelCache[cell] = BlankPanel();
             bool isCurrent = room.Id.Equals(state.CurrentRoom.Id, StringComparison.OrdinalIgnoreCase);
-            return AdventureLayout.BuildRoomPanel(terminal, room, outerW, isCurrentRoom: isCurrent, forMapOverview: true);
+            return panelCache[cell] = AdventureLayout.BuildRoomPanel(
+                terminal, room, outerW, isCurrentRoom: isCurrent, forMapOverview: true);
         }
 
-        // Render rows y=-1..1 (north to south), columns x=-1..1 (west to east).
-        for (int y = -maxRadius; y <= maxRadius; y++)
+        void DrawMapFrame(double cx, double cy)
         {
-            var rowPanels = new[]
-            {
-                BoxFor((-maxRadius, y)),
-                BoxFor((0, y)),
-                BoxFor((maxRadius, y)),
-            };
+            var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console);
+            buffer.DrawText(
+                0,
+                0,
+                AdventureLayout.BuildTitleBarFirstRow(terminal, "== Map ==", state, AdventureLayout.ScreenWidth, arm));
+            buffer.DrawText(
+                0,
+                1,
+                AdventureLayout.BuildTitleBarSecondRow(terminal, state, AdventureLayout.ScreenWidth, arm));
+            buffer.DrawText(
+                0,
+                3,
+                terminal.Muted("Rough layout of the grounds. Your room is drawn in yellow."));
+            buffer.DrawText(
+                0,
+                4,
+                terminal.Muted("WASD / arrows scroll · Esc back"));
 
-            for (int line = 0; line < outerH; line++)
+            foreach (var (cell, _) in placed)
             {
-                console.Write(new string(' ', indent));
-                console.Write(rowPanels[0][line]);
-                console.Write(new string(' ', gap));
-                console.Write(rowPanels[1][line]);
-                console.Write(new string(' ', gap));
-                console.Write(rowPanels[2][line]);
-                console.WriteLine();
+                (int rx, int ry) = cell;
+                int screenX = (int)Math.Round(indent + (rx - (cx - viewRadius)) * cellPitchX);
+                int screenY = (int)Math.Round(mapTop + (ry - (cy - viewRadius)) * cellPitchY);
+
+                if (screenX + outerW <= indent || screenX >= indent + viewW)
+                    continue;
+                if (screenY + outerH <= mapTop || screenY >= mapTop + viewH)
+                    continue;
+
+                string[] panel = BoxFor(cell);
+                for (int line = 0; line < outerH; line++)
+                {
+                    int y = screenY + line;
+                    if (y < mapTop || y >= mapTop + viewH)
+                        continue;
+
+                    int drawX = screenX;
+                    string text = panel[line];
+                    int skip = 0;
+                    if (drawX < indent)
+                    {
+                        skip = indent - drawX;
+                        drawX = indent;
+                    }
+
+                    int maxW = indent + viewW - drawX;
+                    if (maxW <= 0)
+                        continue;
+                    if (skip > 0 || terminal.VisibleLength(text) > maxW)
+                        text = SliceVisible(text, skip, maxW);
+
+                    buffer.DrawText(drawX, y, text);
+                }
             }
 
-            if (y != maxRadius)
-                console.WriteLine();
+            buffer.DrawText(0, footerY, terminal.EscBackHint());
+            buffer.RenderToConsole();
         }
 
-        console.WriteLine();
-        PauseForContinue();
+        void AnimateMapScroll(int fromX, int fromY, int toX, int toY)
+        {
+            if (console.IsOutputRedirected || (fromX == toX && fromY == toY))
+            {
+                DrawMapFrame(toX, toY);
+                return;
+            }
+
+            const int frames = 20;
+            const int frameDelayMs = 16;
+            for (int f = 1; f <= frames; f++)
+            {
+                double t = f / (double)frames;
+                t = 1 - (1 - t) * (1 - t); // ease-out
+                double cx = fromX + (toX - fromX) * t;
+                double cy = fromY + (toY - fromY) * t;
+                DrawMapFrame(cx, cy);
+                Thread.Sleep(frameDelayMs);
+            }
+        }
+
+        DrawMapFrame(viewX, viewY);
+
+        while (true)
+        {
+            if (!TryReadMapScroll(out int dx, out int dy))
+                return;
+
+            int nextX = Math.Clamp(viewX + dx, minX, maxX);
+            int nextY = Math.Clamp(viewY + dy, minY, maxY);
+            if (nextX == viewX && nextY == viewY)
+                continue;
+
+            AnimateMapScroll(viewX, viewY, nextX, nextY);
+            viewX = nextX;
+            viewY = nextY;
+        }
+    }
+
+    /// <summary>Visible-column slice of <paramref name="s"/>, preserving leading SGR so mid-panel clips keep color.</summary>
+    private string SliceVisible(string s, int startVisible, int maxVisible)
+    {
+        if (maxVisible <= 0)
+            return "";
+        if (startVisible < 0)
+            startVisible = 0;
+
+        var sb = new StringBuilder();
+        int vis = 0;
+        bool emitting = startVisible == 0;
+        bool cutShort = false;
+        string pendingOpen = "";
+
+        for (int i = 0; i < s.Length;)
+        {
+            if (s[i] == '\x1b' && i + 1 < s.Length && s[i + 1] == '[')
+            {
+                int start = i;
+                i += 2;
+                while (i < s.Length && s[i] != 'm')
+                    i++;
+                if (i >= s.Length)
+                    break;
+
+                string seq = s.Substring(start, i - start + 1);
+                i++;
+                if (seq == terminal.Reset)
+                    pendingOpen = "";
+                else
+                    pendingOpen += seq;
+
+                if (emitting)
+                    sb.Append(seq);
+                continue;
+            }
+
+            if (vis < startVisible)
+            {
+                vis++;
+                i++;
+                if (vis != startVisible)
+                    continue;
+
+                emitting = true;
+                if (pendingOpen.Length > 0)
+                    sb.Append(pendingOpen);
+                continue;
+            }
+
+            if (vis - startVisible >= maxVisible)
+            {
+                cutShort = true;
+                break;
+            }
+
+            sb.Append(s[i]);
+            vis++;
+            i++;
+        }
+
+        if (terminal.UseAnsi && cutShort)
+            sb.Append(terminal.Reset);
+
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Reads one map-scroll input. Returns <see langword="false"/> when the user backs out (Esc / esc).
+    /// On success, <paramref name="dx"/>/<paramref name="dy"/> is a unit pan in map coordinates.
+    /// </summary>
+    private bool TryReadMapScroll(out int dx, out int dy)
+    {
+        dx = 0;
+        dy = 0;
+
+        if (console.IsInputRedirected)
+        {
+            while (true)
+            {
+                var line = console.ReadLine();
+                if (line is null)
+                    return false;
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                string t = line.Trim().ToLowerInvariant();
+                if (t is "esc" or "escape")
+                    return false;
+
+                if (t is "w" or "n" or "up")
+                {
+                    dy = -1;
+                    return true;
+                }
+
+                if (t is "s" or "down")
+                {
+                    dy = 1;
+                    return true;
+                }
+
+                if (t is "a" or "left")
+                {
+                    dx = -1;
+                    return true;
+                }
+
+                if (t is "d" or "e" or "right")
+                {
+                    dx = 1;
+                    return true;
+                }
+            }
+        }
+
+        while (true)
+        {
+            var key = console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Escape)
+                return false;
+
+            if (key.Key == ConsoleKey.UpArrow || char.ToLowerInvariant(key.KeyChar) is 'w' or 'n')
+            {
+                dy = -1;
+                return true;
+            }
+
+            if (key.Key == ConsoleKey.DownArrow || char.ToLowerInvariant(key.KeyChar) == 's')
+            {
+                dy = 1;
+                return true;
+            }
+
+            if (key.Key == ConsoleKey.LeftArrow || char.ToLowerInvariant(key.KeyChar) == 'a')
+            {
+                dx = -1;
+                return true;
+            }
+
+            if (key.Key == ConsoleKey.RightArrow || char.ToLowerInvariant(key.KeyChar) is 'd' or 'e')
+            {
+                dx = 1;
+                return true;
+            }
+        }
     }
 
     private List<MenuItem> BuildMenuItems(
