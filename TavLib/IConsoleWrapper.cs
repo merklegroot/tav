@@ -15,6 +15,9 @@ public interface IConsoleWrapper
     /// </summary>
     bool SupportsHeldDirection { get; }
 
+    /// <summary>On-screen height of one text row divided by the width of one column (≈2 for typical terminals).</summary>
+    double CellHeightToWidthRatio { get; }
+
     void SetCursorVisible(bool visible);
 
     void Write(string? value);

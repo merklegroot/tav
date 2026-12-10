@@ -25,11 +25,14 @@ internal static class AnsiConsoleRenderer
     private static readonly Color DefaultFg = new((byte)220, (byte)220, (byte)220, (byte)255);
     private static readonly Color Background = Color.BLACK;
 
-    /// <summary>Draws a multi-line snapshot with margins; clips to the given area.</summary>
-    public static void DrawScreen(string surface, Font font, Rectangle contentArea, SmoothScrollRegion scroll = default)
+    /// <summary>
+    /// Draws a multi-line snapshot with margins; clips to the given area.
+    /// Returns the drawn cell height-to-width ratio, or 0 when nothing was drawn.
+    /// </summary>
+    public static float DrawScreen(string surface, Font font, Rectangle contentArea, SmoothScrollRegion scroll = default)
     {
         if (string.IsNullOrEmpty(surface))
-            return;
+            return 0f;
 
         string[] lines = surface.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         float spacing = 1f;
@@ -37,6 +40,8 @@ internal static class AnsiConsoleRenderer
         float lineHeight = Raylib.MeasureTextEx(font, "Mg", fontSize, spacing).Y;
         if (lineHeight < 1f)
             lineHeight = fontSize * 1.15f;
+        float cellWidth = MeasureGlyphWidth(font, "M", fontSize, spacing);
+        float ratio = cellWidth > 0f ? lineHeight / cellWidth : 0f;
 
         int maxLines = Math.Max(1, (int)Math.Floor(contentArea.Height / lineHeight));
         int startLine = Math.Max(0, lines.Length - maxLines);
@@ -61,7 +66,7 @@ internal static class AnsiConsoleRenderer
         }
 
         if (!smooth)
-            return;
+            return ratio;
 
         // Mask the shifted region's spill: the band above the region (redrawing its row) and the overflow row's band.
         int above = regionFirst - 1;
@@ -78,6 +83,8 @@ internal static class AnsiConsoleRenderer
             if (y + lineHeight <= bottom)
                 Raylib.DrawRectangleRec(new Rectangle(contentArea.X, y, contentArea.Width, lineHeight), Background);
         }
+
+        return ratio;
     }
 
     private static float ComputeFontSize(Font font, string[] lines, Rectangle area, float spacing)

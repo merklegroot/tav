@@ -59,6 +59,10 @@ public class RayConsoleWrapper : IConsoleWrapper
 
     public bool SupportsHeldDirection => true;
 
+    private double _cellHeightToWidthRatio = 2.0;
+
+    public double CellHeightToWidthRatio => Volatile.Read(ref _cellHeightToWidthRatio);
+
     public int WindowWidth
     {
         get
@@ -213,7 +217,9 @@ public class RayConsoleWrapper : IConsoleWrapper
             scroll = _presentedScroll;
         }
 
-        AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll);
+        float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll);
+        if (ratio > 0f)
+            Volatile.Write(ref _cellHeightToWidthRatio, ratio);
     }
 
     private void AppendWithClearReset(string value)

@@ -1936,10 +1936,13 @@ public class App(
 
                 if (console.TryGetHeldDirection(out int dx, out int dy))
                 {
+                    // Equal on-screen speed on both axes: measure distance in column widths.
+                    double rowInColumns = console.CellHeightToWidthRatio;
+                    double columnsPerSecond = roomsPerSecond * cellPitchX;
                     double len = Math.Sqrt(dx * dx + dy * dy);
-                    double step = roomsPerSecond * dt / len;
-                    double nextX = Math.Clamp(viewX + dx * step, minX, maxX);
-                    double nextY = Math.Clamp(viewY + dy * step, minY, maxY);
+                    double travel = columnsPerSecond * dt / len;
+                    double nextX = Math.Clamp(viewX + dx * travel / cellPitchX, minX, maxX);
+                    double nextY = Math.Clamp(viewY + dy * travel / (cellPitchY * rowInColumns), minY, maxY);
                     if (nextX != viewX || nextY != viewY)
                     {
                         viewX = nextX;
