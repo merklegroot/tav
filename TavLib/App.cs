@@ -1811,32 +1811,20 @@ public class App(
                         ? "Hold WASD / arrows to scroll · Esc back"
                         : "WASD / arrows scroll · Esc back"));
 
-            // Vertical camera in text rows; the fractional part is drawn as a sub-row pixel shift when the host supports it.
-            double topRow = (cy - viewRadius) * cellPitchY;
-            int baseRow;
-            double rowFraction;
-            if (console.SupportsHeldDirection)
-            {
-                baseRow = (int)Math.Floor(topRow);
-                rowFraction = topRow - baseRow;
-                if (rowFraction < 0.001)
-                    rowFraction = 0;
-            }
-            else
-            {
-                baseRow = (int)Math.Round(topRow);
-                rowFraction = 0;
-            }
+            // Camera in text cells; fractional parts are drawn as sub-cell pixel shifts when the host supports it.
+            (int baseRow, double rowFraction) = SplitCameraCell((cy - viewRadius) * cellPitchY);
+            (int baseCol, double colFraction) = SplitCameraCell((cx - viewRadius) * cellPitchX);
 
             int clipBottom = mapTop + viewH + (rowFraction > 0 ? 1 : 0);
+            int clipRight = indent + viewW + (colFraction > 0 ? 1 : 0);
 
             foreach (var (cell, _) in placed)
             {
                 (int rx, int ry) = cell;
-                int screenX = (int)Math.Round(indent + (rx - (cx - viewRadius)) * cellPitchX);
+                int screenX = indent + rx * cellPitchX - baseCol;
                 int screenY = mapTop + ry * cellPitchY - baseRow;
 
-                if (screenX + outerW <= indent || screenX >= indent + viewW)
+                if (screenX + outerW <= indent || screenX >= clipRight)
                     continue;
                 if (screenY + outerH <= mapTop || screenY >= clipBottom)
                     continue;
@@ -1857,7 +1845,7 @@ public class App(
                         drawX = indent;
                     }
 
-                    int maxW = indent + viewW - drawX;
+                    int maxW = clipRight - drawX;
                     if (maxW <= 0)
                         continue;
                     if (skip > 0 || terminal.VisibleLength(text) > maxW)
@@ -1868,8 +1856,22 @@ public class App(
             }
 
             buffer.DrawText(0, footerY, terminal.EscBackHint());
-            console.SetSmoothScrollRegion(mapTop, viewH, rowFraction);
+            console.SetSmoothScrollRegion(mapTop, viewH, rowFraction, indent, viewW, colFraction);
             buffer.RenderToConsole();
+        }
+
+        (int whole, double fraction) SplitCameraCell(double cells)
+        {
+            if (!console.SupportsHeldDirection)
+                return ((int)Math.Round(cells), 0);
+
+            int whole = (int)Math.Floor(cells);
+            double fraction = cells - whole;
+            if (fraction > 0.999)
+                return (whole + 1, 0);
+            if (fraction < 0.001)
+                return (whole, 0);
+            return (whole, fraction);
         }
 
         void AnimateMapScroll(double fromX, double fromY, double toX, double toY)
@@ -1899,7 +1901,7 @@ public class App(
         }
         finally
         {
-            console.SetSmoothScrollRegion(0, 0, 0);
+            console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
         }
 
         void RunMapScrollLoop()

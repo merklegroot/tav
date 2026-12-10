@@ -150,7 +150,13 @@ public class RayConsoleWrapper : IConsoleWrapper
         }
     }
 
-    public void SetSmoothScrollRegion(int firstRow, int rowCount, double offsetRows)
+    public void SetSmoothScrollRegion(
+        int firstRow,
+        int rowCount,
+        double offsetRows,
+        int firstColumn,
+        int columnCount,
+        double offsetColumns)
     {
         lock (_ioLock)
         {
@@ -159,6 +165,9 @@ public class RayConsoleWrapper : IConsoleWrapper
                 FirstRow = firstRow,
                 RowCount = rowCount,
                 OffsetRows = (float)Math.Clamp(offsetRows, 0, 1),
+                FirstColumn = firstColumn,
+                ColumnCount = columnCount,
+                OffsetColumns = (float)Math.Clamp(offsetColumns, 0, 1),
             };
         }
     }

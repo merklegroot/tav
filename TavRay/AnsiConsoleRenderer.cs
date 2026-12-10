@@ -6,15 +6,20 @@ namespace TavRay;
 
 /// <summary>
 /// Rows <see cref="FirstRow"/>..<see cref="FirstRow"/>+<see cref="RowCount"/> (one extra overflow row included) drawn
-/// shifted up by <see cref="OffsetRows"/> of a line and clipped to <see cref="RowCount"/> rows.
+/// shifted up by <see cref="OffsetRows"/> of a line and left by <see cref="OffsetColumns"/> of a column, clipped to
+/// <see cref="RowCount"/> rows and columns <see cref="FirstColumn"/>..+<see cref="ColumnCount"/>.
+/// Everything else on those rows moves too, so the column just left of the region and the overflow column must be blank.
 /// </summary>
 public struct SmoothScrollRegion
 {
     public int FirstRow { get; init; }
     public int RowCount { get; init; }
     public float OffsetRows { get; init; }
+    public int FirstColumn { get; init; }
+    public int ColumnCount { get; init; }
+    public float OffsetColumns { get; init; }
 
-    public readonly bool IsActive => RowCount > 0 && OffsetRows > 0f;
+    public readonly bool IsActive => RowCount > 0 && (OffsetRows > 0f || (ColumnCount > 0 && OffsetColumns > 0f));
 }
 
 /// <summary>Parses common ANSI SGR sequences and draws text with the font supplied by <see cref="RayMonoFont"/>.</summary>
@@ -51,7 +56,8 @@ internal static class AnsiConsoleRenderer
         bool smooth = scroll.IsActive;
         int regionFirst = scroll.FirstRow;
         int regionLast = scroll.FirstRow + scroll.RowCount; // inclusive: overflow row
-        float shift = scroll.OffsetRows * lineHeight;
+        float shiftY = scroll.OffsetRows * lineHeight;
+        float shiftX = scroll.ColumnCount > 0 ? scroll.OffsetColumns * cellWidth : 0f;
 
         for (int li = startLine; li < lines.Length; li++)
         {
@@ -59,10 +65,14 @@ internal static class AnsiConsoleRenderer
             if (y + lineHeight > bottom)
                 break;
 
+            float x = contentArea.X;
             if (smooth && li >= regionFirst && li <= regionLast)
-                y -= shift;
+            {
+                y -= shiftY;
+                x -= shiftX;
+            }
 
-            DrawLine(font, lines[li], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
+            DrawLine(font, lines[li], new Vector2(x, y), fontSize, spacing, contentArea);
         }
 
         if (!smooth)
@@ -82,6 +92,17 @@ internal static class AnsiConsoleRenderer
             float y = RowY(regionLast);
             if (y + lineHeight <= bottom)
                 Raylib.DrawRectangleRec(new Rectangle(contentArea.X, y, contentArea.Width, lineHeight), Background);
+        }
+
+        if (shiftX > 0f)
+        {
+            // Spill left into the column before the region, and the overflow column's band on the right.
+            float top = RowY(regionFirst);
+            float height = scroll.RowCount * lineHeight;
+            float regionLeft = contentArea.X + scroll.FirstColumn * cellWidth;
+            float regionRight = contentArea.X + (scroll.FirstColumn + scroll.ColumnCount) * cellWidth;
+            Raylib.DrawRectangleRec(new Rectangle(regionLeft - cellWidth, top, cellWidth, height), Background);
+            Raylib.DrawRectangleRec(new Rectangle(regionRight, top, cellWidth, height), Background);
         }
 
         return ratio;

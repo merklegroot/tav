@@ -40,11 +40,18 @@ public interface IConsoleWrapper
     bool TryGetHeldDirection(out int dx, out int dy);
 
     /// <summary>
-    /// Asks a pixel-capable host to draw rows <paramref name="firstRow"/>..<paramref name="firstRow"/>+<paramref name="rowCount"/>
-    /// (inclusive of one extra overflow row) shifted up by <paramref name="offsetRows"/> (0..1) of a line, clipped to
-    /// <paramref name="rowCount"/> rows. Applies to the next flushed frame. Pass zeros to clear. Text consoles ignore it.
+    /// Asks a pixel-capable host to draw the rectangle of rows <paramref name="firstRow"/>..+<paramref name="rowCount"/>
+    /// and columns <paramref name="firstColumn"/>..+<paramref name="columnCount"/> (each inclusive of one extra overflow
+    /// row/column) shifted up by <paramref name="offsetRows"/> and left by <paramref name="offsetColumns"/> (each 0..1 of a
+    /// cell), clipped to the region. Applies to the next flushed frame. Pass zeros to clear. Text consoles ignore it.
     /// </summary>
-    void SetSmoothScrollRegion(int firstRow, int rowCount, double offsetRows);
+    void SetSmoothScrollRegion(
+        int firstRow,
+        int rowCount,
+        double offsetRows,
+        int firstColumn,
+        int columnCount,
+        double offsetColumns);
 
     void FlushOutput();
 }
