@@ -27,6 +27,13 @@ internal static class AnsiConsoleRenderer
 {
     private const int FullBlockCodepoint = 0x2588;
 
+    /// <summary>
+    /// Font size is chosen for at least this grid so screens with different line counts (e.g. the inn's extra menu rows)
+    /// share one size and the right column doesn't jump. Rows cover the tallest adventure screen with a little margin.
+    /// </summary>
+    private const int ReferenceRows = 22;
+    private const int ReferenceColumns = Tav.AdventureLayout.ScreenWidth;
+
     private static readonly Color DefaultFg = new((byte)220, (byte)220, (byte)220, (byte)255);
     private static readonly Color Background = Color.BLACK;
 
@@ -40,6 +47,12 @@ internal static class AnsiConsoleRenderer
             return 0f;
 
         string[] lines = surface.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        int used = lines.Length;
+        while (used > 1 && lines[used - 1].Length == 0)
+            used--;
+        if (used < lines.Length)
+            lines = lines[..used];
+
         float spacing = 1f;
         float fontSize = ComputeFontSize(font, lines, contentArea, spacing);
         float lineHeight = Raylib.MeasureTextEx(font, "Mg", fontSize, spacing).Y;
@@ -116,18 +129,20 @@ internal static class AnsiConsoleRenderer
             if (lineH < 1f)
                 lineH = size * 1.15f;
 
-            int maxLines = Math.Max(1, (int)Math.Floor(area.Height / lineH));
-            int start = Math.Max(0, lines.Length - maxLines);
-            float maxRowW = 0f;
-            for (int li = start; li < lines.Length; li++)
+            // Every line must fit; otherwise the bottom-anchored draw drops the title bar off the top.
+            int rows = Math.Max(lines.Length, ReferenceRows);
+            if (lineH * rows > area.Height + 0.5f)
+                continue;
+
+            float maxRowW = MeasureGlyphWidth(font, "M", size, spacing) * ReferenceColumns;
+            for (int li = 0; li < lines.Length; li++)
             {
                 float w = MeasureLineWidth(font, lines[li], size, spacing);
                 if (w > maxRowW)
                     maxRowW = w;
             }
 
-            int shown = lines.Length - start;
-            if (maxRowW <= area.Width && lineH * shown <= area.Height + 0.5f)
+            if (maxRowW <= area.Width)
                 return size;
         }
 
