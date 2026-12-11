@@ -5,10 +5,9 @@ using Raylib_cs;
 namespace TavRay;
 
 /// <summary>
-/// Rows <see cref="FirstRow"/>..<see cref="FirstRow"/>+<see cref="RowCount"/> (one extra overflow row included) drawn
-/// shifted up by <see cref="OffsetRows"/> of a line and left by <see cref="OffsetColumns"/> of a column, clipped to
-/// <see cref="RowCount"/> rows and columns <see cref="FirstColumn"/>..+<see cref="ColumnCount"/>.
-/// Everything else on those rows moves too, so the column just left of the region and the overflow column must be blank.
+/// The text in rows <see cref="FirstRow"/>..+<see cref="RowCount"/> and columns <see cref="FirstColumn"/>..+<see cref="ColumnCount"/>
+/// (each inclusive of one extra overflow row/column) is drawn shifted up by <see cref="OffsetRows"/> of a line and left by
+/// <see cref="OffsetColumns"/> of a column, clipped to the region. Text outside those columns is drawn in place.
 /// </summary>
 public struct SmoothScrollRegion
 {
@@ -19,7 +18,7 @@ public struct SmoothScrollRegion
     public int ColumnCount { get; init; }
     public float OffsetColumns { get; init; }
 
-    public readonly bool IsActive => RowCount > 0 && (OffsetRows > 0f || (ColumnCount > 0 && OffsetColumns > 0f));
+    public readonly bool IsActive => RowCount > 0 && ColumnCount > 0 && (OffsetRows > 0f || OffsetColumns > 0f);
 }
 
 /// <summary>Parses common ANSI SGR sequences and draws text with the font supplied by <see cref="RayMonoFont"/>.</summary>
@@ -69,8 +68,12 @@ internal static class AnsiConsoleRenderer
         bool smooth = scroll.IsActive;
         int regionFirst = scroll.FirstRow;
         int regionLast = scroll.FirstRow + scroll.RowCount; // inclusive: overflow row
+        int colStart = scroll.FirstColumn;
+        int colEnd = scroll.FirstColumn + scroll.ColumnCount + 1; // exclusive; includes overflow column
         float shiftY = scroll.OffsetRows * lineHeight;
-        float shiftX = scroll.ColumnCount > 0 ? scroll.OffsetColumns * cellWidth : 0f;
+        float shiftX = scroll.OffsetColumns * cellWidth;
+        float regionLeft = contentArea.X + colStart * cellWidth;
+        float regionWidth = scroll.ColumnCount * cellWidth;
 
         for (int li = startLine; li < lines.Length; li++)
         {
@@ -78,33 +81,42 @@ internal static class AnsiConsoleRenderer
             if (y + lineHeight > bottom)
                 break;
 
-            float x = contentArea.X;
-            if (smooth && li >= regionFirst && li <= regionLast)
+            if (!smooth || li < regionFirst || li > regionLast)
             {
-                y -= shiftY;
-                x -= shiftX;
+                DrawLine(font, lines[li], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
+                continue;
             }
 
-            DrawLine(font, lines[li], new Vector2(x, y), fontSize, spacing, contentArea);
+            string[] pieces = SplitColumns(lines[li], colStart, colEnd);
+            DrawLine(font, pieces[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
+            DrawLine(font, pieces[2], new Vector2(contentArea.X + colEnd * cellWidth, y), fontSize, spacing, contentArea);
+            DrawLine(font, pieces[1], new Vector2(regionLeft - shiftX, y - shiftY), fontSize, spacing, contentArea);
         }
 
         if (!smooth)
             return ratio;
 
-        // Mask the shifted region's spill: the band above the region (redrawing its row) and the overflow row's band.
+        // Mask the shifted text's spill, limited to the region's columns.
         int above = regionFirst - 1;
-        if (above >= startLine && above < lines.Length)
+        if (shiftY > 0f && above >= startLine && above < lines.Length)
         {
             float y = RowY(above);
-            Raylib.DrawRectangleRec(new Rectangle(contentArea.X, y, contentArea.Width, lineHeight), Background);
-            DrawLine(font, lines[above], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
+            Raylib.DrawRectangleRec(new Rectangle(regionLeft - cellWidth, y, regionWidth + 2 * cellWidth, lineHeight), Background);
+            string aboveInside = SplitColumns(lines[above], Math.Max(0, colStart - 1), colEnd)[1];
+            DrawLine(
+                font,
+                aboveInside,
+                new Vector2(contentArea.X + Math.Max(0, colStart - 1) * cellWidth, y),
+                fontSize,
+                spacing,
+                contentArea);
         }
 
         if (regionLast >= startLine && regionLast < lines.Length)
         {
             float y = RowY(regionLast);
             if (y + lineHeight <= bottom)
-                Raylib.DrawRectangleRec(new Rectangle(contentArea.X, y, contentArea.Width, lineHeight), Background);
+                Raylib.DrawRectangleRec(new Rectangle(regionLeft, y, regionWidth + cellWidth, lineHeight), Background);
         }
 
         if (shiftX > 0f)
@@ -112,13 +124,54 @@ internal static class AnsiConsoleRenderer
             // Spill left into the column before the region, and the overflow column's band on the right.
             float top = RowY(regionFirst);
             float height = scroll.RowCount * lineHeight;
-            float regionLeft = contentArea.X + scroll.FirstColumn * cellWidth;
-            float regionRight = contentArea.X + (scroll.FirstColumn + scroll.ColumnCount) * cellWidth;
             Raylib.DrawRectangleRec(new Rectangle(regionLeft - cellWidth, top, cellWidth, height), Background);
-            Raylib.DrawRectangleRec(new Rectangle(regionRight, top, cellWidth, height), Background);
+            Raylib.DrawRectangleRec(new Rectangle(regionLeft + regionWidth, top, cellWidth, height), Background);
         }
 
         return ratio;
+    }
+
+    /// <summary>
+    /// Splits <paramref name="line"/> by visible column into <c>[0, start)</c>, <c>[start, end)</c>, and <c>[end, ∞)</c>.
+    /// Each piece begins with the SGR state in effect at its first column so it draws with the right colors on its own.
+    /// </summary>
+    private static string[] SplitColumns(string line, int start, int end)
+    {
+        var parts = new[] { new System.Text.StringBuilder(), new System.Text.StringBuilder(), new System.Text.StringBuilder() };
+        var sgr = new System.Text.StringBuilder();
+        int col = 0;
+        int part = -1;
+        int i = 0;
+        while (i < line.Length)
+        {
+            int at = i;
+            if (TryConsumeCsi(line, ref i, out char final, out ReadOnlySpan<char> paramSpan))
+            {
+                if (final != 'm')
+                    continue;
+
+                if (paramSpan.Length == 0 || paramSpan.SequenceEqual("0".AsSpan()))
+                    sgr.Clear();
+                sgr.Append(line, at, i - at);
+                if (part >= 0)
+                    parts[part].Append(line, at, i - at);
+                continue;
+            }
+
+            int which = col < start ? 0 : col < end ? 1 : 2;
+            if (which != part)
+            {
+                part = which;
+                parts[part].Append(sgr);
+            }
+
+            int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
+            parts[part].Append(line, i, adv);
+            i += adv;
+            col++;
+        }
+
+        return [parts[0].ToString(), parts[1].ToString(), parts[2].ToString()];
     }
 
     private static float ComputeFontSize(Font font, string[] lines, Rectangle area, float spacing)

@@ -1868,7 +1868,7 @@ public class App(
 
         (int whole, double fraction) SplitCameraCell(double cells)
         {
-            if (!console.SupportsHeldDirection)
+            if (!console.SupportsSubCellScroll)
                 return ((int)Math.Round(cells), 0);
 
             int whole = (int)Math.Floor(cells);
@@ -2345,9 +2345,11 @@ public class App(
         int monsterHp = monster.HitPoints;
         var battleLog = new List<string>();
         bool showIntro = true;
+        _fightLogShown = null;
 
         while (monsterHp > 0 && state.HitPoints > 0)
         {
+            AnimateFightLog(monster, state, monsterHp, battleLog, showIntro);
             var left = BuildFightLeftColumn(
                 monster,
                 state,
@@ -2472,6 +2474,7 @@ public class App(
 
         if (!console.IsOutputRedirected)
         {
+            AnimateFightLog(monster, state, monsterHp, battleLog, showIntro: false);
             var leftAfterStrike = BuildFightLeftColumn(
                 monster,
                 state,
@@ -2621,6 +2624,97 @@ public class App(
         int wrapWidth,
         IReadOnlyList<string> battleLog)
     {
+        var buffer = BuildFightLogFullLines(showIntro, monster, wrapWidth, battleLog);
+        if (buffer.Count > FightBattleLogMaxVisibleLines)
+            buffer.RemoveRange(0, buffer.Count - FightBattleLogMaxVisibleLines);
+
+        return buffer;
+    }
+
+    /// <summary>Fight log lines currently on screen (untrimmed), so the next change can animate from them.</summary>
+    private List<string>? _fightLogShown;
+
+    /// <summary>
+    /// Reveals newly added fight log lines one at a time; once the log is full, older lines slide up off the top
+    /// (sub-row smooth on pixel hosts). Leaves the screen on the final layout's log.
+    /// </summary>
+    private void AnimateFightLog(Monster monster, GameState state, int monsterHp, List<string> battleLog, bool showIntro)
+    {
+        int w = AdventureLayout.LeftColumnWidth;
+        var full = BuildFightLogFullLines(showIntro, monster, w, battleLog);
+        var prev = _fightLogShown;
+        _fightLogShown = full;
+
+        if (console.IsOutputRedirected || prev is null)
+            return;
+
+        bool isPrefix = prev.Count <= full.Count && prev.SequenceEqual(full.Take(prev.Count));
+        int from = isPrefix ? prev.Count : 0;
+        int to = full.Count;
+        if (to <= from)
+            return;
+
+        const double linesPerSecond = 10;
+        const int frameDelayMs = 16;
+        int max = FightBattleLogMaxVisibleLines;
+        var header = BuildFightLeftColumnHeader(EquippedArmorRating(state), EquippedHelmetSlotAttackBonus(state));
+        int logRow = 2 + header.Count + 1; // title rows, header, blank before the log
+        var portrait = FightMonsterPortraitPanelBuilder.Build(terminal, monsterImageStore, monsterHp, monster);
+        bool subCell = console.SupportsSubCellScroll;
+
+        void Frame(double c)
+        {
+            double top = Math.Max(0, c - max);
+            int baseTop = (int)Math.Floor(top);
+            double frac = subCell ? top - baseTop : 0;
+            int visibleEnd = Math.Min(full.Count, (int)Math.Ceiling(c));
+            int windowEnd = Math.Min(visibleEnd, baseTop + max + (frac > 0 ? 1 : 0));
+
+            var left = new List<string>(header) { "" };
+            left.AddRange(full.Skip(baseTop).Take(windowEnd - baseTop));
+            if (windowEnd - baseTop <= max)
+                left.Add("");
+
+            console.SetSmoothScrollRegion(logRow, max, frac, 0, w, 0);
+            PresentTitleAndTwoColumnPanel(
+                "== Fight ==",
+                state,
+                left,
+                portrait,
+                rightPanelTopOffset: 0,
+                blankLinesAfterTitle: 1,
+                trailingBlankLine: false);
+        }
+
+        try
+        {
+            double duration = (to - from) / linesPerSecond;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
+            {
+                double t = Math.Min(1, clock.Elapsed.TotalSeconds / duration);
+                double c = from + (to - from) * t;
+                if (!subCell)
+                    c = Math.Floor(c);
+                Frame(c);
+                if (t >= 1)
+                    break;
+                Thread.Sleep(frameDelayMs);
+            }
+        }
+        finally
+        {
+            console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
+        }
+    }
+
+    /// <summary>Intro (optional) plus every battle log entry as screen lines (wrap + round blanks), untrimmed.</summary>
+    private List<string> BuildFightLogFullLines(
+        bool showIntro,
+        Monster monster,
+        int wrapWidth,
+        IReadOnlyList<string> battleLog)
+    {
         var buffer = new List<string>();
         if (showIntro)
         {
@@ -2657,9 +2751,6 @@ public class App(
             buffer.AddRange(AdventureLayout.WrapText(entry, wrapWidth).Select(terminal.Muted));
         }
 
-        if (buffer.Count > FightBattleLogMaxVisibleLines)
-            buffer.RemoveRange(0, buffer.Count - FightBattleLogMaxVisibleLines);
-
         return buffer;
     }
 
@@ -2670,6 +2761,21 @@ public class App(
         bool showIntro,
         int defenderArmorRating,
         int helmetSlotAttackBonus)
+    {
+        int w = AdventureLayout.LeftColumnWidth;
+        var left = BuildFightLeftColumnHeader(defenderArmorRating, helmetSlotAttackBonus);
+        if (showIntro || battleLog.Count > 0)
+        {
+            left.Add("");
+            left.AddRange(BuildFightLogDisplayLines(showIntro, monster, w, battleLog));
+        }
+
+        left.Add("");
+        return left;
+    }
+
+    /// <summary>Fight left column above the log: armor/helmet notes, blank, then the action menu.</summary>
+    private List<string> BuildFightLeftColumnHeader(int defenderArmorRating, int helmetSlotAttackBonus)
     {
         int w = AdventureLayout.LeftColumnWidth;
         var left = new List<string>();
@@ -2693,13 +2799,6 @@ public class App(
         left.Add(AdventureLayout.FormatMenuLine(terminal, "(R)un", 'r', w));
         left.Add(AdventureLayout.FormatMenuLine(terminal, "(D)ie", 'd', w));
         left.Add(AdventureLayout.FormatMenuLine(terminal, "(W)in", 'w', w));
-        if (showIntro || battleLog.Count > 0)
-        {
-            left.Add("");
-            left.AddRange(BuildFightLogDisplayLines(showIntro, monster, w, battleLog));
-        }
-
-        left.Add("");
         return left;
     }
 

@@ -59,6 +59,8 @@ public class RayConsoleWrapper : IConsoleWrapper
 
     public bool SupportsHeldDirection => true;
 
+    public bool SupportsSubCellScroll => true;
+
     private double _cellHeightToWidthRatio = 2.0;
 
     public double CellHeightToWidthRatio => Volatile.Read(ref _cellHeightToWidthRatio);

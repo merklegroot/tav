@@ -10,6 +10,8 @@ public class ConsoleWrapper : IConsoleWrapper
 
     public bool SupportsHeldDirection => false;
 
+    public bool SupportsSubCellScroll => false;
+
     public double CellHeightToWidthRatio => 2.0;
 
     public void SetCursorVisible(bool visible) => Console.CursorVisible = visible;
