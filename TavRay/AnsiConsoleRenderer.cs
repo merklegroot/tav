@@ -30,7 +30,7 @@ internal static class AnsiConsoleRenderer
     /// Font size is chosen for at least this grid so screens with different line counts (e.g. the inn's extra menu rows)
     /// share one size and the right column doesn't jump. Rows cover the tallest adventure screen with a little margin.
     /// </summary>
-    private const int ReferenceRows = 22;
+    private const int ReferenceRows = Tav.AdventureLayout.ScreenRows;
     private const int ReferenceColumns = Tav.AdventureLayout.ScreenWidth;
 
     private static readonly Color DefaultFg = new((byte)220, (byte)220, (byte)220, (byte)255);

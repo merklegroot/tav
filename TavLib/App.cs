@@ -102,7 +102,9 @@ public class App(
             bodyRows = AdventureLayout.CountStackedContentRows(leftLines.Count, panel.Length, rightPanelTopOffset);
 
         int rowCount = 1 + blankLinesAfterTitle + bodyRows + (trailingBlankLine ? 1 : 0);
-        var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console);
+        int titleWidth = terminal.VisibleLength(
+            AdventureLayout.BuildTitleBarFirstRow(terminal, title, state, screenWidth, arm));
+        var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console, Math.Max(screenWidth, titleWidth));
         buffer.DrawText(0, 0, AdventureLayout.BuildTitleBarFirstRow(terminal, title, state, screenWidth, arm));
         buffer.DrawText(0, 1, AdventureLayout.BuildTitleBarSecondRow(terminal, state, screenWidth, arm));
         for (int b = 1; b < blankLinesAfterTitle; b++)
@@ -153,7 +155,11 @@ public class App(
             rowCount = 4 + leftLines.Count + panel.Length;
         }
 
-        var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console);
+        int titleWidth = terminal.VisibleLength(
+            AdventureLayout.BuildTitleBarFirstRow(
+                terminal, "== Adventure Game ==", state, AdventureLayout.ScreenWidth, equipped));
+        var buffer = ScreenBuffer.ForGameLayout(
+            rowCount, terminal, console, Math.Max(AdventureLayout.ScreenWidth, titleWidth));
         AdventureLayout.DrawInto(terminal, console, buffer, state, menuItems, equipped);
         buffer.RenderToConsole();
     }
@@ -292,7 +298,8 @@ public class App(
         for (int f = 0; f < frames; f++)
         {
             double t = frames <= 1 ? 1 : f / (double)(frames - 1);
-            var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console);
+            var buffer = ScreenBuffer.ForGameLayout(
+                rowCount, terminal, console, Math.Max(screenWidth, terminal.VisibleLength(titleBarFirst)));
             buffer.DrawText(0, 0, titleBarFirst);
             buffer.DrawText(0, 1, titleBarSecond);
 
@@ -1796,11 +1803,14 @@ public class App(
 
         void DrawMapFrame(double cx, double cy)
         {
-            var buffer = ScreenBuffer.ForGameLayout(rowCount, terminal, console);
+            string mapTitle = AdventureLayout.BuildTitleBarFirstRow(
+                terminal, "== Map ==", state, AdventureLayout.ScreenWidth, arm);
+            var buffer = ScreenBuffer.ForGameLayout(
+                rowCount, terminal, console, Math.Max(AdventureLayout.ScreenWidth, terminal.VisibleLength(mapTitle)));
             buffer.DrawText(
                 0,
                 0,
-                AdventureLayout.BuildTitleBarFirstRow(terminal, "== Map ==", state, AdventureLayout.ScreenWidth, arm));
+                mapTitle);
             buffer.DrawText(
                 0,
                 1,
@@ -2578,7 +2588,8 @@ public class App(
     {
         int defeatLogW = AdventureLayout.LeftColumnWidth;
         var defeatLeft = new List<string>();
-        defeatLeft.AddRange(BuildFightLogDisplayLines(showIntro: false, monster, defeatLogW, battleLog));
+        defeatLeft.AddRange(
+            BuildFightLogDisplayLines(showIntro: false, monster, defeatLogW, battleLog, FightDefeatLogMaxVisibleLines));
         if (battleLog.Count > 0)
             defeatLeft.Add("");
         defeatLeft.Add("");
@@ -2614,19 +2625,27 @@ public class App(
         PauseForContinue();
     }
 
-    /// <summary>Max number of <em>display</em> lines for intro + battle log; oldest lines drop from the top.</summary>
-    private const int FightBattleLogMaxVisibleLines = 8;
+    /// <summary>Log lines kept on the defeat screen, which also prints the wake-up text below the log.</summary>
+    private const int FightDefeatLogMaxVisibleLines = 8;
 
-    /// <summary>Intro (optional) plus battle log entries as screen lines (wrap + round blanks), trimmed from the top when over <see cref="FightBattleLogMaxVisibleLines"/>.</summary>
+    /// <summary>
+    /// Log rows on the fight screen: whatever fits under the header within <see cref="AdventureLayout.ScreenRows"/>
+    /// (title bar, header, blank before the log, trailing blank).
+    /// </summary>
+    private static int FightLogMaxVisibleLines(int headerRows) =>
+        Math.Max(4, AdventureLayout.ScreenRows - 2 - headerRows - 2);
+
+    /// <summary>Intro (optional) plus battle log entries as screen lines (wrap + round blanks), trimmed from the top when over <paramref name="maxLines"/>.</summary>
     private List<string> BuildFightLogDisplayLines(
         bool showIntro,
         Monster monster,
         int wrapWidth,
-        IReadOnlyList<string> battleLog)
+        IReadOnlyList<string> battleLog,
+        int maxLines)
     {
         var buffer = BuildFightLogFullLines(showIntro, monster, wrapWidth, battleLog);
-        if (buffer.Count > FightBattleLogMaxVisibleLines)
-            buffer.RemoveRange(0, buffer.Count - FightBattleLogMaxVisibleLines);
+        if (buffer.Count > maxLines)
+            buffer.RemoveRange(0, buffer.Count - maxLines);
 
         return buffer;
     }
@@ -2656,8 +2675,8 @@ public class App(
 
         const double linesPerSecond = 10;
         const int frameDelayMs = 16;
-        int max = FightBattleLogMaxVisibleLines;
         var header = BuildFightLeftColumnHeader(EquippedArmorRating(state), EquippedHelmetSlotAttackBonus(state));
+        int max = FightLogMaxVisibleLines(header.Count);
         int logRow = 2 + header.Count + 1; // title rows, header, blank before the log
         var portrait = FightMonsterPortraitPanelBuilder.Build(terminal, monsterImageStore, monsterHp, monster);
         bool subCell = console.SupportsSubCellScroll;
@@ -2764,10 +2783,11 @@ public class App(
     {
         int w = AdventureLayout.LeftColumnWidth;
         var left = BuildFightLeftColumnHeader(defenderArmorRating, helmetSlotAttackBonus);
+        int maxLogLines = FightLogMaxVisibleLines(left.Count);
         if (showIntro || battleLog.Count > 0)
         {
             left.Add("");
-            left.AddRange(BuildFightLogDisplayLines(showIntro, monster, w, battleLog));
+            left.AddRange(BuildFightLogDisplayLines(showIntro, monster, w, battleLog, maxLogLines));
         }
 
         left.Add("");

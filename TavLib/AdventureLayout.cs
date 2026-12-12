@@ -22,6 +22,9 @@ public static class AdventureLayout
 
     public const int ScreenWidth = LeftColumnWidth + Gap + PortraitCardOuterWidth;
 
+    /// <summary>Rows the pixel host sizes its font for; screens taller than this get a smaller font.</summary>
+    public const int ScreenRows = 22;
+
     /// <summary>Segment count for HP bars in the title row and monster portrait.</summary>
     public const int HealthBarWidth = 12;
 
@@ -135,6 +138,7 @@ public static class AdventureLayout
         return lines;
     }
 
+    /// <summary>Title on the left; health bar, HP, gold, level, XP, and armor on the same top line.</summary>
     public static string BuildTitleBarFirstRow(
         ITerminal t,
         string screenTitle,
@@ -143,23 +147,25 @@ public static class AdventureLayout
         int equippedArmorRating)
     {
         string left = t.Title(screenTitle);
-        string bar = BuildHealthBar(t, state.HitPoints, state.MaxHitPoints);
-        int barStart = TitleBarStatsStartColumn(t, state, screenWidth, equippedArmorRating);
-
+        string right = BuildHealthBar(t, state.HitPoints, state.MaxHitPoints)
+                       + " "
+                       + BuildTitleBarStatsContent(t, state, equippedArmorRating);
         int leftV = t.VisibleLength(left);
-        int pad = leftV >= barStart ? 1 : barStart - leftV;
-        return PadRightVisual(t, left + new string(' ', pad) + bar, screenWidth);
+        int rightV = t.VisibleLength(right);
+        int width = Math.Max(screenWidth, leftV + 2 + rightV);
+        int pad = Math.Max(2, width - leftV - rightV);
+        return PadRightVisual(t, left + new string(' ', pad) + right, width);
     }
 
+    /// <summary>Blank spacer under the title line (stats now live on the first row).</summary>
     public static string BuildTitleBarSecondRow(
         ITerminal t,
         GameState state,
         int screenWidth,
         int equippedArmorRating)
     {
-        string stats = BuildTitleBarStatsContent(t, state, equippedArmorRating);
-        int start = TitleBarStatsStartColumn(t, state, screenWidth, equippedArmorRating);
-        return PadRightVisual(t, new string(' ', start) + stats, screenWidth);
+        string first = BuildTitleBarFirstRow(t, "", state, screenWidth, equippedArmorRating);
+        return new string(' ', t.VisibleLength(first));
     }
 
     private static string BuildTitleBarStatsContent(ITerminal t, GameState state, int equippedArmorRating)
@@ -171,12 +177,6 @@ public static class AdventureLayout
         if (equippedArmorRating > 0)
             stats += t.Muted("  Armor ") + t.Accent(equippedArmorRating.ToString());
         return stats;
-    }
-
-    private static int TitleBarStatsStartColumn(ITerminal t, GameState state, int screenWidth, int equippedArmorRating)
-    {
-        string stats = BuildTitleBarStatsContent(t, state, equippedArmorRating);
-        return screenWidth - t.VisibleLength(stats);
     }
 
     public static string BuildHealthBar(ITerminal t, int currentHp, int maxHp, int barWidth = HealthBarWidth)
