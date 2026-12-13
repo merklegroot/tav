@@ -252,31 +252,34 @@ internal static class AnsiConsoleRenderer
         return MeasureGlyphWidth(font, glyph, fontSize, spacing);
     }
 
-    /// <summary>One-cell white smiling face (CP437). Bits are the usual 8×8 bitmap, scaled to the cell.</summary>
+    /// <summary>
+    /// IBM VGA 8×16 CP437 smiley (code 1), the round outline with two eyes and a curved mouth.
+    /// Anonymous Pro has no such glyph, so the bitmap is stamped into the cell.
+    /// </summary>
     private static void DrawSmiley(float x, float y, float cellW, float fontSize, Color color, Rectangle clip)
     {
         if (cellW < 1f || x + cellW <= clip.X || x >= clip.X + clip.Width)
             return;
 
-        int pixel = Math.Max(1, (int)Math.Floor(cellW / 8f));
-        int face = pixel * 8;
-        float left = x + (cellW - face) / 2f;
-        float top = y + (fontSize - face) / 2f;
+        const int glyphW = 8;
+        const int glyphH = 16;
+        int pixel = Math.Max(1, (int)Math.Min(cellW / glyphW, fontSize / glyphH));
+        float faceW = glyphW * pixel;
+        float faceH = glyphH * pixel;
+        float left = MathF.Round(x + (cellW - faceW) / 2f);
+        float top = MathF.Round(y + (fontSize - faceH) / 2f);
+        // MSB is the leftmost pixel. Blank rows are the glyph's own padding.
         ReadOnlySpan<byte> rows =
         [
-            0b00111100,
-            0b01000010,
-            0b10100101,
-            0b10000001,
-            0b10100101,
-            0b10011001,
-            0b01000010,
-            0b00111100,
+            0x00, 0x00,
+            0x7E, 0x81, 0xA5, 0x81, 0x81, 0xBD,
+            0x99, 0x81, 0x81, 0x7E,
+            0x00, 0x00, 0x00, 0x00,
         ];
         for (int r = 0; r < rows.Length; r++)
         {
             byte bits = rows[r];
-            for (int c = 0; c < 8; c++)
+            for (int c = 0; c < glyphW; c++)
             {
                 if ((bits & (1 << (7 - c))) == 0)
                     continue;
