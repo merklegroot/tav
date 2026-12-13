@@ -244,6 +244,18 @@ public class RoomViewportTests
         Assert.Equal(to.Select(terminal.StripAnsi), end.Select(terminal.StripAnsi));
 
         string[] step = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', 1, 16);
+        RoomTravelMotion mid = AdventureLayout.BuildRoomTravelMotion(from, to, 'n', 0.1, 16);
+        Assert.Equal(0.5, mid.OffsetRows, 3);
+        Assert.Equal(0, mid.OffsetColumns, 3);
+        Assert.Equal(step.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
+        Assert.False(string.IsNullOrEmpty(mid.OverflowRow));
+
+        RoomTravelMotion east = AdventureLayout.BuildRoomTravelMotion(from, to, 'e', 0.05, 16);
+        Assert.Equal(0.7, east.OffsetColumns, 3);
+        Assert.Equal(0, east.OffsetRows, 3);
+        Assert.Equal(from.Select(terminal.StripAnsi), east.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(from.Length, east.OverflowColumn.Length);
+
         Assert.Equal(terminal.StripAnsi(to[4]), terminal.StripAnsi(step[0]));
         Assert.Equal(terminal.StripAnsi(to[5]), terminal.StripAnsi(step[1]));
         Assert.Equal(terminal.StripAnsi(to[6]), terminal.StripAnsi(step[2]));

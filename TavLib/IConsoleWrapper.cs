@@ -57,6 +57,17 @@ public interface IConsoleWrapper
         double offsetColumns,
         bool restoreOverflowRule = false);
 
+    /// <summary>A second region, same rules as <see cref="SetSmoothScrollRegion"/>. Used so the room card and mini-map can glide on one frame.</summary>
+    void SetSecondarySmoothScrollRegion(
+        int firstRow,
+        int rowCount,
+        double offsetRows,
+        int firstColumn,
+        int columnCount,
+        double offsetColumns)
+    {
+    }
+
     void FlushOutput();
 }
 

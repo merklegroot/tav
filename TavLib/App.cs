@@ -344,7 +344,17 @@ public class App(
             buffer.DrawText(0, 0, titleBarFirst);
             buffer.DrawText(0, 1, titleBarSecond);
 
-            int step = (int)Math.Round(t * travelSteps);
+            RoomTravelMotion roomMotion = console.SupportsSubCellScroll
+                ? AdventureLayout.BuildRoomTravelMotion(oldPanel, newPanel, direction, t, panelOuter)
+                : new RoomTravelMotion
+                {
+                    Lines = AdventureLayout.BuildRoomTravelFrame(
+                        oldPanel,
+                        newPanel,
+                        direction,
+                        (int)Math.Round(t * travelSteps),
+                        panelOuter),
+                };
             MiniMapTravel travel = MiniMap.BuildTravel(
                 terminal,
                 allRooms,
@@ -353,12 +363,7 @@ public class App(
                 t,
                 panelOuter);
             map = travel.Lines;
-            string[] frame = AdventureLayout.BuildRoomTravelFrame(
-                oldPanel,
-                newPanel,
-                direction,
-                step,
-                panelOuter);
+            string[] frame = roomMotion.Lines;
             for (int r = 0; r < H; r++)
             {
                 string left = r < newLeft.Count
@@ -384,11 +389,53 @@ public class App(
 
             buffer.DrawText(0, 2 + H, new string(' ', screenWidth));
             ApplyMiniMapScroll(buffer, travel, mapTop);
+            ApplyRoomScroll(buffer, roomMotion, panelRows);
             buffer.RenderToConsole();
             Thread.Sleep(frameDelayMs);
         }
 
+        ClearSmoothScroll();
+    }
+
+    /// <summary>Glides the room card inside the right column by the sub-cell remainder of the walk.</summary>
+    private void ApplyRoomScroll(ScreenBuffer buffer, RoomTravelMotion motion, int panelRows)
+    {
+        if (!console.SupportsSubCellScroll || (motion.OffsetRows <= 0 && motion.OffsetColumns <= 0))
+        {
+            console.SetSecondarySmoothScrollRegion(0, 0, 0, 0, 0, 0);
+            return;
+        }
+
+        int panelX = AdventureLayout.RightPanelStartX;
+        const int screenTop = 2;
+        if (motion.OffsetRows > 0 && motion.OverflowRow.Length > 0)
+            buffer.DrawText(panelX, screenTop + panelRows, motion.OverflowRow);
+
+        if (motion.OffsetColumns > 0)
+        {
+            int x = panelX + AdventureLayout.MapPanelOuterWidth;
+            int rows = Math.Min(panelRows, motion.OverflowColumn.Length);
+            for (int i = 0; i < rows; i++)
+            {
+                if (motion.OverflowColumn[i].Length == 0)
+                    continue;
+                buffer.DrawText(x, screenTop + i, motion.OverflowColumn[i]);
+            }
+        }
+
+        console.SetSecondarySmoothScrollRegion(
+            screenTop,
+            panelRows,
+            motion.OffsetRows,
+            panelX,
+            AdventureLayout.MapPanelOuterWidth,
+            motion.OffsetColumns);
+    }
+
+    private void ClearSmoothScroll()
+    {
         console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
+        console.SetSecondarySmoothScrollRegion(0, 0, 0, 0, 0, 0);
     }
 
     /// <summary>Slides the mini-map inside its frame by the sub-cell remainder of the hall crossing.</summary>
@@ -2067,7 +2114,7 @@ public class App(
         }
         finally
         {
-            console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
+            ClearSmoothScroll();
         }
 
         void RunMapScrollLoop()
@@ -2936,7 +2983,7 @@ public class App(
         }
         finally
         {
-            console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
+            ClearSmoothScroll();
         }
     }
 

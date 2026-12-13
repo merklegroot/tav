@@ -51,7 +51,9 @@ public class RayConsoleWrapper : IConsoleWrapper
     private int _heldDirDx;
     private int _heldDirDy;
     private SmoothScrollRegion _pendingScroll;
+    private SmoothScrollRegion _pendingScroll2;
     private SmoothScrollRegion _presentedScroll;
+    private SmoothScrollRegion _presentedScroll2;
 
     public bool IsOutputRedirected => false;
 
@@ -176,6 +178,28 @@ public class RayConsoleWrapper : IConsoleWrapper
         }
     }
 
+    public void SetSecondarySmoothScrollRegion(
+        int firstRow,
+        int rowCount,
+        double offsetRows,
+        int firstColumn,
+        int columnCount,
+        double offsetColumns)
+    {
+        lock (_ioLock)
+        {
+            _pendingScroll2 = new SmoothScrollRegion
+            {
+                FirstRow = firstRow,
+                RowCount = rowCount,
+                OffsetRows = (float)Math.Clamp(offsetRows, 0, 1),
+                FirstColumn = firstColumn,
+                ColumnCount = columnCount,
+                OffsetColumns = (float)Math.Clamp(offsetColumns, 0, 1),
+            };
+        }
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)
@@ -186,6 +210,7 @@ public class RayConsoleWrapper : IConsoleWrapper
     {
         _presented = _buffer.ToString();
         _presentedScroll = _pendingScroll;
+        _presentedScroll2 = _pendingScroll2;
     }
 
     /// <summary>Last flushed screen text (ANSI), for CI snapshot dumps.</summary>
@@ -224,13 +249,15 @@ public class RayConsoleWrapper : IConsoleWrapper
 
         string surface;
         SmoothScrollRegion scroll;
+        SmoothScrollRegion scroll2;
         lock (_ioLock)
         {
             surface = _presented;
             scroll = _presentedScroll;
+            scroll2 = _presentedScroll2;
         }
 
-        float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll);
+        float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll, scroll2);
         if (ratio > 0f)
             Volatile.Write(ref _cellHeightToWidthRatio, ratio);
     }

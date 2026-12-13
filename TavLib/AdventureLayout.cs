@@ -578,6 +578,101 @@ public static class AdventureLayout
         return SlideNorthSouth(from, to, direction, step);
     }
 
+    /// <summary>
+    /// Room card at fractional progress through a move. <see cref="RoomTravelMotion.Lines"/> is the cell-aligned window.
+    /// The offsets slide it the rest of the way; the overflow row or column is the next cell the shift reveals.
+    /// </summary>
+    public static RoomTravelMotion BuildRoomTravelMotion(
+        string[] from,
+        string[] to,
+        char direction,
+        double progress,
+        int outerWidth)
+    {
+        int steps = RoomTravelSteps(direction, outerWidth);
+        if (progress <= 0)
+            return new RoomTravelMotion { Lines = from };
+        if (progress >= 1)
+            return new RoomTravelMotion { Lines = to };
+
+        double traveled = progress * steps;
+        if (direction is 'e' or 'w')
+            return EastWestMotion(from, to, direction, traveled, steps, outerWidth);
+
+        return NorthSouthMotion(from, to, direction, traveled, steps, outerWidth);
+    }
+
+    private static RoomTravelMotion EastWestMotion(
+        string[] from,
+        string[] to,
+        char direction,
+        double traveled,
+        int steps,
+        int outerWidth)
+    {
+        bool eastward = direction == 'e';
+        double slideF = eastward ? traveled : steps - traveled;
+        (int slide, double fraction) = SplitCell(slideF);
+        int step = eastward ? slide : steps - slide;
+        string[] frame = BuildRoomTravelFrame(from, to, direction, step, outerWidth);
+        if (fraction <= 0)
+            return new RoomTravelMotion { Lines = frame };
+
+        string[] west = eastward ? from : to;
+        string[] east = eastward ? to : from;
+        int rows = Math.Min(west.Length, east.Length);
+        var column = new string[rows];
+        for (int i = 0; i < rows; i++)
+        {
+            string strip = EastWestStrip(west[i], east[i], outerWidth);
+            column[i] = SliceVisible(strip, slide + outerWidth, 1);
+        }
+
+        return new RoomTravelMotion
+        {
+            Lines = frame,
+            OffsetColumns = fraction,
+            OverflowColumn = column,
+        };
+    }
+
+    private static RoomTravelMotion NorthSouthMotion(
+        string[] from,
+        string[] to,
+        char direction,
+        double traveled,
+        int steps,
+        int outerWidth)
+    {
+        double posF = direction == 'n' ? steps - traveled : traveled;
+        (int pos, double fraction) = SplitCell(posF);
+        int step = direction == 'n' ? steps - pos : pos;
+        string[] frame = BuildRoomTravelFrame(from, to, direction, step, outerWidth);
+        if (fraction <= 0)
+            return new RoomTravelMotion { Lines = frame };
+
+        string[] strip = NorthSouthStrip(from, to, direction);
+        int overflowAt = pos + frame.Length;
+        string row = overflowAt >= 0 && overflowAt < strip.Length ? strip[overflowAt] ?? "" : "";
+        return new RoomTravelMotion
+        {
+            Lines = frame,
+            OffsetRows = fraction,
+            OverflowRow = row,
+        };
+    }
+
+    private static (int whole, double fraction) SplitCell(double cells)
+    {
+        int whole = (int)Math.Floor(cells + 1e-9);
+        double fraction = cells - whole;
+        if (fraction < 0.001)
+            return (whole, 0);
+        if (fraction > 0.999)
+            return (whole + 1, 0);
+        return (whole, fraction);
+    }
+
     private static string[] SlideEastWest(
         string[] from,
         string[] to,
@@ -589,34 +684,44 @@ public static class AdventureLayout
         string[] west = eastward ? from : to;
         string[] east = eastward ? to : from;
         int slide = eastward ? step : (outerWidth - 2) - step;
-        int tail = Math.Max(0, outerWidth - 2);
         int rows = Math.Min(west.Length, east.Length);
         var frame = new string[rows];
         for (int i = 0; i < rows; i++)
+            frame[i] = SliceVisible(EastWestStrip(west[i], east[i], outerWidth), slide, outerWidth);
+
+        return frame;
+    }
+
+    private static string EastWestStrip(string westRow, string eastRow, int outerWidth)
+    {
+        int tail = Math.Max(0, outerWidth - 2);
+        return westRow + SliceVisible(eastRow, 2, tail);
+    }
+
+    private static string[] SlideNorthSouth(string[] from, string[] to, char direction, int step)
+    {
+        string[] strip = NorthSouthStrip(from, to, direction);
+        int pos = direction == 'n' ? RoomPanelRows - step : step;
+        var frame = new string[7];
+        for (int i = 0; i < frame.Length; i++)
         {
-            string strip = west[i] + SliceVisible(east[i], 2, tail);
-            frame[i] = SliceVisible(strip, slide, outerWidth);
+            int at = pos + i;
+            frame[i] = at >= 0 && at < strip.Length ? strip[at] ?? "" : "";
         }
 
         return frame;
     }
 
-    private static string[] SlideNorthSouth(string[] from, string[] to, char direction, int step)
+    private static string[] NorthSouthStrip(string[] from, string[] to, char direction)
     {
         string[] northern = direction == 'n' ? to : from;
         string[] southern = direction == 'n' ? from : to;
-        int pos = direction == 'n' ? RoomPanelRows - step : step;
         var strip = new string[12];
         for (int i = 0; i < 7 && i < northern.Length; i++)
             strip[i] = northern[i];
         for (int i = 0; i < 5 && i + 2 < southern.Length; i++)
             strip[7 + i] = southern[i + 2];
-
-        var frame = new string[7];
-        for (int i = 0; i < frame.Length; i++)
-            frame[i] = strip[pos + i] ?? "";
-
-        return frame;
+        return strip;
     }
 
     /// <summary>
@@ -1117,4 +1222,14 @@ public static class AdventureLayout
         DrawStackedTwoColumnFallback(buffer, 2, leftLines, right, rightPanelTopOffset: 0);
         buffer.DrawText(0, 2 + leftLines.Count + right.Length, "");
     }
+}
+
+/// <summary>One room-card frame while walking. <see cref="Lines"/> sits on a cell; the offsets glide it toward the next cell.</summary>
+public class RoomTravelMotion
+{
+    public required string[] Lines { get; init; }
+    public double OffsetRows { get; init; }
+    public double OffsetColumns { get; init; }
+    public string OverflowRow { get; init; } = "";
+    public string[] OverflowColumn { get; init; } = [];
 }
