@@ -244,6 +244,7 @@ public class App(
     private void AnimateRoomSlide(
         string[] oldPanel,
         string[] newPanel,
+        Room leavingRoom,
         GameState afterNavigate,
         char direction,
         IReadOnlyList<Room> allRooms,
@@ -375,11 +376,14 @@ public class App(
                         string combined = east
                             ? oldRowsPlain[pi] + hallSegment + newRowsPlain[pi]
                             : newRowsPlain[pi] + hallSegment + oldRowsPlain[pi];
-                        string rightPlain = combined.Substring(offset, panelOuter);
-                        right = terminal.RoomThreat(
-                            rightPlain,
-                            EncounterDifficulty.Of(afterNavigate.CurrentRoom),
-                            emphasize: true);
+                        right = AdventureLayout.ColorEastWestSlideWindow(
+                            terminal,
+                            combined,
+                            offset,
+                            panelOuter,
+                            east,
+                            EncounterDifficulty.Of(leavingRoom),
+                            EncounterDifficulty.Of(afterNavigate.CurrentRoom));
                     }
 
                     AdventureLayout.DrawWideCompositeRow(
@@ -2489,7 +2493,8 @@ public class App(
             return false;
         }
 
-        var oldRoomPanel = AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, AdventureLayout.MapPanelOuterWidth, isCurrentRoom: true);
+        Room leavingRoom = state.CurrentRoom;
+        var oldRoomPanel = AdventureLayout.BuildRoomPanel(terminal, leavingRoom, AdventureLayout.MapPanelOuterWidth, isCurrentRoom: true);
         state.CurrentRoom = destRoom;
         if (ThroneDoor.CrownSeats(state))
             state.GameWon = true;
@@ -2506,6 +2511,7 @@ public class App(
         AnimateRoomSlide(
             oldRoomPanel,
             AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, AdventureLayout.MapPanelOuterWidth, isCurrentRoom: true),
+            leavingRoom,
             state,
             internalDirection,
             allRooms,

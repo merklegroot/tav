@@ -399,6 +399,57 @@ public static class AdventureLayout
         return plain.Select(line => t.RoomThreat(line, tier, isCurrentRoom)).ToArray();
     }
 
+    /// <summary>
+    /// Colors one east/west slide window. <paramref name="combinedPlain"/> is leaving, one hall column, then arriving when <paramref name="east"/>; otherwise arriving, hall, leaving.
+    /// Each room keeps its own threat color. The hall column stays a border.
+    /// </summary>
+    public static string ColorEastWestSlideWindow(
+        ITerminal t,
+        string combinedPlain,
+        int offset,
+        int panelWidth,
+        bool east,
+        int leavingTier,
+        int arrivingTier)
+    {
+        int hallAt = panelWidth;
+        int end = offset + panelWidth;
+        var colored = new StringBuilder();
+        int i = offset;
+        while (i < end)
+        {
+            int regionEnd = end;
+            if (i < hallAt)
+                regionEnd = hallAt;
+            if (i == hallAt)
+                regionEnd = hallAt + 1;
+
+            int sliceEnd = Math.Min(end, regionEnd);
+            string slice = combinedPlain.Substring(i, sliceEnd - i);
+            colored.Append(PaintEastWestSlice(t, slice, i, hallAt, east, leavingTier, arrivingTier));
+            i = sliceEnd;
+        }
+
+        return colored.ToString();
+    }
+
+    private static string PaintEastWestSlice(
+        ITerminal t,
+        string slice,
+        int index,
+        int hallAt,
+        bool east,
+        int leavingTier,
+        int arrivingTier)
+    {
+        if (index == hallAt)
+            return t.Border(slice);
+
+        bool onLeavingSide = east ? index < hallAt : index > hallAt;
+        int tier = onLeavingSide ? leavingTier : arrivingTier;
+        return t.RoomThreat(slice, tier, emphasize: true);
+    }
+
     public static string[] BuildCompassPanel(ITerminal t, Room room, int outerWidth)
     {
         bool n = HasExit(room, 'n');
