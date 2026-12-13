@@ -14,18 +14,7 @@ public record Monster
     /// <summary>Author-tuned threat. Higher is more dangerous; there is no cap.</summary>
     public required int DifficultyRating { get; init; }
 
-    public string FormatThreatSummary()
-    {
-        string word = DifficultyRating switch
-        {
-            <= 1 => "Trivial",
-            2 => "Easy",
-            3 => "Moderate",
-            4 => "Hard",
-            _ => "Deadly",
-        };
-        return $"Threat {DifficultyRating} ({word})";
-    }
+    public string FormatThreatSummary() => $"Threat {DifficultyRating}";
 
     /// <summary>
     /// Experience granted when the player wins the fight. Scales with HP, strength, dexterity, and natural attack —

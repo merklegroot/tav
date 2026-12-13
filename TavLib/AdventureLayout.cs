@@ -22,8 +22,11 @@ public static class AdventureLayout
 
     public const int ScreenWidth = LeftColumnWidth + Gap + PortraitCardOuterWidth;
 
-    /// <summary>Rows the pixel host sizes its font for; screens taller than this get a smaller font.</summary>
+    /// <summary>Rows the pixel host sizes its font for. Longer screens keep this size; room descriptions are cut instead.</summary>
     public const int ScreenRows = 22;
+
+    /// <summary>Body rows under the title pair and trailing blank, inside <see cref="ScreenRows"/>.</summary>
+    public const int MainViewBodyRows = ScreenRows - 3;
 
     /// <summary>Segment count for HP bars in the title row and monster portrait.</summary>
     public const int HealthBarWidth = 12;
@@ -244,9 +247,40 @@ public static class AdventureLayout
         IReadOnlyList<MenuItem> menuItems,
         int leftColWidth)
     {
-        var lines = BuildLeftColumnLines(t, state, leftColWidth);
+        var lines = new List<string>
+        {
+            t.RoomThreat(
+                Truncate(state.CurrentRoom.Name, leftColWidth),
+                EncounterDifficulty.Of(state.CurrentRoom),
+                emphasize: true),
+            "",
+        };
+
+        var tail = new List<string>();
+        if (!string.IsNullOrEmpty(state.EntranceNotice))
+        {
+            tail.Add("");
+            tail.AddRange(WrapText(state.EntranceNotice, leftColWidth).Select(t.Warn));
+        }
+
+        AppendMainMenu(t, tail, menuItems, leftColWidth);
+
+        int roomForDescription = MainViewBodyRows - lines.Count - tail.Count;
+        lines.AddRange(
+            LimitLines(WrapText(ThroneDoor.RoomDescription(state), leftColWidth), roomForDescription, leftColWidth)
+                .Select(t.Muted));
+        lines.AddRange(tail);
+        return lines;
+    }
+
+    private static void AppendMainMenu(
+        ITerminal t,
+        List<string> lines,
+        IReadOnlyList<MenuItem> menuItems,
+        int leftColWidth)
+    {
         if (menuItems.Count == 0)
-            return lines;
+            return;
 
         lines.Add("");
         int i = 0;
@@ -265,19 +299,48 @@ public static class AdventureLayout
             if (menuItems[i].BlankLineAfter)
                 lines.Add("");
         }
+    }
 
-        return lines;
+    /// <summary>Keeps the first <paramref name="maxLines"/> wrapped lines. A cut block ends with an ellipsis.</summary>
+    private static List<string> LimitLines(List<string> lines, int maxLines, int width)
+    {
+        if (maxLines <= 0)
+            return [];
+        if (lines.Count <= maxLines)
+            return lines;
+
+        var kept = lines.GetRange(0, maxLines);
+        kept[^1] = WithEllipsis(kept[^1], width);
+        return kept;
+    }
+
+    private static string WithEllipsis(string line, int width)
+    {
+        const string ellipsis = "…";
+        if (width <= ellipsis.Length)
+            return ellipsis;
+
+        string trimmed = line.TrimEnd();
+        int room = width - ellipsis.Length;
+        if (trimmed.Length > room)
+            trimmed = trimmed[..room].TrimEnd();
+        if (trimmed.Length == 0)
+            return ellipsis;
+
+        return trimmed + ellipsis;
     }
 
     private static bool HasExit(Room room, char dir) =>
         room.Exits?.ContainsKey(dir.ToString()) == true;
 
-    /// <summary>Horizontal wall; optional centered doorway — north uses <c>┘ └</c>, south <c>┐ ┌</c> (see README).</summary>
+    /// <summary>Horizontal wall; optional centered doorway — north uses <c>┘ └</c>, south <c>┐ ┌</c>.</summary>
     private static string BuildHorizontalWall(
+        ITerminal t,
         char leftCorner,
         char rightCorner,
         int innerWidth,
-        bool hasNorthSouthDoor)
+        bool hasNorthSouthDoor,
+        bool locked = false)
     {
         if (!hasNorthSouthDoor || innerWidth < 3)
             return leftCorner + new string('─', innerWidth) + rightCorner;
@@ -286,12 +349,26 @@ public static class AdventureLayout
         int leftDashes = dashTotal / 2;
         int rightDashes = dashTotal - leftDashes;
         bool northDoor = leftCorner == '┌' && rightCorner == '┐';
-        string gap = northDoor ? "┘ └" : "┐ ┌";
+        string opening = locked ? LockMark(t) : " ";
+        string gap = northDoor ? $"┘{opening}└" : $"┐{opening}┌";
         return leftCorner
                + new string('─', leftDashes)
                + gap
                + new string('─', rightDashes)
                + rightCorner;
+    }
+
+    /// <summary>
+    /// One padlock, shifted up half a row so it sits in the doorway shared with the wall above.
+    /// The other side of the door stays a gap, so the same door is not drawn twice.
+    /// </summary>
+    private static string LockMark(ITerminal t)
+    {
+        string mark = ThroneDoor.MapMark.ToString();
+        if (!t.UseAnsi)
+            return mark;
+
+        return $"\x1b[210;0;1;-500;1m{mark}\x1b[211m";
     }
 
     /// <summary>Inner rows: │ walls; west <c>┘/┐</c>, east <c>└/┌</c> jambs with an open middle row (see README).</summary>
@@ -361,7 +438,8 @@ public static class AdventureLayout
         ITerminal t,
         Room room,
         int outerWidth,
-        bool isCurrentRoom = false)
+        bool isCurrentRoom = false,
+        bool throneRoomOpen = true)
     {
         int inner = outerWidth - 2;
 
@@ -380,8 +458,8 @@ public static class AdventureLayout
         for (int i = 0; i < titleLines.Count; i++)
             titleLines[i] = Truncate(titleLines[i], Math.Max(1, inner));
 
-        string top = BuildHorizontalWall('┌', '┐', inner, hasNorthSouthDoor: n);
-        string bottom = BuildHorizontalWall('└', '┘', inner, hasNorthSouthDoor: s);
+        string top = BuildHorizontalWall(t, '┌', '┐', inner, hasNorthSouthDoor: n, locked: ThroneDoor.Blocks(room, 'n', throneRoomOpen));
+        string bottom = BuildHorizontalWall(t, '└', '┘', inner, hasNorthSouthDoor: s);
 
         string blankInner = new string(' ', inner);
         var innerRows = new List<string>(capacity: 3);
@@ -426,22 +504,23 @@ public static class AdventureLayout
         ITerminal t,
         Room room,
         IReadOnlyList<Room> allRooms,
-        int outerWidth)
+        int outerWidth,
+        bool throneRoomOpen = true)
     {
         if (outerWidth < 5)
-            return BuildRoomPanel(t, room, Math.Max(1, outerWidth), isCurrentRoom: true);
+            return BuildRoomPanel(t, room, Math.Max(1, outerWidth), isCurrentRoom: true, throneRoomOpen: throneRoomOpen);
 
         int cardWidth = outerWidth - 2;
         int margin = 1;
-        string[] card = BuildRoomPanel(t, room, cardWidth, isCurrentRoom: true);
+        string[] card = BuildRoomPanel(t, room, cardWidth, isCurrentRoom: true, throneRoomOpen: throneRoomOpen);
         Room? northRoom = ExitRoom(room, allRooms, 'n');
         Room? southRoom = ExitRoom(room, allRooms, 's');
         Room? westRoom = ExitRoom(room, allRooms, 'w');
         Room? eastRoom = ExitRoom(room, allRooms, 'e');
-        string[]? north = PeekPanel(t, northRoom, cardWidth);
-        string[]? south = PeekPanel(t, southRoom, cardWidth);
-        string[]? west = PeekPanel(t, westRoom, cardWidth);
-        string[]? east = PeekPanel(t, eastRoom, cardWidth);
+        string[]? north = PeekPanel(t, northRoom, cardWidth, throneRoomOpen);
+        string[]? south = PeekPanel(t, southRoom, cardWidth, throneRoomOpen);
+        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen);
+        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen);
 
         var lines = new string[card.Length + 2];
         lines[0] = NorthSouthPeek(t, north, north is null ? -1 : north.Length - 1, margin, outerWidth);
@@ -623,12 +702,12 @@ public static class AdventureLayout
         return slice.ToString();
     }
 
-    private static string[]? PeekPanel(ITerminal t, Room? neighbor, int cardWidth)
+    private static string[]? PeekPanel(ITerminal t, Room? neighbor, int cardWidth, bool throneRoomOpen)
     {
         if (neighbor is null)
             return null;
 
-        return BuildRoomPanel(t, neighbor, cardWidth, isCurrentRoom: false);
+        return BuildRoomPanel(t, neighbor, cardWidth, isCurrentRoom: false, throneRoomOpen: throneRoomOpen);
     }
 
     private static string NorthSouthPeek(ITerminal t, string[]? panel, int row, int margin, int outerWidth)
@@ -718,9 +797,10 @@ public static class AdventureLayout
         IReadOnlyList<Room> allRooms,
         int outerWidth,
         int leftLineCount,
-        bool showCompass)
+        bool showCompass,
+        bool throneRoomOpen = true)
     {
-        string[] roomLines = BuildMainViewRoomViewport(t, room, allRooms, outerWidth);
+        string[] roomLines = BuildMainViewRoomViewport(t, room, allRooms, outerWidth, throneRoomOpen);
         string[] compassLines = showCompass ? BuildCompassPanel(t, room, outerWidth) : [];
         string[] mapLines = MiniMap.Build(t, allRooms, room, outerWidth);
         int body = MainViewBodyHeight(leftLineCount, showCompass, mapLines.Length);
@@ -763,9 +843,10 @@ public static class AdventureLayout
         ITerminal t,
         Room room,
         int outerWidth,
-        bool isCurrentRoom = true)
+        bool isCurrentRoom = true,
+        bool throneRoomOpen = true)
     {
-        string[] roomLines = BuildRoomPanel(t, room, outerWidth, isCurrentRoom);
+        string[] roomLines = BuildRoomPanel(t, room, outerWidth, isCurrentRoom, throneRoomOpen);
         string[] compassLines = BuildCompassPanel(t, room, outerWidth);
         string blankRow = new string(' ', outerWidth);
         var combined = new string[roomLines.Length + 2 + compassLines.Length];
@@ -986,7 +1067,8 @@ public static class AdventureLayout
             allRooms,
             panelOuter,
             leftLines.Count,
-            showCompass);
+            showCompass,
+            state.ThroneRoomOpen);
 
         buffer.DrawText(0, 0, titleBarFirst);
         buffer.DrawText(0, 1, titleBarSecond);

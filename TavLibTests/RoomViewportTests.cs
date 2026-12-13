@@ -73,6 +73,99 @@ public class RoomViewportTests
     }
 
     [Fact]
+    public void Sealed_throne_door_puts_a_lock_in_the_door_gap()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room hall = rooms.Single(r => r.Id == "great_hall");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] open = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            hall,
+            rooms,
+            AdventureLayout.MapPanelOuterWidth);
+        string[] barred = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            hall,
+            rooms,
+            AdventureLayout.MapPanelOuterWidth,
+            throneRoomOpen: false);
+
+        Assert.Contains("┐ ┌", terminal.StripAnsi(open[0]), StringComparison.Ordinal);
+        Assert.Contains("┘ └", terminal.StripAnsi(open[1]), StringComparison.Ordinal);
+        Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', open)));
+
+        Assert.Contains("┐ ┌", terminal.StripAnsi(barred[0]), StringComparison.Ordinal);
+        Assert.Contains($"┘{ThroneDoor.MapMark}└", terminal.StripAnsi(barred[1]), StringComparison.Ordinal);
+        Assert.Contains($"\x1b[210;0;1;-500;1m{ThroneDoor.MapMark}\x1b[211m", barred[1], StringComparison.Ordinal);
+        Assert.Equal(1, terminal.StripAnsi(string.Join('\n', barred)).Count(c => c == ThroneDoor.MapMark));
+
+        Room throne = rooms.Single(r => r.Id == "throne_room");
+        string[] fromThrone = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            throne,
+            rooms,
+            AdventureLayout.MapPanelOuterWidth,
+            throneRoomOpen: false);
+        Assert.Contains("┐ ┌", terminal.StripAnsi(fromThrone[5]), StringComparison.Ordinal);
+        Assert.Contains($"┘{ThroneDoor.MapMark}└", terminal.StripAnsi(fromThrone[^1]), StringComparison.Ordinal);
+        Assert.Equal(1, terminal.StripAnsi(string.Join('\n', fromThrone)).Count(c => c == ThroneDoor.MapMark));
+
+        string mapWall = terminal.StripAnsi(string.Join(
+            '\n',
+            AdventureLayout.BuildRoomPanel(terminal, hall, AdventureLayout.MapPanelOuterWidth, throneRoomOpen: false)));
+        Assert.Contains($"┘{ThroneDoor.MapMark}└", mapWall, StringComparison.Ordinal);
+        Assert.Equal(1, mapWall.Count(c => c == ThroneDoor.MapMark));
+    }
+
+    [Fact]
+    public void Long_room_description_is_cut_so_the_main_view_stays_on_the_grid()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room hall = rooms.Single(r => r.Id == "great_hall");
+        var state = new GameState(hall, [])
+        {
+            EntranceNotice = "The throne-room doors are barred. Use the warden's key on this lock.",
+        };
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        MenuItem[] menu = MainMenu();
+
+        string[] barred = AdventureLayout.BuildMainViewLeftPanelLines(
+            terminal,
+            state,
+            menu,
+            AdventureLayout.LeftColumnWidth).ToArray();
+        string barredText = terminal.StripAnsi(string.Join('\n', barred));
+        Assert.True(barred.Length <= AdventureLayout.MainViewBodyRows);
+        Assert.Contains("…", barredText, StringComparison.Ordinal);
+        Assert.Contains("warden's key", barredText, StringComparison.Ordinal);
+        Assert.All(
+            barred,
+            line => Assert.True(terminal.VisibleLength(line) <= AdventureLayout.LeftColumnWidth));
+
+        state.CurrentRoom = rooms.Single(r => r.Id == "castle_entrance");
+        state.EntranceNotice = null;
+        string openText = terminal.StripAnsi(string.Join(
+            '\n',
+            AdventureLayout.BuildMainViewLeftPanelLines(
+                terminal,
+                state,
+                menu,
+                AdventureLayout.LeftColumnWidth)));
+        Assert.DoesNotContain("…", openText, StringComparison.Ordinal);
+    }
+
+    private static MenuItem[] MainMenu() =>
+    [
+        new() { Text = "(I)nventory", Key = 'i', Action = static () => { } },
+        new() { Text = "(C)haracter", Key = 'c', Action = static () => { } },
+        new() { Text = "(M)ap", Key = 'm', Action = static () => { } },
+        new() { Text = "(F)ight", Key = 'f', Action = static () => { } },
+        new() { Text = "Enc(O)unters on", Key = 'o', Action = static () => { } },
+        new() { Text = "De(B)ug", Key = 'b', Action = static () => { } },
+        new() { Text = "e(X)it", Key = 'x', Action = static () => { } },
+    ];
+
+    [Fact]
     public void East_travel_starts_and_ends_on_the_settled_rooms_and_scrolls_one_column()
     {
         var rooms = new RoomStore().LoadAll();

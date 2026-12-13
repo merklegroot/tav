@@ -1856,7 +1856,8 @@ public class App(
         int cellPitchY = outerH + 1;
         int viewW = 3 * outerW + 2 * gap;
         int viewH = 3 * outerH + 2;
-        const int mapTop = 6; // title(2) + blank + 2 hints + blank
+        // Title, two hints, the view, one overflow row for scrolling, then the footer. Stays inside ScreenRows.
+        const int mapTop = 3;
         int footerY = mapTop + viewH + 1;
         int rowCount = footerY + 1;
         int arm = EquippedArmorRating(state);
@@ -1879,7 +1880,7 @@ public class App(
                 return panelCache[cell] = BlankPanel();
             bool isCurrent = room.Id.Equals(state.CurrentRoom.Id, StringComparison.OrdinalIgnoreCase);
             return panelCache[cell] = AdventureLayout.BuildRoomPanel(
-                terminal, room, outerW, isCurrentRoom: isCurrent);
+                terminal, room, outerW, isCurrentRoom: isCurrent, throneRoomOpen: state.ThroneRoomOpen);
         }
 
         void DrawMapFrame(double cx, double cy)
@@ -1895,15 +1896,11 @@ public class App(
             buffer.DrawText(
                 0,
                 1,
-                AdventureLayout.BuildTitleBarSecondRow(terminal, state, AdventureLayout.ScreenWidth, arm));
-            buffer.DrawText(
-                0,
-                3,
                 terminal.Muted(
                     "Color is threat: cyan safe, green easy, yellow moderate, red hard. Your room is bold."));
             buffer.DrawText(
                 0,
-                4,
+                2,
                 terminal.Muted(
                     console.SupportsHeldDirection
                         ? "Hold WASD / arrows to scroll · Esc back"
@@ -2394,7 +2391,8 @@ public class App(
             terminal,
             leavingRoom,
             allRooms,
-            AdventureLayout.MapPanelOuterWidth);
+            AdventureLayout.MapPanelOuterWidth,
+            state.ThroneRoomOpen);
         state.CurrentRoom = destRoom;
         if (ThroneDoor.CrownSeats(state))
             state.GameWon = true;
@@ -2414,7 +2412,8 @@ public class App(
                 terminal,
                 state.CurrentRoom,
                 allRooms,
-                AdventureLayout.MapPanelOuterWidth),
+                AdventureLayout.MapPanelOuterWidth,
+                state.ThroneRoomOpen),
             leavingRoom,
             state,
             internalDirection,

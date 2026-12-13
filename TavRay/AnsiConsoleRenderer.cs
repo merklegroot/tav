@@ -26,10 +26,11 @@ internal static class AnsiConsoleRenderer
 {
     private const int FullBlockCodepoint = 0x2588;
     private const int SmileyCodepoint = 0x263A;
+    private const int LockCodepoint = 0x26BF;
 
     /// <summary>
-    /// Font size is chosen for at least this grid so screens with different line counts (e.g. the inn's extra menu rows)
-    /// share one size and the right column doesn't jump. Rows cover the tallest adventure screen with a little margin.
+    /// Font size is the largest that fits this grid. Taller or wider screens keep the same size;
+    /// room descriptions are shortened instead of shrinking the type.
     /// </summary>
     private const int ReferenceRows = Tav.AdventureLayout.ScreenRows;
     private const int ReferenceColumns = Tav.AdventureLayout.ScreenWidth;
@@ -56,7 +57,7 @@ internal static class AnsiConsoleRenderer
             lines = lines[..used];
 
         float spacing = 1f;
-        float fontSize = ComputeFontSize(font, lines, contentArea, spacing);
+        float fontSize = ComputeFontSize(font, contentArea, spacing);
         float lineHeight = Raylib.MeasureTextEx(font, "Mg", fontSize, spacing).Y;
         if (lineHeight < 1f)
             lineHeight = fontSize * 1.15f;
@@ -64,7 +65,7 @@ internal static class AnsiConsoleRenderer
         float ratio = cellWidth > 0f ? lineHeight / cellWidth : 0f;
 
         int maxLines = Math.Max(1, (int)Math.Floor(contentArea.Height / lineHeight));
-        int startLine = Math.Max(0, lines.Length - maxLines);
+        int startLine = 0;
         float bottom = contentArea.Y + contentArea.Height;
         float RowY(int li) => contentArea.Y + (li - startLine) * lineHeight;
 
@@ -177,7 +178,7 @@ internal static class AnsiConsoleRenderer
         return [parts[0].ToString(), parts[1].ToString(), parts[2].ToString()];
     }
 
-    private static float ComputeFontSize(Font font, string[] lines, Rectangle area, float spacing)
+    private static float ComputeFontSize(Font font, Rectangle area, float spacing)
     {
         for (float size = 22f; size >= 9f; size -= 0.5f)
         {
@@ -185,48 +186,15 @@ internal static class AnsiConsoleRenderer
             if (lineH < 1f)
                 lineH = size * 1.15f;
 
-            // Every line must fit; otherwise the bottom-anchored draw drops the title bar off the top.
-            int rows = Math.Max(lines.Length, ReferenceRows);
-            if (lineH * rows > area.Height + 0.5f)
+            if ((int)Math.Floor(area.Height / lineH) < ReferenceRows)
                 continue;
 
-            float maxRowW = MeasureGlyphWidth(font, "M", size, spacing) * ReferenceColumns;
-            for (int li = 0; li < lines.Length; li++)
-            {
-                float w = MeasureLineWidth(font, lines[li], size, spacing);
-                if (w > maxRowW)
-                    maxRowW = w;
-            }
-
-            if (maxRowW <= area.Width)
+            float rowW = MeasureGlyphWidth(font, "M", size, spacing) * ReferenceColumns;
+            if (rowW <= area.Width)
                 return size;
         }
 
         return 9f;
-    }
-
-    private static float MeasureLineWidth(Font font, string line, float fontSize, float spacing)
-    {
-        float x = 0f;
-        int i = 0;
-        while (i < line.Length)
-        {
-            if (TryConsumeCsi(line, ref i, out char final, out ReadOnlySpan<char> paramSpan))
-            {
-                if (final != 'm')
-                    continue;
-
-                continue;
-            }
-
-            int ch = char.ConvertToUtf32(line, i);
-            int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
-            string glyph = line.Substring(i, adv);
-            x += GlyphAdvance(font, ch, glyph, fontSize, spacing);
-            i += adv;
-        }
-
-        return x;
     }
 
     private static float MeasureCellHeight(Font font, float fontSize, float spacing)
@@ -241,12 +209,12 @@ internal static class AnsiConsoleRenderer
         Raylib.MeasureTextEx(font, glyph, fontSize, spacing).X;
 
     /// <summary>
-    /// Anonymous Pro has no smiley, so <c>☺</c> is drawn by hand and must still advance one cell.
+    /// Anonymous Pro has no smiley and no padlock, so those marks are drawn by hand and must still advance one cell.
     /// A missing glyph would measure as nothing and pull the rest of the line left.
     /// </summary>
     private static float GlyphAdvance(Font font, int ch, string glyph, float fontSize, float spacing)
     {
-        if (ch == SmileyCodepoint)
+        if (ch is SmileyCodepoint or LockCodepoint)
             return MeasureGlyphWidth(font, "M", fontSize, spacing);
 
         return MeasureGlyphWidth(font, glyph, fontSize, spacing);
@@ -258,17 +226,7 @@ internal static class AnsiConsoleRenderer
     /// </summary>
     private static void DrawSmiley(float x, float y, float cellW, float fontSize, Color color, Rectangle clip)
     {
-        if (cellW < 1f || x + cellW <= clip.X || x >= clip.X + clip.Width)
-            return;
-
-        const int glyphW = 8;
-        const int glyphH = 16;
-        int pixel = Math.Max(1, (int)Math.Min(cellW / glyphW, fontSize / glyphH));
-        float faceW = glyphW * pixel;
-        float faceH = glyphH * pixel;
-        float left = MathF.Round(x + (cellW - faceW) / 2f);
-        float top = MathF.Round(y + (fontSize - faceH) / 2f);
-        // MSB is the leftmost pixel. Blank rows are the glyph's own padding.
+        // IBM VGA 8×16 CP437 smiley (code 1). MSB is the leftmost pixel.
         ReadOnlySpan<byte> rows =
         [
             0x00, 0x00,
@@ -276,6 +234,42 @@ internal static class AnsiConsoleRenderer
             0x99, 0x81, 0x81, 0x7E,
             0x00, 0x00, 0x00, 0x00,
         ];
+        DrawBitmap(rows, x, y, cellW, fontSize, color, clip);
+    }
+
+    /// <summary>Shackle, body, and keyhole. Anonymous Pro has no padlock, so the bitmap is stamped into the cell.</summary>
+    private static void DrawLock(float x, float y, float cellW, float fontSize, Color color, Rectangle clip)
+    {
+        ReadOnlySpan<byte> rows =
+        [
+            0x00, 0x00,
+            0x18, 0x24, 0x24,
+            0x7E, 0x7E,
+            0x66, 0x66, 0x66,
+            0x7E,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        DrawBitmap(rows, x, y, cellW, fontSize, color, clip);
+    }
+
+    private static void DrawBitmap(
+        ReadOnlySpan<byte> rows,
+        float x,
+        float y,
+        float cellW,
+        float fontSize,
+        Color color,
+        Rectangle clip)
+    {
+        if (cellW < 1f || x + cellW <= clip.X || x >= clip.X + clip.Width)
+            return;
+
+        const int glyphW = 8;
+        int pixel = Math.Max(1, (int)Math.Min(cellW / glyphW, fontSize / rows.Length));
+        float markW = glyphW * pixel;
+        float markH = rows.Length * pixel;
+        float left = MathF.Round(x + (cellW - markW) / 2f);
+        float top = MathF.Round(y + (fontSize - markH) / 2f);
         for (int r = 0; r < rows.Length; r++)
         {
             byte bits = rows[r];
@@ -357,6 +351,8 @@ internal static class AnsiConsoleRenderer
                 DrawFullBlock(font, drawX, drawY, fontSize, spacing, drawColor, clip);
             else if (ch == SmileyCodepoint)
                 DrawSmiley(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
+            else if (ch == LockCodepoint)
+                DrawLock(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X)
                 Raylib.DrawTextEx(font, glyph, new Vector2(drawX, drawY), fontSize, spacing, drawColor);
 
