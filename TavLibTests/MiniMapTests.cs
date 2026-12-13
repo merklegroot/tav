@@ -46,9 +46,10 @@ public class MiniMapTests
         string[] lines = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
 
         string row = lines[2];
-        Assert.Contains("\x1b[1m\x1b[93mo", row, StringComparison.Ordinal);
-        Assert.Equal(1, CountOf(row, "\x1b[1m\x1b[93m"));
-        Assert.Contains("\x1b[36m─", row, StringComparison.Ordinal);
+        Assert.Contains("\x1b[1m\x1b[32mo", row, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(row, "\x1b[1m\x1b[32m"));
+        Assert.Contains("\x1b[36mo", row, StringComparison.Ordinal);
+        Assert.Contains("\x1b[2m\x1b[37m─", row, StringComparison.Ordinal);
     }
 
     private static readonly string[] MiniMapRows =

@@ -84,7 +84,7 @@ public static class MiniMap
 
         string mark = RoomMark.ToString();
         bool here = room.Id.Equals(current.Id, StringComparison.OrdinalIgnoreCase);
-        row.Append(here ? t.MapHere(mark) : t.Border(mark));
+        row.Append(t.RoomThreat(mark, EncounterDifficulty.Of(room), here));
     }
 
     private static void AppendHorizontal(StringBuilder row, ITerminal t, Plot plot, int x, int y)
@@ -95,7 +95,7 @@ public static class MiniMap
             return;
         }
 
-        row.Append(t.Border(EastWestExit.ToString()));
+        row.Append(t.Muted(EastWestExit.ToString()));
     }
 
     private static void AppendVertical(StringBuilder row, ITerminal t, Plot plot, int x, int y)
@@ -106,7 +106,7 @@ public static class MiniMap
             return;
         }
 
-        row.Append(t.Border(NorthSouthExit.ToString()));
+        row.Append(t.Muted(NorthSouthExit.ToString()));
     }
 
     /// <summary>True when the room at <paramref name="x0"/>,<paramref name="y0"/> exits <paramref name="forward"/> into its neighbor, or the neighbor exits <paramref name="back"/>.</summary>

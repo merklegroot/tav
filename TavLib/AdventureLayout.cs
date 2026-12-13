@@ -202,7 +202,10 @@ public static class AdventureLayout
     {
         var leftLines = new List<string>
         {
-            t.Accent(Truncate(state.CurrentRoom.Name, leftColWidth)),
+            t.RoomThreat(
+                Truncate(state.CurrentRoom.Name, leftColWidth),
+                EncounterDifficulty.Of(state.CurrentRoom),
+                emphasize: true),
         };
         leftLines.Add("");
         leftLines.AddRange(WrapText(ThroneDoor.RoomDescription(state), leftColWidth).Select(t.Muted));
@@ -345,8 +348,7 @@ public static class AdventureLayout
         ITerminal t,
         Room room,
         int outerWidth,
-        bool isCurrentRoom = false,
-        bool forMapOverview = false)
+        bool isCurrentRoom = false)
     {
         int inner = outerWidth - 2;
 
@@ -393,18 +395,8 @@ public static class AdventureLayout
             bottom,
         };
 
-        if (forMapOverview)
-        {
-            if (isCurrentRoom)
-                return plain.Select(t.MapHere).ToArray();
-            return plain.Select(t.Border).ToArray();
-        }
-
-        var bordered = plain.Select(t.Border).ToArray();
-        if (isCurrentRoom)
-            return bordered.Select(t.Accent).ToArray();
-
-        return bordered;
+        int tier = EncounterDifficulty.Of(room);
+        return plain.Select(line => t.RoomThreat(line, tier, isCurrentRoom)).ToArray();
     }
 
     public static string[] BuildCompassPanel(ITerminal t, Room room, int outerWidth)

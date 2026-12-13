@@ -376,7 +376,10 @@ public class App(
                             ? oldRowsPlain[pi] + hallSegment + newRowsPlain[pi]
                             : newRowsPlain[pi] + hallSegment + oldRowsPlain[pi];
                         string rightPlain = combined.Substring(offset, panelOuter);
-                        right = terminal.Border(rightPlain);
+                        right = terminal.RoomThreat(
+                            rightPlain,
+                            EncounterDifficulty.Of(afterNavigate.CurrentRoom),
+                            emphasize: true);
                     }
 
                     AdventureLayout.DrawWideCompositeRow(
@@ -1913,7 +1916,7 @@ public class App(
         var roomsById = allRooms.ToDictionary(r => r.Id.ToLowerInvariant());
 
         int outerW = AdventureLayout.MapPanelOuterWidth;
-        int outerH = AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, outerW, isCurrentRoom: true, forMapOverview: true)
+        int outerH = AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, outerW, isCurrentRoom: true)
             .Length;
         const int viewRadius = 1; // 3×3 window
         const int gap = 2;
@@ -1998,7 +2001,7 @@ public class App(
                 return panelCache[cell] = BlankPanel();
             bool isCurrent = room.Id.Equals(state.CurrentRoom.Id, StringComparison.OrdinalIgnoreCase);
             return panelCache[cell] = AdventureLayout.BuildRoomPanel(
-                terminal, room, outerW, isCurrentRoom: isCurrent, forMapOverview: true);
+                terminal, room, outerW, isCurrentRoom: isCurrent);
         }
 
         void DrawMapFrame(double cx, double cy)
@@ -2018,7 +2021,8 @@ public class App(
             buffer.DrawText(
                 0,
                 3,
-                terminal.Muted("Rough layout of the grounds. Your room is drawn in yellow."));
+                terminal.Muted(
+                    "Color is threat: cyan safe, green easy, yellow moderate, red hard. Your room is bold."));
             buffer.DrawText(
                 0,
                 4,

@@ -30,6 +30,12 @@ public interface ITerminal
     /// <summary>Map overview: the room you stand in (yellow foreground; neighbors use <see cref="Border"/>).</summary>
     string MapHere(string text);
 
+    /// <summary>
+    /// Room color by encounter threat. 0 is safe (cyan), 1–2 easy (green), 3 moderate (yellow), 4–5 hard (red).
+    /// <paramref name="emphasize"/> bolds the room you are standing in.
+    /// </summary>
+    string RoomThreat(string text, int tier, bool emphasize);
+
     string Combat(string text);
 
     /// <summary>Very dim dark red for combat marks (e.g. death cross on portraits).</summary>
@@ -86,6 +92,20 @@ public class Terminal(IConsoleWrapper console) : ITerminal
     public string Silhouette(string text) => Wrap(text, "\x1b[2m\x1b[90m");
 
     public string MapHere(string text) => Wrap(text, "\x1b[1m\x1b[93m");
+
+    public string RoomThreat(string text, int tier, bool emphasize)
+    {
+        string open = tier switch
+        {
+            <= 0 => "\x1b[36m",
+            <= 2 => "\x1b[32m",
+            3 => "\x1b[93m",
+            _ => "\x1b[91m",
+        };
+        if (emphasize)
+            open = "\x1b[1m" + open;
+        return Wrap(text, open);
+    }
 
     public string Combat(string text) => Wrap(text, "\x1b[91m");
 

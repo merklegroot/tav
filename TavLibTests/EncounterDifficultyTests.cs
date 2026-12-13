@@ -1,0 +1,26 @@
+using Tav;
+using Xunit;
+
+namespace Tav.Tests;
+
+public class EncounterDifficultyTests
+{
+    [Fact]
+    public void Of_rises_from_the_road_to_the_throne()
+    {
+        var rooms = new RoomStore().LoadAll().ToDictionary(r => r.Id);
+
+        Assert.Equal(0, EncounterDifficulty.Of(rooms["inn"]));
+        Assert.Equal(0, EncounterDifficulty.Of(rooms["shop"]));
+        Assert.Equal(2, EncounterDifficulty.Of(rooms["castle_entrance"]));
+        Assert.Equal(2, EncounterDifficulty.Of(rooms["cobble_approach"]));
+        Assert.Equal(2, EncounterDifficulty.Of(rooms["courtyard"]));
+        Assert.Equal(3, EncounterDifficulty.Of(rooms["great_hall"]));
+        Assert.Equal(3, EncounterDifficulty.Of(rooms["armory_lane"]));
+        Assert.Equal(3, EncounterDifficulty.Of(rooms["servants_passage"]));
+        Assert.Equal(4, EncounterDifficulty.Of(rooms["kitchen_cellar_stairs"]));
+        Assert.Equal(4, EncounterDifficulty.Of(rooms["collapsed_cell"]));
+        Assert.Equal(4, EncounterDifficulty.Of(rooms["royal_chapel"]));
+        Assert.Equal(4, EncounterDifficulty.Of(rooms["throne_room"]));
+    }
+}
