@@ -1,0 +1,160 @@
+using Tav;
+using Tav.Models;
+using Xunit;
+
+namespace Tav.Tests;
+
+public class RoomViewportTests
+{
+    [Fact]
+    public void Entrance_shows_a_sliver_of_each_bordering_room()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            entrance,
+            rooms,
+            AdventureLayout.MapPanelOuterWidth);
+
+        Assert.Equal(
+            [
+                " └────┐ ┌─────┘ ",
+                "┐┌────┘ └─────┐┌",
+                "└┘            └┘",
+                "     Castle     ",
+                "┌┐  Entrance  ┌┐",
+                "┘└────────────┘└",
+                "                ",
+            ],
+            lines.Select(terminal.StripAnsi).ToArray());
+
+        Assert.Contains("\x1b[32m", lines[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[1m", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("\x1b[36m┐", lines[1], StringComparison.Ordinal);
+        Assert.Contains("\x1b[1m\x1b[32m", lines[1], StringComparison.Ordinal);
+        Assert.EndsWith("\x1b[32m┌\x1b[0m", lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Shop_peeks_only_north_and_the_compass_stays_put()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room shop = rooms.Single(r => r.Id == "shop");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            shop,
+            rooms,
+            AdventureLayout.MapPanelOuterWidth);
+
+        Assert.Equal(" └────┐ ┌─────┘ ", terminal.StripAnsi(lines[0]));
+        Assert.Contains("\x1b[36m", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith(" ", lines[1], StringComparison.Ordinal);
+        Assert.Equal(new string(' ', 16), terminal.StripAnsi(lines[^1]));
+
+        string[] right = AdventureLayout.BuildMainViewRightLines(
+            terminal,
+            shop,
+            rooms,
+            AdventureLayout.MapPanelOuterWidth,
+            leftLineCount: 10,
+            showCompass: true);
+        Assert.Equal(19, right.Length);
+        Assert.Equal(new string(' ', 16), terminal.StripAnsi(right[7]));
+        Assert.Contains("W", terminal.StripAnsi(right[8]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void East_travel_starts_and_ends_on_the_settled_rooms_and_scrolls_one_column()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        Room courtyard = rooms.Single(r => r.Id == "courtyard");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] from = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, entrance, rooms, AdventureLayout.MapPanelOuterWidth);
+        string[] to = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, courtyard, rooms, AdventureLayout.MapPanelOuterWidth);
+
+        string[] start = AdventureLayout.BuildRoomTravelFrame(from, to, 'e', 0, 16);
+        string[] end = AdventureLayout.BuildRoomTravelFrame(
+            from,
+            to,
+            'e',
+            AdventureLayout.RoomTravelSteps('e', 16),
+            16);
+        Assert.Equal(from.Select(terminal.StripAnsi), start.Select(terminal.StripAnsi));
+        Assert.Equal(to.Select(terminal.StripAnsi), end.Select(terminal.StripAnsi));
+
+        string[] step = AdventureLayout.BuildRoomTravelFrame(from, to, 'e', 1, 16);
+        for (int i = 0; i < from.Length; i++)
+        {
+            string leaving = terminal.StripAnsi(from[i]);
+            string arriving = terminal.StripAnsi(to[i]);
+            Assert.Equal(leaving[1..] + arriving[2], terminal.StripAnsi(step[i]));
+        }
+    }
+
+    [Fact]
+    public void North_travel_scrolls_the_room_above_into_the_card()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        Room cobble = rooms.Single(r => r.Id == "cobble_approach");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] from = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, entrance, rooms, AdventureLayout.MapPanelOuterWidth);
+        string[] to = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, cobble, rooms, AdventureLayout.MapPanelOuterWidth);
+
+        string[] start = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', 0, 16);
+        string[] end = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', AdventureLayout.RoomPanelRows, 16);
+        Assert.Equal(from.Select(terminal.StripAnsi), start.Select(terminal.StripAnsi));
+        Assert.Equal(to.Select(terminal.StripAnsi), end.Select(terminal.StripAnsi));
+
+        string[] step = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', 1, 16);
+        Assert.Equal(terminal.StripAnsi(to[4]), terminal.StripAnsi(step[0]));
+        Assert.Equal(terminal.StripAnsi(to[5]), terminal.StripAnsi(step[1]));
+        Assert.Equal(terminal.StripAnsi(to[6]), terminal.StripAnsi(step[2]));
+        Assert.Equal(terminal.StripAnsi(from[2]), terminal.StripAnsi(step[3]));
+        Assert.Equal(terminal.StripAnsi(from[5]), terminal.StripAnsi(step[6]));
+    }
+
+    private sealed class AlwaysAnsiConsole : IConsoleWrapper
+    {
+        public bool IsOutputRedirected => false;
+        public bool IsInputRedirected => false;
+        public int WindowWidth => 80;
+        public bool SupportsHeldDirection => false;
+        public bool SupportsSubCellScroll => false;
+        public double CellHeightToWidthRatio => 2;
+        public void SetCursorVisible(bool visible) { }
+        public void Write(string? value) { }
+        public void WriteLine(string? value) { }
+        public void WriteLine() { }
+        public string? ReadLine() => null;
+        public ConsoleKeyInfo ReadKey(bool intercept) => default;
+        public bool TryReadKey(out ConsoleKeyInfo key)
+        {
+            key = default;
+            return false;
+        }
+        public bool TryGetHeldDirection(out int dx, out int dy)
+        {
+            dx = 0;
+            dy = 0;
+            return false;
+        }
+        public void SetSmoothScrollRegion(
+            int firstRow,
+            int rowCount,
+            double offsetRows,
+            int firstColumn,
+            int columnCount,
+            double offsetColumns)
+        { }
+        public void FlushOutput() { }
+    }
+}

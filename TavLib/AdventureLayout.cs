@@ -31,7 +31,7 @@ public static class AdventureLayout
     /// <summary>First column of the right panel in wide layout (map, portrait, compass).</summary>
     public const int RightPanelStartX = LeftColumnWidth + Gap;
 
-    /// <summary>Vertical offset from the content start row: room/map begins one line below the title block gap.</summary>
+    /// <summary>Blank rows between the room viewport and the compass. The north peek uses the old gap above the room.</summary>
     public const int MainViewRightPanelTopOffset = 1;
 
     public static bool CanUseWideLayout(IConsoleWrapper console, int minWidth)
@@ -399,55 +399,258 @@ public static class AdventureLayout
         return plain.Select(line => t.RoomThreat(line, tier, isCurrentRoom)).ToArray();
     }
 
+    /// <summary>One text row of a neighboring room drawn around the main-view room card.</summary>
+    public const int RoomNeighborPeekRows = 1;
+
+    /// <summary>Room card plus a peek row above and below. Same height as the old card plus its blank margins.</summary>
+    public const int MainViewRoomViewportRows = RoomPanelRows + RoomNeighborPeekRows * 2;
+
     /// <summary>
-    /// Colors one east/west slide window. <paramref name="combinedPlain"/> is leaving, one hall column, then arriving when <paramref name="east"/>; otherwise arriving, hall, leaving.
-    /// Each room keeps its own threat color. The hall column stays a border.
+    /// Main-view room card, one column narrower and with a one-row peek of each neighboring room when that exit exists.
+    /// The current room stays bold. A neighbor is only its near edge, in that room's threat color.
     /// </summary>
-    public static string ColorEastWestSlideWindow(
+    public static string[] BuildMainViewRoomViewport(
         ITerminal t,
-        string combinedPlain,
+        Room room,
+        IReadOnlyList<Room> allRooms,
+        int outerWidth)
+    {
+        if (outerWidth < 5)
+            return BuildRoomPanel(t, room, Math.Max(1, outerWidth), isCurrentRoom: true);
+
+        int cardWidth = outerWidth - 2;
+        int margin = 1;
+        string[] card = BuildRoomPanel(t, room, cardWidth, isCurrentRoom: true);
+        Room? northRoom = ExitRoom(room, allRooms, 'n');
+        Room? southRoom = ExitRoom(room, allRooms, 's');
+        Room? westRoom = ExitRoom(room, allRooms, 'w');
+        Room? eastRoom = ExitRoom(room, allRooms, 'e');
+        string[]? north = PeekPanel(t, northRoom, cardWidth);
+        string[]? south = PeekPanel(t, southRoom, cardWidth);
+        string[]? west = PeekPanel(t, westRoom, cardWidth);
+        string[]? east = PeekPanel(t, eastRoom, cardWidth);
+
+        var lines = new string[card.Length + 2];
+        lines[0] = NorthSouthPeek(t, north, north is null ? -1 : north.Length - 1, margin, outerWidth);
+        for (int row = 0; row < card.Length; row++)
+        {
+            string westEdge = FacingEdge(t, westRoom, west, row, takeLastColumn: true);
+            string eastEdge = FacingEdge(t, eastRoom, east, row, takeLastColumn: false);
+            lines[row + 1] = PadRightVisual(t, westEdge + card[row] + eastEdge, outerWidth);
+        }
+
+        lines[^1] = NorthSouthPeek(t, south, 0, margin, outerWidth);
+        return lines;
+    }
+
+    /// <summary>Columns (east/west) or rows (north/south) between the settled view of one room and the next.</summary>
+    public static int RoomTravelSteps(char direction, int outerWidth) =>
+        direction is 'e' or 'w' ? Math.Max(1, outerWidth - 2) : RoomPanelRows;
+
+    /// <summary>
+    /// One frame while walking from <paramref name="from"/> to <paramref name="to"/>.
+    /// Step 0 is the settled leaving room. The last step is the settled arriving room.
+    /// In between, the two room cards scroll as one map: a neighbor sliver is the edge of that room, not a second copy of it.
+    /// </summary>
+    public static string[] BuildRoomTravelFrame(
+        string[] from,
+        string[] to,
+        char direction,
+        int step,
+        int outerWidth)
+    {
+        int steps = RoomTravelSteps(direction, outerWidth);
+        if (step <= 0)
+            return from;
+        if (step >= steps)
+            return to;
+
+        if (direction is 'e' or 'w')
+            return SlideEastWest(from, to, direction, step, outerWidth);
+
+        return SlideNorthSouth(from, to, direction, step);
+    }
+
+    private static string[] SlideEastWest(
+        string[] from,
+        string[] to,
+        char direction,
+        int step,
+        int outerWidth)
+    {
+        bool eastward = direction == 'e';
+        string[] west = eastward ? from : to;
+        string[] east = eastward ? to : from;
+        int slide = eastward ? step : (outerWidth - 2) - step;
+        int tail = Math.Max(0, outerWidth - 2);
+        int rows = Math.Min(west.Length, east.Length);
+        var frame = new string[rows];
+        for (int i = 0; i < rows; i++)
+        {
+            string strip = west[i] + SliceVisible(east[i], 2, tail);
+            frame[i] = SliceVisible(strip, slide, outerWidth);
+        }
+
+        return frame;
+    }
+
+    private static string[] SlideNorthSouth(string[] from, string[] to, char direction, int step)
+    {
+        string[] northern = direction == 'n' ? to : from;
+        string[] southern = direction == 'n' ? from : to;
+        int pos = direction == 'n' ? RoomPanelRows - step : step;
+        var strip = new string[12];
+        for (int i = 0; i < 7 && i < northern.Length; i++)
+            strip[i] = northern[i];
+        for (int i = 0; i < 5 && i + 2 < southern.Length; i++)
+            strip[7 + i] = southern[i + 2];
+
+        var frame = new string[7];
+        for (int i = 0; i < frame.Length; i++)
+            frame[i] = strip[pos + i] ?? "";
+
+        return frame;
+    }
+
+    /// <summary>
+    /// Visible-column window of an east/west slide. <paramref name="leftColored"/> and <paramref name="rightColored"/>
+    /// keep their own colors; one border column sits between them.
+    /// </summary>
+    public static string ComposeEastWestSlideWindow(
+        ITerminal t,
+        string leftColored,
+        string rightColored,
         int offset,
         int panelWidth,
-        bool east,
-        int leavingTier,
-        int arrivingTier)
+        char hallChar)
     {
         int hallAt = panelWidth;
         int end = offset + panelWidth;
-        var colored = new StringBuilder();
+        var window = new StringBuilder();
         int i = offset;
         while (i < end)
         {
-            int regionEnd = end;
             if (i < hallAt)
-                regionEnd = hallAt;
-            if (i == hallAt)
-                regionEnd = hallAt + 1;
+            {
+                int sliceEnd = Math.Min(end, hallAt);
+                window.Append(SliceVisible(leftColored, i, sliceEnd - i));
+                i = sliceEnd;
+                continue;
+            }
 
-            int sliceEnd = Math.Min(end, regionEnd);
-            string slice = combinedPlain.Substring(i, sliceEnd - i);
-            colored.Append(PaintEastWestSlice(t, slice, i, hallAt, east, leavingTier, arrivingTier));
-            i = sliceEnd;
+            if (i == hallAt)
+            {
+                window.Append(t.Border(hallChar.ToString()));
+                i++;
+                continue;
+            }
+
+            int rightStart = i - (hallAt + 1);
+            window.Append(SliceVisible(rightColored, rightStart, end - i));
+            i = end;
         }
 
-        return colored.ToString();
+        return window.ToString();
     }
 
-    private static string PaintEastWestSlice(
-        ITerminal t,
-        string slice,
-        int index,
-        int hallAt,
-        bool east,
-        int leavingTier,
-        int arrivingTier)
+    /// <summary>Copies <paramref name="width"/> visible columns starting at <paramref name="startCol"/>, replaying the active color.</summary>
+    public static string SliceVisible(string text, int startCol, int width)
     {
-        if (index == hallAt)
-            return t.Border(slice);
+        if (width <= 0 || startCol < 0 || string.IsNullOrEmpty(text))
+            return "";
 
-        bool onLeavingSide = east ? index < hallAt : index > hallAt;
-        int tier = onLeavingSide ? leavingTier : arrivingTier;
-        return t.RoomThreat(slice, tier, emphasize: true);
+        int endCol = startCol + width;
+        var active = new StringBuilder();
+        var slice = new StringBuilder();
+        bool writing = false;
+        int col = 0;
+        for (int i = 0; i < text.Length && col < endCol;)
+        {
+            if (text[i] == '\x1b' && i + 1 < text.Length && text[i + 1] == '[')
+            {
+                int seqStart = i;
+                i += 2;
+                while (i < text.Length && text[i] != 'm')
+                    i++;
+                if (i >= text.Length)
+                    break;
+
+                i++;
+                string seq = text[seqStart..i];
+                bool reset = seq is "\x1b[0m" or "\x1b[m";
+                if (reset)
+                    active.Clear();
+                else
+                    active.Append(seq);
+
+                if (writing)
+                    slice.Append(seq);
+                continue;
+            }
+
+            if (col >= startCol)
+            {
+                if (!writing)
+                {
+                    if (active.Length > 0)
+                        slice.Append(active);
+                    writing = true;
+                }
+
+                slice.Append(text[i]);
+            }
+
+            col++;
+            i++;
+        }
+
+        if (writing && active.Length > 0)
+            slice.Append("\x1b[0m");
+
+        return slice.ToString();
+    }
+
+    private static string[]? PeekPanel(ITerminal t, Room? neighbor, int cardWidth)
+    {
+        if (neighbor is null)
+            return null;
+
+        return BuildRoomPanel(t, neighbor, cardWidth, isCurrentRoom: false);
+    }
+
+    private static string NorthSouthPeek(ITerminal t, string[]? panel, int row, int margin, int outerWidth)
+    {
+        if (panel is null || row < 0 || row >= panel.Length)
+            return new string(' ', outerWidth);
+
+        return PadRightVisual(t, new string(' ', margin) + panel[row], outerWidth);
+    }
+
+    private static string FacingEdge(ITerminal t, Room? neighbor, string[]? panel, int row, bool takeLastColumn)
+    {
+        if (neighbor is null || panel is null || row < 0 || row >= panel.Length)
+            return " ";
+
+        string plain = t.StripAnsi(panel[row]);
+        if (plain.Length == 0)
+            return " ";
+
+        char glyph = takeLastColumn ? plain[^1] : plain[0];
+        return t.RoomThreat(glyph.ToString(), EncounterDifficulty.Of(neighbor), emphasize: false);
+    }
+
+    private static Room? ExitRoom(Room room, IReadOnlyList<Room> allRooms, char dir)
+    {
+        if (room.Exits is null || !room.Exits.TryGetValue(dir.ToString(), out string? id) || string.IsNullOrWhiteSpace(id))
+            return null;
+
+        for (int i = 0; i < allRooms.Count; i++)
+        {
+            if (allRooms[i].Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+                return allRooms[i];
+        }
+
+        return null;
     }
 
     public static string[] BuildCompassPanel(ITerminal t, Room room, int outerWidth)
@@ -484,9 +687,9 @@ public static class AdventureLayout
     /// </summary>
     public static int MainViewBodyHeight(int leftLineCount, bool showCompass, int mapRows)
     {
-        int right = MainViewRightPanelTopOffset + RoomPanelRows;
+        int right = MainViewRoomViewportRows;
         if (showCompass)
-            right += 2 + CompassRows;
+            right += MainViewRightPanelTopOffset + CompassRows;
         if (mapRows > 0)
             right += 1 + mapRows;
         return Math.Max(leftLineCount, right);
@@ -504,7 +707,7 @@ public static class AdventureLayout
         int leftLineCount,
         bool showCompass)
     {
-        string[] roomLines = BuildRoomPanel(t, room, outerWidth, isCurrentRoom: true);
+        string[] roomLines = BuildMainViewRoomViewport(t, room, allRooms, outerWidth);
         string[] compassLines = showCompass ? BuildCompassPanel(t, room, outerWidth) : [];
         string[] mapLines = MiniMap.Build(t, allRooms, room, outerWidth);
         int body = MainViewBodyHeight(leftLineCount, showCompass, mapLines.Length);
@@ -513,16 +716,16 @@ public static class AdventureLayout
         for (int i = 0; i < lines.Length; i++)
             lines[i] = blank;
 
-        CopyLines(lines, MainViewRightPanelTopOffset, roomLines);
-        int belowRoom = MainViewRightPanelTopOffset + roomLines.Length;
+        CopyLines(lines, 0, roomLines);
+        int belowRoom = roomLines.Length;
         if (showCompass)
-            CopyLines(lines, belowRoom + 2, compassLines);
+            CopyLines(lines, belowRoom + MainViewRightPanelTopOffset, compassLines);
         if (mapLines.Length > 0)
         {
             int mapTop = lines.Length - mapLines.Length;
             int occupied = belowRoom;
             if (showCompass)
-                occupied += 2 + compassLines.Length;
+                occupied += MainViewRightPanelTopOffset + compassLines.Length;
             if (mapTop < occupied)
                 mapTop = occupied;
             CopyLines(lines, mapTop, mapLines);

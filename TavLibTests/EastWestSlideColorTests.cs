@@ -6,49 +6,47 @@ namespace Tav.Tests;
 public class EastWestSlideColorTests
 {
     [Fact]
-    public void East_window_keeps_the_leaving_rooms_color()
+    public void East_window_keeps_each_panels_colors()
     {
         var terminal = new Terminal(new AlwaysAnsiConsole());
-        string combined = "AAAA-BBBB";
+        string left = "\x1b[32mAAAA\x1b[0m";
+        string right = "\x1b[91mBBBB\x1b[0m";
 
-        string start = AdventureLayout.ColorEastWestSlideWindow(
+        string start = AdventureLayout.ComposeEastWestSlideWindow(
             terminal,
-            combined,
+            left,
+            right,
             offset: 0,
             panelWidth: 4,
-            east: true,
-            leavingTier: 2,
-            arrivingTier: 4);
-        Assert.Equal("\x1b[1m\x1b[32mAAAA\x1b[0m", start);
+            hallChar: '-');
+        Assert.Equal("\x1b[32mAAAA\x1b[0m", start);
 
-        string mid = AdventureLayout.ColorEastWestSlideWindow(
+        string mid = AdventureLayout.ComposeEastWestSlideWindow(
             terminal,
-            combined,
+            left,
+            right,
             offset: 2,
             panelWidth: 4,
-            east: true,
-            leavingTier: 2,
-            arrivingTier: 4);
+            hallChar: '-');
         Assert.Equal(
-            "\x1b[1m\x1b[32mAA\x1b[0m\x1b[36m-\x1b[0m\x1b[1m\x1b[91mB\x1b[0m",
+            "\x1b[32mAA\x1b[0m\x1b[36m-\x1b[0m\x1b[91mB\x1b[0m",
             mid);
     }
 
     [Fact]
-    public void West_window_keeps_the_leaving_rooms_color()
+    public void West_window_keeps_the_leaving_panel_on_the_right()
     {
         var terminal = new Terminal(new AlwaysAnsiConsole());
-        string mid = AdventureLayout.ColorEastWestSlideWindow(
+        string mid = AdventureLayout.ComposeEastWestSlideWindow(
             terminal,
-            "BBBB-AAAA",
+            "\x1b[91mBBBB\x1b[0m",
+            "\x1b[32mAAAA\x1b[0m",
             offset: 2,
             panelWidth: 4,
-            east: false,
-            leavingTier: 2,
-            arrivingTier: 4);
+            hallChar: '-');
 
         Assert.Equal(
-            "\x1b[1m\x1b[91mBB\x1b[0m\x1b[36m-\x1b[0m\x1b[1m\x1b[32mA\x1b[0m",
+            "\x1b[91mBB\x1b[0m\x1b[36m-\x1b[0m\x1b[32mA\x1b[0m",
             mid);
     }
 

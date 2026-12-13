@@ -237,14 +237,13 @@ public class App(
     }
 
     /// <summary>
-    /// Slides only the room box (five lines); the destination room's compass stays fixed below it.
-    /// Inserts one hallway row (N/S) or one E/W connector column (a single space between rooms; <c>-</c> one row above and below center) for the duration of the animation.
+    /// Scrolls from the leaving room's viewport to the arriving room's. The destination compass stays fixed below it.
+    /// Neighbor slivers travel with the room they belong to. The first and last frames match the settled view.
     /// Left column uses description only (no menu), matching that layout.
     /// </summary>
     private void AnimateRoomSlide(
         string[] oldPanel,
         string[] newPanel,
-        Room leavingRoom,
         GameState afterNavigate,
         char direction,
         IReadOnlyList<Room> allRooms,
@@ -262,8 +261,8 @@ public class App(
 
         var newLeft = AdventureLayout.BuildLeftColumnLines(terminal, afterNavigate, leftColWidth);
         int panelRows = oldPanel.Length;
-        const int rightPanelTopOffset = 1; // fixed: match main view
-        const int compassGapRows = 2; // matches BuildMainViewRightPanel
+        const int rightPanelTopOffset = 0; // viewport row 0 is the north peek
+        int compassGapRows = AdventureLayout.MainViewRightPanelTopOffset;
         string[] compass = AdventureLayout.BuildCompassPanel(terminal, afterNavigate.CurrentRoom, panelOuter);
         string[] map = MiniMap.Build(terminal, allRooms, afterNavigate.CurrentRoom, panelOuter);
         int compassTop = panelRows + compassGapRows;
@@ -289,22 +288,11 @@ public class App(
         string RightWithMap(int r, int pi) =>
             RightCompassOr(pi, r >= mapTop && r < mapTop + map.Length ? map[r - mapTop] : blankRight);
 
-        var oldRows = PadPanelRows(oldPanel, panelOuter);
-        var newRows = PadPanelRows(newPanel, panelOuter);
-        // East/west sliding uses Substring on a concatenation; indices must match visible columns, not raw bytes (ANSI breaks alignment).
-        var oldRowsPlain = PadPanelRows(oldPanel.Select(terminal.StripAnsi).ToArray(), panelOuter);
-        var newRowsPlain = PadPanelRows(newPanel.Select(terminal.StripAnsi).ToArray(), panelOuter);
-
         int rowCount = 3 + H;
         const int frames = 22;
         bool northSouth = direction is not 'e' and not 'w';
         int frameDelayMs = northSouth ? 22 : 28; // north/south ~20% shorter per frame than previous 28ms
-        int verticalStripLength = panelRows + 1 + panelRows;
-        int maxVerticalScroll = verticalStripLength - panelRows;
-        const int eastWestHallConnectorLen = 1;
-        int eastWestHallCenterRow = panelRows / 2;
-        int horizontalCombinedLen = panelOuter + eastWestHallConnectorLen + panelOuter;
-        int maxHorizontalOffset = horizontalCombinedLen - panelOuter;
+        int travelSteps = AdventureLayout.RoomTravelSteps(direction, panelOuter);
 
         for (int f = 0; f < frames; f++)
         {
@@ -314,116 +302,40 @@ public class App(
             buffer.DrawText(0, 0, titleBarFirst);
             buffer.DrawText(0, 1, titleBarSecond);
 
-            // North: new map above old in the strip; scroll down. South: old above new; scroll down.
-            // One hallway row sits between the two room panels (only during this animation).
-            if (direction is not 'e' and not 'w')
+            int step = (int)Math.Round(t * travelSteps);
+            string[] frame = AdventureLayout.BuildRoomTravelFrame(
+                oldPanel,
+                newPanel,
+                direction,
+                step,
+                panelOuter);
+            for (int r = 0; r < H; r++)
             {
-                var strip = direction == 'n'
-                    ? BuildVerticalStripWithHallway(terminal, newRows, oldRows, panelOuter)
-                    : BuildVerticalStripWithHallway(terminal, oldRows, newRows, panelOuter);
-                int scroll = direction == 'n'
-                    ? (int)Math.Round((1 - t) * maxVerticalScroll)
-                    : (int)Math.Round(t * maxVerticalScroll);
-                scroll = Math.Clamp(scroll, 0, maxVerticalScroll);
+                string left = r < newLeft.Count
+                    ? AdventureLayout.PadRightVisual(terminal, newLeft[r], leftColWidth)
+                    : new string(' ', leftColWidth);
 
-                for (int r = 0; r < H; r++)
-                {
-                    string left = r < newLeft.Count
-                        ? AdventureLayout.PadRightVisual(terminal, newLeft[r], leftColWidth)
-                        : new string(' ', leftColWidth);
+                int pi = r - rightPanelTopOffset;
+                string right = RightWithMap(r, pi);
+                if (pi >= 0 && pi < frame.Length)
+                    right = frame[pi];
 
-                    int pi = r - rightPanelTopOffset;
-                    string right = RightWithMap(r, pi);
-                    if (pi >= 0 && pi < panelRows)
-                        right = strip[scroll + pi];
-
-                    AdventureLayout.DrawWideCompositeRow(
-                        terminal,
-                        buffer,
-                        2 + r,
-                        left,
-                        right,
-                        leftColWidth,
-                        AdventureLayout.Gap,
-                        panelOuter,
-                        screenWidth);
-                }
-            }
-
-            // East: [old|new], window slides right (offset ↑) — old leaves left, new enters from the right.
-            // West: [new|old], window slides left (offset ↓) — old leaves right, new enters from the left.
-            if (direction is 'e' or 'w')
-            {
-                bool east = direction == 'e';
-                int offset = east
-                    ? (int)Math.Round(t * maxHorizontalOffset)
-                    : (int)Math.Round((1 - t) * maxHorizontalOffset);
-                offset = Math.Clamp(offset, 0, maxHorizontalOffset);
-                for (int r = 0; r < H; r++)
-                {
-                    string left = r < newLeft.Count
-                        ? AdventureLayout.PadRightVisual(terminal, newLeft[r], leftColWidth)
-                        : new string(' ', leftColWidth);
-
-                    int pi = r - rightPanelTopOffset;
-                    string right = RightWithMap(r, pi);
-                    if (pi >= 0 && pi < panelRows)
-                    {
-                        char hallChar = pi == eastWestHallCenterRow - 1 || pi == eastWestHallCenterRow + 1
-                            ? '-'
-                            : ' ';
-                        string hallSegment = hallChar.ToString();
-                        string combined = east
-                            ? oldRowsPlain[pi] + hallSegment + newRowsPlain[pi]
-                            : newRowsPlain[pi] + hallSegment + oldRowsPlain[pi];
-                        right = AdventureLayout.ColorEastWestSlideWindow(
-                            terminal,
-                            combined,
-                            offset,
-                            panelOuter,
-                            east,
-                            EncounterDifficulty.Of(leavingRoom),
-                            EncounterDifficulty.Of(afterNavigate.CurrentRoom));
-                    }
-
-                    AdventureLayout.DrawWideCompositeRow(
-                        terminal,
-                        buffer,
-                        2 + r,
-                        left,
-                        right,
-                        leftColWidth,
-                        AdventureLayout.Gap,
-                        panelOuter,
-                        screenWidth);
-                }
+                AdventureLayout.DrawWideCompositeRow(
+                    terminal,
+                    buffer,
+                    2 + r,
+                    left,
+                    right,
+                    leftColWidth,
+                    AdventureLayout.Gap,
+                    panelOuter,
+                    screenWidth);
             }
 
             buffer.DrawText(0, 2 + H, new string(' ', screenWidth));
             buffer.RenderToConsole();
             Thread.Sleep(frameDelayMs);
         }
-    }
-
-    private List<string> PadPanelRows(string[] panel, int panelOuter)
-    {
-        var list = new List<string>(panel.Length);
-        foreach (string line in panel)
-            list.Add(AdventureLayout.PadRightVisual(terminal, line, panelOuter));
-        return list;
-    }
-
-    private static List<string> BuildVerticalStripWithHallway(
-        ITerminal terminal,
-        IReadOnlyList<string> top,
-        IReadOnlyList<string> bottom,
-        int panelOuter)
-    {
-        var strip = new List<string>(top.Count + 1 + bottom.Count);
-        strip.AddRange(top);
-        strip.Add(terminal.Border(AdventureLayout.BuildHallwayConnectorRow(terminal, panelOuter)));
-        strip.AddRange(bottom);
-        return strip;
     }
 
     /// <summary>Full-width title line: screen title (left) and HP, gold, armor (right), matching the adventure view.</summary>
@@ -2494,7 +2406,11 @@ public class App(
         }
 
         Room leavingRoom = state.CurrentRoom;
-        var oldRoomPanel = AdventureLayout.BuildRoomPanel(terminal, leavingRoom, AdventureLayout.MapPanelOuterWidth, isCurrentRoom: true);
+        var oldRoomPanel = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            leavingRoom,
+            allRooms,
+            AdventureLayout.MapPanelOuterWidth);
         state.CurrentRoom = destRoom;
         if (ThroneDoor.CrownSeats(state))
             state.GameWon = true;
@@ -2510,8 +2426,11 @@ public class App(
             mapRows: MiniMap.RowCount(allRooms));
         AnimateRoomSlide(
             oldRoomPanel,
-            AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, AdventureLayout.MapPanelOuterWidth, isCurrentRoom: true),
-            leavingRoom,
+            AdventureLayout.BuildMainViewRoomViewport(
+                terminal,
+                state.CurrentRoom,
+                allRooms,
+                AdventureLayout.MapPanelOuterWidth),
             state,
             internalDirection,
             allRooms,
