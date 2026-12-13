@@ -30,6 +30,8 @@ public class RoomViewportTests
             ],
             lines.Select(terminal.StripAnsi).ToArray());
 
+        Assert.Contains("\x1b[210;3;12;-500;6mCastle\x1b[211m", lines[3], StringComparison.Ordinal);
+        Assert.Contains("\x1b[210;2;12;-500;8mEntrance\x1b[211m", lines[4], StringComparison.Ordinal);
         Assert.Contains("\x1b[32m", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("\x1b[1m", lines[0], StringComparison.Ordinal);
         Assert.StartsWith("\x1b[36m┐", lines[1], StringComparison.Ordinal);
@@ -53,6 +55,10 @@ public class RoomViewportTests
         Assert.Contains("\x1b[36m", lines[0], StringComparison.Ordinal);
         Assert.StartsWith(" ", lines[1], StringComparison.Ordinal);
         Assert.Equal(new string(' ', 16), terminal.StripAnsi(lines[^1]));
+
+        Room throne = rooms.Single(r => r.Id == "throne_room");
+        string throneCard = string.Join('\n', AdventureLayout.BuildRoomPanel(terminal, throne, 14, isCurrentRoom: true));
+        Assert.Contains("\x1b[210;0;12;0;11mThrone Room\x1b[211m", throneCard, StringComparison.Ordinal);
 
         string[] right = AdventureLayout.BuildMainViewRightLines(
             terminal,

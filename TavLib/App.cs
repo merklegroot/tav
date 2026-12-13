@@ -1786,62 +1786,6 @@ public class App(
         return true;
     }
 
-    private void PrintHelp()
-    {
-        ClearConsole();
-        WriteFullWidthTitleBar("== Help ==", state);
-        console.WriteLine();
-        console.WriteLine(
-            terminal.Muted(
-                "Move with WASD or the arrow keys (see compass). N, E, and S also move north, east, and south; west is A only."));
-        int helpW = HelpScreenMenuLineWidth();
-        console.WriteLine(
-            AdventureLayout.FormatMenuLine(
-                terminal,
-                "(I)nventory: select an item. Edible gear shows healing; helmets and body armor show Armor; then Eat, Equip, Use, Drop, or Esc.",
-                'i',
-                helpW));
-        console.WriteLine(
-            AdventureLayout.FormatMenuLine(terminal, "(G)round appears when something lies on the ground here.", 'g', helpW));
-        console.WriteLine(
-            AdventureLayout.FormatMenuLine(
-                terminal,
-                "(M)ap: overview of how the areas connect. Hold WASD / arrows to scroll; Esc backs out.",
-                'm',
-                helpW));
-        console.WriteLine(
-            AdventureLayout.FormatMenuLine(
-                terminal,
-                "(F)ight: Attack, Run, or Die (give up the fight). Wins yield gold; sometimes a find.", 'f', helpW));
-        console.WriteLine(
-            AdventureLayout.FormatMenuLine(
-                terminal,
-                "(O) Encounters on/off: random fights when you enter a room. (F)ight still starts one on purpose.",
-                'o',
-                helpW));
-        console.WriteLine(
-            terminal.Muted(
-                "Defeating monsters grants XP; level-ups raise Strength, Dexterity on even levels, and maximum HP."));
-        console.WriteLine();
-        PauseForContinue();
-    }
-
-    /// <summary>Width for <see cref="AdventureLayout.FormatMenuLine"/> on the help screen so long lines are not clipped too aggressively.</summary>
-    private int HelpScreenMenuLineWidth()
-    {
-        try
-        {
-            int window = console.WindowWidth;
-            if (window > 1)
-                return Math.Max(window - 1, AdventureLayout.ScreenWidth);
-        }
-        catch
-        {
-        }
-
-        return Math.Max(96, AdventureLayout.ScreenWidth);
-    }
-
     private void PrintMapScreen(GameState state)
     {
         // Full reachable graph in map coordinates: (0,0) is the player's room.
@@ -2347,15 +2291,9 @@ public class App(
         });
         items.Add(new MenuItem
         {
-            Text = state.EncountersEnabled ? "(O) Encounters on" : "(O) Encounters off",
+            Text = state.EncountersEnabled ? "Enc(O)unters on" : "Enc(O)unters off",
             Key = 'o',
             Action = () => state.EncountersEnabled = !state.EncountersEnabled,
-        });
-        items.Add(new MenuItem
-        {
-            Text = "(H)elp",
-            Key = 'h',
-            Action = () => PrintHelp(),
         });
         items.Add(new MenuItem
         {

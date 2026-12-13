@@ -47,7 +47,8 @@ public class FightMonsterPortraitPanelBuilderTests(ITestOutputHelper outputHelpe
         terminal.StripAnsi(panel[8]).ShouldBe(@"│    /      \s   │");
         panel[9].ShouldBe(@"│                │");
         panel[10].ShouldContain("Bone Gnawer");
-        panel[11].ShouldContain("Threat 3/5");
+        panel[11].ShouldContain("Threat 3");
+        panel[11].ShouldNotContain("/5");
         panel[12].ShouldBe(@"│                │");
         panel[13].ShouldBe(@"└────────────────┘");
     }

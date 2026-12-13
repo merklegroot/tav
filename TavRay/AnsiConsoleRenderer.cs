@@ -318,11 +318,28 @@ internal static class AnsiConsoleRenderer
         float y = origin.Y;
         Color fg = DefaultFg;
         bool dim = false;
+        float labelDx = 0f;
+        float labelDy = 0f;
+        int labelLeft = 0;
         int i = 0;
         while (i < line.Length)
         {
             if (TryConsumeCsi(line, ref i, out char final, out ReadOnlySpan<char> paramSpan))
             {
+                if (final == 'm' && TryBeginLabelCenter(paramSpan, font, line, i, fontSize, spacing, out float dx, out float dy, out int nameLen))
+                {
+                    labelDx = dx;
+                    labelDy = dy;
+                    labelLeft = nameLen;
+                    continue;
+                }
+
+                if (final == 'm' && paramSpan.SequenceEqual("211".AsSpan()))
+                {
+                    labelLeft = 0;
+                    continue;
+                }
+
                 if (final == 'm')
                     ApplySgr(paramSpan, ref fg, ref dim);
 
@@ -334,16 +351,140 @@ internal static class AnsiConsoleRenderer
             string glyph = line.Substring(i, adv);
             Color drawColor = dim ? DimColor(fg) : fg;
             float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
+            float drawX = x + (labelLeft > 0 ? labelDx : 0f);
+            float drawY = y + (labelLeft > 0 ? labelDy : 0f);
             if (ch == FullBlockCodepoint)
-                DrawFullBlock(font, x, y, fontSize, spacing, drawColor, clip);
+                DrawFullBlock(font, drawX, drawY, fontSize, spacing, drawColor, clip);
             else if (ch == SmileyCodepoint)
-                DrawSmiley(x, y, glyphWidth, fontSize, drawColor, clip);
-            else if (x <= clip.X + clip.Width && x + glyphWidth >= clip.X)
-                Raylib.DrawTextEx(font, glyph, new Vector2(x, y), fontSize, spacing, drawColor);
+                DrawSmiley(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
+            else if (drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X)
+                Raylib.DrawTextEx(font, glyph, new Vector2(drawX, drawY), fontSize, spacing, drawColor);
+
+            if (labelLeft > 0)
+                labelLeft--;
 
             x += glyphWidth;
             i += adv;
         }
+    }
+
+    /// <summary>
+    /// Room names are marked <c>CSI 210 ; leftPad ; inner ; dyMilli ; nameLen m</c> … <c>CSI 211 m</c>.
+    /// The cells stay put; the glyphs shift so the ink sits in the middle of the inner box.
+    /// </summary>
+    private static bool TryBeginLabelCenter(
+        ReadOnlySpan<char> param,
+        Font font,
+        string line,
+        int index,
+        float fontSize,
+        float spacing,
+        out float dx,
+        out float dy,
+        out int nameLen)
+    {
+        dx = 0f;
+        dy = 0f;
+        nameLen = 0;
+        if (!param.StartsWith("210;".AsSpan()))
+            return false;
+
+        Span<int> parts = stackalloc int[4];
+        int n = 0;
+        int start = 4;
+        for (int k = 4; k <= param.Length && n < 4; k++)
+        {
+            if (k != param.Length && param[k] != ';')
+                continue;
+
+            if (!int.TryParse(param[start..k], NumberStyles.Integer, CultureInfo.InvariantCulture, out parts[n]))
+                return false;
+
+            n++;
+            start = k + 1;
+        }
+
+        if (n != 4)
+            return false;
+
+        int leftPad = parts[0];
+        int inner = parts[1];
+        int dyMilli = parts[2];
+        nameLen = parts[3];
+        if (nameLen <= 0 || inner <= 0)
+            return false;
+
+        float cellW = MeasureGlyphWidth(font, "M", fontSize, spacing);
+        float lineH = MeasureCellHeight(font, fontSize, spacing);
+        float desired = (inner * 0.5f - leftPad) * cellW;
+        dx = desired - nameLen * cellW * 0.5f;
+        if (TryMeasureLabelInk(font, line, index, nameLen, fontSize, spacing, cellW, out float inkCenter))
+            dx = desired - inkCenter;
+
+        dy = dyMilli / 1000f * lineH;
+        return true;
+    }
+
+    private static bool TryMeasureLabelInk(
+        Font font,
+        string line,
+        int index,
+        int nameLen,
+        float fontSize,
+        float spacing,
+        float cellW,
+        out float inkCenter)
+    {
+        inkCenter = 0f;
+        if (font.BaseSize <= 0)
+            return false;
+
+        float scale = fontSize / font.BaseSize;
+        float pen = 0f;
+        float minLeft = float.MaxValue;
+        float maxRight = float.MinValue;
+        bool any = false;
+        int seen = 0;
+        int i = index;
+        while (seen < nameLen && i < line.Length)
+        {
+            if (line[i] == '\x1b')
+                return false;
+
+            int ch = char.ConvertToUtf32(line, i);
+            int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
+            float glyphWidth = GlyphAdvance(font, ch, line.Substring(i, adv), fontSize, spacing);
+            if (ch != ' ')
+            {
+                GlyphInfo info = Raylib.GetGlyphInfo(font, ch);
+                Rectangle rec = Raylib.GetGlyphAtlasRec(font, ch);
+                if (rec.Width > 0f)
+                {
+                    float left = pen + info.OffsetX * scale;
+                    float right = left + rec.Width * scale;
+                    if (left < minLeft)
+                        minLeft = left;
+                    if (right > maxRight)
+                        maxRight = right;
+                    any = true;
+                }
+            }
+
+            pen += glyphWidth;
+            i += adv;
+            seen++;
+        }
+
+        if (!any || seen != nameLen || i + 6 > line.Length || !line.AsSpan(i, 6).SequenceEqual("\x1b[211m".AsSpan()))
+            return false;
+
+        float inkSpan = maxRight - minLeft;
+        float advanceSpan = nameLen * cellW;
+        if (inkSpan < cellW * 0.4f || inkSpan > advanceSpan + cellW)
+            return false;
+
+        inkCenter = (minLeft + maxRight) * 0.5f;
+        return true;
     }
 
     private static Color DimColor(Color c) =>

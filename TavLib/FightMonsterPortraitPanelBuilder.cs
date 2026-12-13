@@ -47,8 +47,7 @@ public static class FightMonsterPortraitPanelBuilder
         lines.AddRange(monsterImages.Lines(monster.Id).Select(line => StyleMonsterPortraitLine(terminal, line, silhouetteArt)));
         lines.Add("");
         lines.Add(AdventureLayout.CenterVisual(terminal, terminal.Combat(monster.Name), innerWidth));
-        int tier = Math.Clamp(monster.DifficultyRating, 1, 5);
-        lines.Add(AdventureLayout.CenterVisual(terminal, terminal.Muted($"Threat {tier}/5"), innerWidth));
+        lines.Add(AdventureLayout.CenterVisual(terminal, terminal.Muted($"Threat {monster.DifficultyRating}"), innerWidth));
         return lines;
     }
 

@@ -323,13 +323,26 @@ public static class AdventureLayout
         return left + paddedBody + right;
     }
 
-    private static string PadInner(string content, int innerWidth)
+    /// <summary>
+    /// Pads <paramref name="label"/> to <paramref name="inner"/> columns.
+    /// When ANSI is on, a marker asks the pixel host to center the ink in that box.
+    /// A two-line name also shifts up half a row: three text rows cannot hold two lines on center.
+    /// </summary>
+    private static string CenteredLabel(ITerminal t, string label, int inner, bool raisePair)
     {
-        if (content.Length > innerWidth)
-            return content[..innerWidth];
-        int pad = innerWidth - content.Length;
+        if (label.Length > inner)
+            label = label[..inner];
+
+        int pad = inner - label.Length;
         int left = pad / 2;
-        return new string(' ', left) + content + new string(' ', pad - left);
+        string text = label;
+        if (t.UseAnsi)
+        {
+            int dyMilli = raisePair ? -500 : 0;
+            text = $"\x1b[210;{left};{inner};{dyMilli};{label.Length}m{label}\x1b[211m";
+        }
+
+        return new string(' ', left) + text + new string(' ', pad - left);
     }
 
     /// <summary>One horizontal row of an N–S corridor between stacked room panels (full <paramref name="outerWidth"/>); walls <c>│</c> sit beside the center with one space between.</summary>
@@ -380,7 +393,7 @@ public static class AdventureLayout
         {
             bool isTitleRow = r >= startRow && r < startRow + titleCount;
             string body = isTitleRow
-                ? PadInner(titleLines[titleLineIndex++], inner)
+                ? CenteredLabel(t, titleLines[titleLineIndex++], inner, titleCount == 2)
                 : blankInner;
 
             innerRows.Add(BuildSideWallLine(body, inner, w, e, innerRowIndex: r));
