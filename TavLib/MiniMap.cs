@@ -14,7 +14,7 @@ public static class MiniMap
     /// <summary>Room rows in the window. With a pipe row between each, this is five text rows.</summary>
     private const int VisibleRoomRows = 3;
 
-    private const char RoomMark = '·';
+    private const char RoomMark = 'o';
     private const char EastWestExit = '─';
     private const char NorthSouthExit = '│';
 
