@@ -511,6 +511,12 @@ public static class AdventureLayout
     /// <summary>Corridor rows between the room card and each neighbor peek.</summary>
     public const int RoomHallRows = 1;
 
+    /// <summary>Marks a right-column row the pixel host draws at half a line, then pulls later rows up to match.</summary>
+    public const string HalfRowMark = "\x1b[214m";
+
+    /// <summary>Right-column rows after this mark stay on the text grid. Stops a half-row hall from lifting the compass.</summary>
+    public const string GridSnapMark = "\x1b[215m";
+
     /// <summary>Room card, a hall, and a peek row above and below.</summary>
     public const int MainViewRoomViewportRows = RoomPanelRows + (RoomNeighborPeekRows + RoomHallRows) * 2;
 
@@ -542,11 +548,19 @@ public static class AdventureLayout
 
         string Hall(bool open)
         {
+            string row;
             if (!open)
-                return new string(' ', outerWidth);
+                row = new string(' ', outerWidth);
+            else
+            {
+                string centered = CenterVisual(t, t.Muted("│ │"), cardWidth);
+                row = PadRightVisual(t, new string(' ', margin) + centered, outerWidth);
+            }
 
-            string centered = CenterVisual(t, t.Muted("│ │"), cardWidth);
-            return PadRightVisual(t, new string(' ', margin) + centered, outerWidth);
+            if (!t.UseAnsi)
+                return row;
+
+            return HalfRowMark + row;
         }
 
         int top = RoomNeighborPeekRows + RoomHallRows;
@@ -897,6 +911,8 @@ public static class AdventureLayout
             open ? t.MenuParenKey(letter) : " " + t.Muted(letter.ToString()) + " ";
 
         string rowN = CenterVisual(t, DirLetter(n, 'W'), outerWidth);
+        if (t.UseAnsi)
+            rowN = GridSnapMark + rowN;
         string rowS = CenterVisual(t, DirLetter(s, 'S'), outerWidth);
         string rowWe = CenterVisual(
             t,
@@ -966,6 +982,8 @@ public static class AdventureLayout
             if (mapTop < occupied)
                 mapTop = occupied;
             CopyLines(lines, mapTop, mapLines);
+            if (!showCompass && t.UseAnsi)
+                lines[mapTop] = GridSnapMark + lines[mapTop];
         }
 
         return lines;

@@ -78,9 +78,45 @@ internal static class AnsiConsoleRenderer
         float RowY(int li) => contentArea.Y + (li - startLine) * lineHeight;
 
         bool anyScroll = scroll.IsActive || scroll2.IsActive;
+        var slack = new float[lines.Length];
+        var halfRow = new bool[lines.Length];
+        float runningSlack = 0f;
+        bool snapped = false;
+        for (int li = 0; li < lines.Length; li++)
+        {
+            string line = lines[li];
+            if (line.Contains(Tav.AdventureLayout.GridSnapMark, StringComparison.Ordinal))
+            {
+                snapped = true;
+                runningSlack = 0f;
+            }
+
+            slack[li] = snapped ? 0f : runningSlack;
+            halfRow[li] = !snapped && line.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal);
+            if (halfRow[li])
+                runningSlack += 0.5f;
+        }
 
         bool Hits(SmoothScrollRegion region, int li) =>
             region.IsActive && li >= region.FirstRow && li <= region.FirstRow + region.RowCount;
+
+        bool RegionPacked(SmoothScrollRegion region)
+        {
+            int end = region.FirstRow + region.RowCount;
+            for (int r = region.FirstRow; r <= end; r++)
+            {
+                if (r >= 0 && r < lines.Length && (halfRow[r] || slack[r] != 0f))
+                    return true;
+            }
+
+            return false;
+        }
+
+        float TopOf(int li) =>
+            li >= 0 && li < lines.Length ? RowY(li) - slack[li] * lineHeight : RowY(Math.Max(0, li));
+
+        float SlotOf(int li) =>
+            li >= 0 && li < lines.Length && halfRow[li] ? lineHeight * 0.5f : lineHeight;
 
         for (int li = startLine; li < lines.Length; li++)
         {
@@ -98,22 +134,45 @@ internal static class AnsiConsoleRenderer
                 hit = true;
             }
 
+            bool packedLine = halfRow[li] || slack[li] != 0f;
             if (!hit)
             {
-                DrawLine(font, lines[li], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
+                if (!packedLine)
+                {
+                    DrawLine(font, lines[li], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
+                    continue;
+                }
+
+                int panelX = Tav.AdventureLayout.RightPanelStartX;
+                string[] parts = SplitColumns(lines[li], panelX, panelX + Tav.AdventureLayout.MapPanelOuterWidth);
+                DrawLine(font, parts[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
+                float rightY = TopOf(li);
+                float bar = halfRow[li] ? lineHeight * 0.5f : 0f;
+                DrawLine(font, parts[1], new Vector2(contentArea.X + panelX * cellWidth, rightY), fontSize, spacing, contentArea, bar);
+                DrawLine(font, parts[2], new Vector2(contentArea.X + (panelX + Tav.AdventureLayout.MapPanelOuterWidth) * cellWidth, rightY), fontSize, spacing, contentArea);
                 continue;
             }
 
             bool pinFrame = region.RestoreOverflowRule && region.OffsetColumns <= 0.001f;
             int colStart = region.FirstColumn;
             int colEnd = colStart + region.ColumnCount + (pinFrame ? 0 : 1);
-            float shiftY = region.OffsetRows * lineHeight;
+            bool packedRegion = RegionPacked(region);
+            int overflow = region.FirstRow + region.RowCount;
+            float shiftY = region.OffsetRows * (packedRegion ? SlotOf(overflow) : lineHeight);
             float shiftX = region.OffsetColumns * cellWidth;
             float regionLeft = contentArea.X + colStart * cellWidth;
+            float drawY = packedRegion ? TopOf(li) : y;
             string[] pieces = SplitColumns(lines[li], colStart, colEnd);
             DrawLine(font, pieces[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
-            DrawLine(font, pieces[2], new Vector2(contentArea.X + colEnd * cellWidth, y), fontSize, spacing, contentArea);
-            DrawLine(font, pieces[1], new Vector2(regionLeft - shiftX, y - shiftY), fontSize, spacing, contentArea);
+            DrawLine(font, pieces[2], new Vector2(contentArea.X + colEnd * cellWidth, drawY), fontSize, spacing, contentArea);
+            DrawLine(
+                font,
+                pieces[1],
+                new Vector2(regionLeft - shiftX, drawY - shiftY),
+                fontSize,
+                spacing,
+                contentArea,
+                halfRow[li] ? lineHeight * 0.5f : 0f);
         }
 
         if (!anyScroll)
@@ -170,7 +229,12 @@ internal static class AnsiConsoleRenderer
                 if (y + lineHeight <= bottom && pinFrame)
                     DrawPinnedFrameBottom(font, contentArea, colStart, region.ColumnCount, y, fontSize, spacing, cellWidth, lineHeight);
                 else if (y + lineHeight <= bottom)
-                    Raylib.DrawRectangleRec(new Rectangle(regionLeft, y, regionWidth + cellWidth, lineHeight), Background);
+                {
+                    bool packed = RegionPacked(region);
+                    float clearY = packed ? TopOf(regionLast) : y;
+                    float clearH = packed ? SlotOf(regionLast) : lineHeight;
+                    Raylib.DrawRectangleRec(new Rectangle(regionLeft, clearY, regionWidth + cellWidth, clearH), Background);
+                }
             }
 
             if (shiftX > 0f)
@@ -376,7 +440,8 @@ internal static class AnsiConsoleRenderer
         Vector2 origin,
         float fontSize,
         float spacing,
-        Rectangle clip)
+        Rectangle clip,
+        float barHeight = 0f)
     {
         float x = origin.X;
         float y = origin.Y;
@@ -418,7 +483,16 @@ internal static class AnsiConsoleRenderer
             float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
             float drawX = x + (labelLeft > 0 ? labelDx : 0f);
             float drawY = y + (labelLeft > 0 ? labelDy : 0f);
-            if (ch == FullBlockCodepoint)
+            if (barHeight > 0f && ch == '│')
+            {
+                float barW = MathF.Max(1f, MathF.Round(glyphWidth / 8f));
+                float left = drawX + (glyphWidth - barW) / 2f;
+                float top = MathF.Max(drawY, clip.Y);
+                float barBottom = MathF.Min(drawY + barHeight, clip.Y + clip.Height);
+                if (barBottom > top && left + barW > clip.X && left < clip.X + clip.Width)
+                    Raylib.DrawRectangleRec(new Rectangle(left, top, barW, barBottom - top), drawColor);
+            }
+            else if (ch == FullBlockCodepoint)
                 DrawFullBlock(font, drawX, drawY, fontSize, spacing, drawColor, clip);
             else if (ch == SmileyCodepoint)
                 DrawSmiley(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
