@@ -10,7 +10,8 @@ public static class Program
 {
     public static void Main(string[] args)
     {
-        const int screenWidth = 800;
+        // 66×22 Anonymous Pro cells plus the 16px margin. Wider than this leaves an empty strip on the right.
+        const int screenWidth = 720;
         const int screenHeight = 450;
 
         Raylib.InitWindow(screenWidth, screenHeight, "TavRay");

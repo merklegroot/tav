@@ -45,7 +45,7 @@ public class RayConsoleWrapper : IConsoleWrapper
     private readonly object _keyLock = new();
     private readonly StringBuilder _buffer = new();
     private string _presented = "";
-    private volatile int _cachedScreenWidth = 800;
+    private volatile int _cachedScreenWidth = 720;
     private bool? _cursorVisibleRequest;
     private readonly Queue<ConsoleKeyInfo> _keys = new();
     private int _heldDirDx;
