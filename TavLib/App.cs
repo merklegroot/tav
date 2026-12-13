@@ -1409,6 +1409,7 @@ public class App(
             console.WriteLine();
             terminal.WriteMenuLine("Set (G)old", 'g');
             terminal.WriteMenuLine("(L)evel up", 'l');
+            terminal.WriteMenuLine("(B)estiary", 'b');
             console.WriteLine();
             console.WriteLine(terminal.EscBackHint());
 
@@ -1422,6 +1423,9 @@ public class App(
                 case DebugMainAction.LevelUp:
                     RunDebugLevelUp(state);
                     break;
+                case DebugMainAction.Bestiary:
+                    RunDebugBestiary(state);
+                    break;
             }
         }
     }
@@ -1431,6 +1435,7 @@ public class App(
         Back,
         SetGold,
         LevelUp,
+        Bestiary,
     }
 
     private DebugMainAction ReadDebugMainAction()
@@ -1452,6 +1457,8 @@ public class App(
                     return DebugMainAction.SetGold;
                 if (t is "l" or "level" or "levelup")
                     return DebugMainAction.LevelUp;
+                if (t is "b" or "bestiary")
+                    return DebugMainAction.Bestiary;
             }
         }
 
@@ -1464,6 +1471,100 @@ public class App(
                 return DebugMainAction.SetGold;
             if (key.Key == ConsoleKey.L || char.ToLowerInvariant(key.KeyChar) == 'l')
                 return DebugMainAction.LevelUp;
+            if (char.ToLowerInvariant(key.KeyChar) == 'b')
+                return DebugMainAction.Bestiary;
+        }
+    }
+
+    private void RunDebugBestiary(GameState state)
+    {
+        var monsters = monsterStore.LoadAll()
+            .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        while (true)
+        {
+            ClearConsole();
+            WriteFullWidthTitleBar("== Bestiary ==", state);
+            console.WriteLine();
+            console.WriteLine(terminal.Muted("Creatures of the grounds."));
+            console.WriteLine();
+
+            if (monsters.Count == 0)
+            {
+                console.WriteLine(terminal.Muted("  (no creatures recorded)"));
+                console.WriteLine();
+                PauseForContinue();
+                return;
+            }
+
+            int shown = Math.Min(monsters.Count, 9);
+            for (int i = 0; i < shown; i++)
+            {
+                int num = i + 1;
+                char key = (char)('0' + num);
+                terminal.WriteMenuLine($"({num}) {monsters[i].Name}", key);
+            }
+
+            console.WriteLine();
+            console.WriteLine(terminal.EscBackHint());
+
+            int? selected = ReadInventoryItemIndex(shown);
+            if (selected is null)
+                return;
+
+            ShowDebugBestiaryEntry(state, monsters[selected.Value]);
+        }
+    }
+
+    private void ShowDebugBestiaryEntry(GameState state, Monster monster)
+    {
+        int w = AdventureLayout.LeftColumnWidth;
+        var left = new List<string>
+        {
+            terminal.Accent(monster.Name),
+            "",
+        };
+        foreach (string line in AdventureLayout.WrapText(monster.Blurb, w))
+            left.Add(terminal.Muted(line));
+
+        left.Add("");
+        left.Add(terminal.Muted($"HP {monster.HitPoints}"));
+        left.Add(terminal.Muted($"STR {monster.Strength}"));
+        left.Add(terminal.Muted($"DEX {monster.Dexterity}"));
+        left.Add(terminal.Muted($"Attack +{monster.AttackBonus}"));
+        left.Add(terminal.Muted(monster.FormatThreatSummary()));
+        left.Add(terminal.Muted($"XP {monster.GetExperienceReward()}"));
+        left.Add("");
+        left.Add(terminal.EscBackHint());
+
+        PresentTitleAndTwoColumnPanel(
+            "== Bestiary ==",
+            state,
+            left,
+            FightMonsterPortraitPanelBuilder.Build(terminal, monsterImageStore, monster.HitPoints, monster),
+            rightPanelTopOffset: 0,
+            blankLinesAfterTitle: 1,
+            trailingBlankLine: false);
+
+        if (console.IsInputRedirected)
+        {
+            while (true)
+            {
+                var line = console.ReadLine();
+                if (line is null)
+                    return;
+                string t = line.Trim().ToLowerInvariant();
+                if (t.Length == 0 || t is "esc" or "escape")
+                    return;
+            }
+        }
+
+        while (true)
+        {
+            var key = console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Escape)
+                return;
         }
     }
 
