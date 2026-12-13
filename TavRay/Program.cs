@@ -39,7 +39,7 @@ public static class Program
                 }
 
                 Raylib.BeginDrawing();
-                Raylib.ClearBackground(Color.BLACK);
+                Raylib.ClearBackground(AnsiConsoleRenderer.Background);
                 int w = Raylib.GetScreenWidth();
                 int h = Raylib.GetScreenHeight();
                 var content = new Rectangle(16, 16, Math.Max(1, w - 32), Math.Max(1, h - 32));

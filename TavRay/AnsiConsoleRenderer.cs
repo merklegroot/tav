@@ -33,8 +33,10 @@ internal static class AnsiConsoleRenderer
     private const int ReferenceRows = Tav.AdventureLayout.ScreenRows;
     private const int ReferenceColumns = Tav.AdventureLayout.ScreenWidth;
 
-    private static readonly Color DefaultFg = new((byte)220, (byte)220, (byte)220, (byte)255);
-    private static readonly Color Background = Color.BLACK;
+    private static readonly Color DefaultFg = new((byte)228, (byte)228, (byte)228, (byte)255);
+
+    /// <summary>Near-black sampled from the adventure-screen shots.</summary>
+    internal static readonly Color Background = new((byte)20, (byte)20, (byte)20, (byte)255);
 
     /// <summary>
     /// Draws a multi-line snapshot with margins; clips to the given area.
@@ -373,29 +375,34 @@ internal static class AnsiConsoleRenderer
         }
     }
 
+    /// <summary>
+    /// Dusty 16-color palette. Green, yellow, cyan, and white are the glyph cores from
+    /// <c>img/2026-04-10-14-34-49.png</c> (sage, tan, gray-cyan, neutral gray). The other
+    /// slots use that same dusty range.
+    /// </summary>
     private static Color Base8(int i, bool bright)
     {
         ReadOnlySpan<Color> normal =
         [
             new((byte)0, (byte)0, (byte)0, (byte)255),
-            new((byte)205, (byte)49, (byte)49, (byte)255),
-            new((byte)13, (byte)188, (byte)121, (byte)255),
-            new((byte)229, (byte)229, (byte)16, (byte)255),
-            new((byte)36, (byte)114, (byte)200, (byte)255),
-            new((byte)188, (byte)63, (byte)188, (byte)255),
-            new((byte)17, (byte)168, (byte)205, (byte)255),
-            new((byte)229, (byte)229, (byte)229, (byte)255),
+            new((byte)164, (byte)100, (byte)94, (byte)255),
+            new((byte)108, (byte)152, (byte)120, (byte)255),
+            new((byte)210, (byte)164, (byte)100, (byte)255),
+            new((byte)116, (byte)146, (byte)176, (byte)255),
+            new((byte)168, (byte)120, (byte)160, (byte)255),
+            new((byte)148, (byte)191, (byte)206, (byte)255),
+            new((byte)228, (byte)228, (byte)228, (byte)255),
         ];
         ReadOnlySpan<Color> brightColors =
         [
             new((byte)102, (byte)102, (byte)102, (byte)255),
-            new((byte)241, (byte)76, (byte)76, (byte)255),
-            new((byte)35, (byte)209, (byte)139, (byte)255),
-            new((byte)245, (byte)245, (byte)67, (byte)255),
-            new((byte)59, (byte)142, (byte)234, (byte)255),
-            new((byte)214, (byte)112, (byte)214, (byte)255),
-            new((byte)41, (byte)184, (byte)219, (byte)255),
-            new((byte)255, (byte)255, (byte)255, (byte)255),
+            new((byte)204, (byte)112, (byte)104, (byte)255),
+            new((byte)128, (byte)178, (byte)140, (byte)255),
+            new((byte)232, (byte)183, (byte)115, (byte)255),
+            new((byte)140, (byte)172, (byte)204, (byte)255),
+            new((byte)196, (byte)146, (byte)186, (byte)255),
+            new((byte)148, (byte)191, (byte)206, (byte)255),
+            new((byte)240, (byte)240, (byte)240, (byte)255),
         ];
 
         i = Math.Clamp(i, 0, 7);
@@ -405,6 +412,10 @@ internal static class AnsiConsoleRenderer
     private static Color ColorFrom256(int idx)
     {
         idx = Math.Clamp(idx, 0, 255);
+        // Title-bar gold (38;5;220), sampled as #F9D949 from the adventure-screen shot.
+        if (idx == 220)
+            return new Color((byte)249, (byte)217, (byte)73, (byte)255);
+
         if (idx < 16)
             return idx < 8 ? Base8(idx, false) : Base8(idx - 8, true);
 
