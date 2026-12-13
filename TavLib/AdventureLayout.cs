@@ -429,6 +429,76 @@ public static class AdventureLayout
         return new[] { rowN, pipe, rowWe, pipe, rowS };
     }
 
+    /// <summary>Lines in <see cref="BuildRoomPanel"/>.</summary>
+    public const int RoomPanelRows = 5;
+
+    /// <summary>Lines in <see cref="BuildCompassPanel"/>.</summary>
+    public const int CompassRows = 5;
+
+    /// <summary>
+    /// Body rows for the adventure view: room and compass at the top of the right column,
+    /// mini-map on the bottom row of that column, left text allowed to run longer.
+    /// </summary>
+    public static int MainViewBodyHeight(int leftLineCount, bool showCompass, int mapRows)
+    {
+        int right = MainViewRightPanelTopOffset + RoomPanelRows;
+        if (showCompass)
+            right += 2 + CompassRows;
+        if (mapRows > 0)
+            right += 1 + mapRows;
+        return Math.Max(leftLineCount, right);
+    }
+
+    /// <summary>
+    /// Right column for the adventure view. The room box and compass stay under the title gap.
+    /// The mini-map is anchored to the last rows so it sits in the bottom-right of the screen.
+    /// </summary>
+    public static string[] BuildMainViewRightLines(
+        ITerminal t,
+        Room room,
+        IReadOnlyList<Room> allRooms,
+        int outerWidth,
+        int leftLineCount,
+        bool showCompass)
+    {
+        string[] roomLines = BuildRoomPanel(t, room, outerWidth, isCurrentRoom: true);
+        string[] compassLines = showCompass ? BuildCompassPanel(t, room, outerWidth) : [];
+        string[] mapLines = MiniMap.Build(t, allRooms, room, outerWidth);
+        int body = MainViewBodyHeight(leftLineCount, showCompass, mapLines.Length);
+        string blank = new string(' ', Math.Max(0, outerWidth));
+        var lines = new string[Math.Max(1, body)];
+        for (int i = 0; i < lines.Length; i++)
+            lines[i] = blank;
+
+        CopyLines(lines, MainViewRightPanelTopOffset, roomLines);
+        int belowRoom = MainViewRightPanelTopOffset + roomLines.Length;
+        if (showCompass)
+            CopyLines(lines, belowRoom + 2, compassLines);
+        if (mapLines.Length > 0)
+        {
+            int mapTop = lines.Length - mapLines.Length;
+            int occupied = belowRoom;
+            if (showCompass)
+                occupied += 2 + compassLines.Length;
+            if (mapTop < occupied)
+                mapTop = occupied;
+            CopyLines(lines, mapTop, mapLines);
+        }
+
+        return lines;
+    }
+
+    private static void CopyLines(string[] dest, int start, IReadOnlyList<string> source)
+    {
+        for (int i = 0; i < source.Count; i++)
+        {
+            int y = start + i;
+            if (y < 0 || y >= dest.Length)
+                continue;
+            dest[y] = source[i];
+        }
+    }
+
     /// <summary>Room art, two blank rows, then the compass (see README).</summary>
     public static string[] BuildMainViewRightPanel(
         ITerminal t,
@@ -638,6 +708,7 @@ public static class AdventureLayout
         IConsoleWrapper console,
         ScreenBuffer buffer,
         GameState state,
+        IReadOnlyList<Room> allRooms,
         IReadOnlyList<MenuItem> menuItems,
         int equippedArmorRating)
     {
@@ -650,16 +721,20 @@ public static class AdventureLayout
         var leftLines = BuildMainViewLeftPanelLines(t, state, menuItems, leftColWidth);
 
         bool showCompass = menuItems.Count > 0;
-        var panel = showCompass
-            ? BuildMainViewRightPanel(t, state.CurrentRoom, panelOuter, isCurrentRoom: true)
-            : BuildRoomPanel(t, state.CurrentRoom, panelOuter, isCurrentRoom: true);
+        string[] right = BuildMainViewRightLines(
+            t,
+            state.CurrentRoom,
+            allRooms,
+            panelOuter,
+            leftLines.Count,
+            showCompass);
 
         buffer.DrawText(0, 0, titleBarFirst);
         buffer.DrawText(0, 1, titleBarSecond);
 
         if (CanUseWideLayout(console, screenWidth))
         {
-            int H = Math.Max(leftLines.Count, MainViewRightPanelTopOffset + panel.Length);
+            int H = right.Length;
             DrawTwoColumnRegion(
                 t,
                 buffer,
@@ -669,13 +744,13 @@ public static class AdventureLayout
                 panelOuter,
                 screenWidth,
                 leftLines,
-                panel,
-                MainViewRightPanelTopOffset);
+                right,
+                rightPanelTopOffset: 0);
             buffer.DrawText(0, 2 + H, new string(' ', screenWidth));
             return;
         }
 
-        DrawStackedTwoColumnFallback(buffer, 2, leftLines, panel, rightPanelTopOffset: 1);
-        buffer.DrawText(0, 2 + leftLines.Count + 1 + panel.Length, "");
+        DrawStackedTwoColumnFallback(buffer, 2, leftLines, right, rightPanelTopOffset: 0);
+        buffer.DrawText(0, 2 + leftLines.Count + right.Length, "");
     }
 }

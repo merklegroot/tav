@@ -1,0 +1,111 @@
+using Tav;
+using Tav.Models;
+using Xunit;
+
+namespace Tav.Tests;
+
+public class MiniMapTests
+{
+    [Fact]
+    public void Build_shows_a_three_room_window_with_exits_between_rooms()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        var terminal = new Terminal(new ConsoleWrapper());
+        string[] lines = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
+
+        Assert.Equal(MiniMapRows, lines.Select(terminal.StripAnsi).ToArray());
+        Assert.Equal(lines.Length, MiniMap.RowCount(rooms));
+    }
+
+    [Fact]
+    public void Build_shifts_the_window_toward_the_player()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room throne = rooms.Single(r => r.Id == "throne_room");
+        var terminal = new Terminal(new ConsoleWrapper());
+        string[] lines = MiniMap.Build(terminal, rooms, throne, AdventureLayout.MapPanelOuterWidth);
+
+        Assert.Equal(
+            [
+                "    ·─· ·       ",
+                "      │ │       ",
+                "      ·─·       ",
+                "      │         ",
+                "      · ·─·     ",
+            ],
+            lines.Select(terminal.StripAnsi).ToArray());
+    }
+
+    [Fact]
+    public void Build_paints_only_the_current_room_in_the_you_are_here_color()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
+
+        string row = lines[2];
+        Assert.Contains("\x1b[1m\x1b[93m·", row, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(row, "\x1b[1m\x1b[93m"));
+        Assert.Contains("\x1b[36m─", row, StringComparison.Ordinal);
+    }
+
+    private static readonly string[] MiniMapRows =
+    [
+        "      · ·─·     ",
+        "      │ │       ",
+        "    ·─·─·       ",
+        "    │           ",
+        "    ·           ",
+    ];
+
+    private static int CountOf(string text, string needle)
+    {
+        int count = 0;
+        int at = 0;
+        while ((at = text.IndexOf(needle, at, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            at += needle.Length;
+        }
+
+        return count;
+    }
+
+    private sealed class AlwaysAnsiConsole : IConsoleWrapper
+    {
+        public bool IsOutputRedirected => false;
+        public bool IsInputRedirected => false;
+        public int WindowWidth => 80;
+        public bool SupportsHeldDirection => false;
+        public bool SupportsSubCellScroll => false;
+        public double CellHeightToWidthRatio => 2;
+        public void SetCursorVisible(bool visible) { }
+        public void Write(string? value) { }
+        public void WriteLine(string? value) { }
+        public void WriteLine() { }
+        public string? ReadLine() => null;
+        public ConsoleKeyInfo ReadKey(bool intercept) => default;
+        public bool TryReadKey(out ConsoleKeyInfo key)
+        {
+            key = default;
+            return false;
+        }
+        public bool TryGetHeldDirection(out int dx, out int dy)
+        {
+            dx = 0;
+            dy = 0;
+            return false;
+        }
+        public void SetSmoothScrollRegion(
+            int firstRow,
+            int rowCount,
+            double offsetRows,
+            int firstColumn,
+            int columnCount,
+            double offsetColumns)
+        { }
+        public void FlushOutput() { }
+    }
+}

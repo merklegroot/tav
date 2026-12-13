@@ -37,7 +37,7 @@ public class App(
         {
             var menuItems = BuildMenuItems(monstersById, state, () => state.ShouldExit = true);
 
-            PrintScreen(state, menuItems);
+            PrintScreen(state, menuItems, rooms);
             state.EntranceNotice = null;
 
             if (snapshotExitAfterFirstFrame)
@@ -50,7 +50,7 @@ public class App(
             var input = ReadInputChar();
             var normalized = char.ToLowerInvariant(input);
             if (TryParseCompassMovementKey(normalized, out char compassExit) &&
-                TryNavigateCompass(compassExit, roomsById, state, monstersById))
+                TryNavigateCompass(compassExit, roomsById, rooms, state, monstersById))
             {
                 if (state.GameWon)
                     EndInVictory();
@@ -139,33 +139,27 @@ public class App(
         buffer.RenderToConsole();
     }
 
-    private void PrintScreen(GameState state, IReadOnlyList<MenuItem> menuItems)
+    private void PrintScreen(GameState state, IReadOnlyList<MenuItem> menuItems, IReadOnlyList<Room> rooms)
     {
         int equipped = EquippedArmorRating(state);
         int leftCol = AdventureLayout.LeftColumnWidth;
         var leftLines = AdventureLayout.BuildMainViewLeftPanelLines(terminal, state, menuItems, leftCol);
         bool showCompass = menuItems.Count > 0;
-        var panel = showCompass
-            ? AdventureLayout.BuildMainViewRightPanel(terminal, state.CurrentRoom, AdventureLayout.MapPanelOuterWidth, true)
-            : AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, AdventureLayout.MapPanelOuterWidth, true);
+        int mapRows = MiniMap.RowCount(rooms);
+        int body = AdventureLayout.MainViewBodyHeight(leftLines.Count, showCompass, mapRows);
 
         int rowCount;
         if (AdventureLayout.CanUseWideLayout(console, AdventureLayout.ScreenWidth))
-        {
-            int h = Math.Max(leftLines.Count, AdventureLayout.MainViewRightPanelTopOffset + panel.Length);
-            rowCount = 3 + h;
-        }
+            rowCount = 3 + body;
         else
-        {
-            rowCount = 4 + leftLines.Count + panel.Length;
-        }
+            rowCount = 3 + leftLines.Count + body;
 
         int titleWidth = terminal.VisibleLength(
             AdventureLayout.BuildTitleBarFirstRow(
                 terminal, "== Adventure Game ==", state, AdventureLayout.ScreenWidth, equipped));
         var buffer = ScreenBuffer.ForGameLayout(
             rowCount, terminal, console, Math.Max(AdventureLayout.ScreenWidth, titleWidth));
-        AdventureLayout.DrawInto(terminal, console, buffer, state, menuItems, equipped);
+        AdventureLayout.DrawInto(terminal, console, buffer, state, rooms, menuItems, equipped);
         buffer.RenderToConsole();
     }
 
@@ -247,7 +241,13 @@ public class App(
     /// Inserts one hallway row (N/S) or one E/W connector column (a single space between rooms; <c>-</c> one row above and below center) for the duration of the animation.
     /// Left column uses description only (no menu), matching that layout.
     /// </summary>
-    private void AnimateRoomSlide(string[] oldPanel, string[] newPanel, GameState afterNavigate, char direction)
+    private void AnimateRoomSlide(
+        string[] oldPanel,
+        string[] newPanel,
+        GameState afterNavigate,
+        char direction,
+        IReadOnlyList<Room> allRooms,
+        int bodyHeight)
     {
         if (console.IsOutputRedirected)
             return;
@@ -264,11 +264,10 @@ public class App(
         const int rightPanelTopOffset = 1; // fixed: match main view
         const int compassGapRows = 2; // matches BuildMainViewRightPanel
         string[] compass = AdventureLayout.BuildCompassPanel(terminal, afterNavigate.CurrentRoom, panelOuter);
+        string[] map = MiniMap.Build(terminal, allRooms, afterNavigate.CurrentRoom, panelOuter);
         int compassTop = panelRows + compassGapRows;
-        int H = Math.Max(newLeft.Count, rightPanelTopOffset + compassTop + compass.Length);
-
-        string RightCompassOr(int pi, string fallback) =>
-            pi >= compassTop && pi < compassTop + compass.Length ? compass[pi - compassTop] : fallback;
+        int H = Math.Max(bodyHeight, newLeft.Count);
+        int mapTop = H - map.Length;
 
         string titleBarFirst = AdventureLayout.BuildTitleBarFirstRow(
             terminal,
@@ -283,13 +282,19 @@ public class App(
             EquippedArmorRating(afterNavigate));
         string blankRight = new string(' ', panelOuter);
 
+        string RightCompassOr(int pi, string fallback) =>
+            pi >= compassTop && pi < compassTop + compass.Length ? compass[pi - compassTop] : fallback;
+
+        string RightWithMap(int r, int pi) =>
+            RightCompassOr(pi, r >= mapTop && r < mapTop + map.Length ? map[r - mapTop] : blankRight);
+
         var oldRows = PadPanelRows(oldPanel, panelOuter);
         var newRows = PadPanelRows(newPanel, panelOuter);
         // East/west sliding uses Substring on a concatenation; indices must match visible columns, not raw bytes (ANSI breaks alignment).
         var oldRowsPlain = PadPanelRows(oldPanel.Select(terminal.StripAnsi).ToArray(), panelOuter);
         var newRowsPlain = PadPanelRows(newPanel.Select(terminal.StripAnsi).ToArray(), panelOuter);
 
-        int rowCount = 2 + H;
+        int rowCount = 3 + H;
         const int frames = 22;
         bool northSouth = direction is not 'e' and not 'w';
         int frameDelayMs = northSouth ? 22 : 28; // north/south ~20% shorter per frame than previous 28ms
@@ -327,7 +332,7 @@ public class App(
                         : new string(' ', leftColWidth);
 
                     int pi = r - rightPanelTopOffset;
-                    string right = RightCompassOr(pi, blankRight);
+                    string right = RightWithMap(r, pi);
                     if (pi >= 0 && pi < panelRows)
                         right = strip[scroll + pi];
 
@@ -360,7 +365,7 @@ public class App(
                         : new string(' ', leftColWidth);
 
                     int pi = r - rightPanelTopOffset;
-                    string right = RightCompassOr(pi, blankRight);
+                    string right = RightWithMap(r, pi);
                     if (pi >= 0 && pi < panelRows)
                     {
                         char hallChar = pi == eastWestHallCenterRow - 1 || pi == eastWestHallCenterRow + 1
@@ -387,6 +392,7 @@ public class App(
                 }
             }
 
+            buffer.DrawText(0, 2 + H, new string(' ', screenWidth));
             buffer.RenderToConsole();
             Thread.Sleep(frameDelayMs);
         }
@@ -2456,6 +2462,7 @@ public class App(
     private bool TryNavigateCompass(
         char internalDirection,
         IReadOnlyDictionary<string, Room> roomsById,
+        IReadOnlyList<Room> allRooms,
         GameState state,
         IReadOnlyDictionary<string, Monster> monstersById)
     {
@@ -2482,11 +2489,23 @@ public class App(
         state.CurrentRoom = destRoom;
         if (ThroneDoor.CrownSeats(state))
             state.GameWon = true;
+
+        var menuAfterMove = BuildMenuItems(monstersById, state, static () => { });
+        int bodyHeight = AdventureLayout.MainViewBodyHeight(
+            AdventureLayout.BuildMainViewLeftPanelLines(
+                terminal,
+                state,
+                menuAfterMove,
+                AdventureLayout.LeftColumnWidth).Count,
+            showCompass: true,
+            mapRows: MiniMap.RowCount(allRooms));
         AnimateRoomSlide(
             oldRoomPanel,
             AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, AdventureLayout.MapPanelOuterWidth, isCurrentRoom: true),
             state,
-            internalDirection);
+            internalDirection,
+            allRooms,
+            bodyHeight);
         if (state.GameWon)
             return true;
 
