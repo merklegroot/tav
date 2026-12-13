@@ -21,6 +21,9 @@ public struct SmoothScrollRegion
     /// <summary>After the shift, repaint a gray └─┘ on the overflow row so a map frame stays put.</summary>
     public bool RestoreOverflowRule { get; init; }
 
+    /// <summary>Redraw this text on the overflow row after the shift clears it. Keeps the compass letter under a scrolling room.</summary>
+    public string RestoreOverflowLine { get; init; }
+
     public readonly bool IsActive => RowCount > 0 && ColumnCount > 0 && (OffsetRows > 0f || OffsetColumns > 0f);
 }
 
@@ -85,15 +88,16 @@ internal static class AnsiConsoleRenderer
         for (int li = 0; li < lines.Length; li++)
         {
             string line = lines[li];
+            bool lift = line.Contains(Tav.AdventureLayout.LiftRowMark, StringComparison.Ordinal);
             if (line.Contains(Tav.AdventureLayout.GridSnapMark, StringComparison.Ordinal))
             {
                 snapped = true;
                 runningSlack = 0f;
             }
 
-            slack[li] = snapped ? 0f : runningSlack;
+            slack[li] = snapped ? 0f : lift ? 1f : runningSlack;
             halfRow[li] = !snapped && line.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal);
-            if (halfRow[li])
+            if (halfRow[li] && !lift)
                 runningSlack += 0.5f;
         }
 
@@ -234,6 +238,16 @@ internal static class AnsiConsoleRenderer
                     float clearY = packed ? TopOf(regionLast) : y;
                     float clearH = packed ? SlotOf(regionLast) : lineHeight;
                     Raylib.DrawRectangleRec(new Rectangle(regionLeft, clearY, regionWidth + cellWidth, clearH), Background);
+                    if (!string.IsNullOrEmpty(region.RestoreOverflowLine))
+                    {
+                        DrawLine(
+                            font,
+                            region.RestoreOverflowLine,
+                            new Vector2(regionLeft, clearY),
+                            fontSize,
+                            spacing,
+                            contentArea);
+                    }
                 }
             }
 

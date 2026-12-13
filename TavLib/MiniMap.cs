@@ -85,6 +85,8 @@ public static class MiniMap
         (int originTy, double fracY) = Track(fromTy, toTy, progress);
         int linkTx = HallText(fromX, toX, plot.MinX, progress);
         int linkTy = HallText(fromY, toY, plot.MinY, progress);
+        (originTx, fracX) = KeepLinkInView(originTx, fracX, linkTx, viewW);
+        (originTy, fracY) = KeepLinkInView(originTy, fracY, linkTy, viewH);
         string[] inner = Render(
             t, plot, originTx, originTy, viewW, viewH, innerWidth, emphasizeRoom: null, linkTx, linkTy, linkRoom: from);
         string overflow = "";
@@ -112,6 +114,18 @@ public static class MiniMap
             framed[i + 1] = t.PortraitFrame("│") + inner[i] + t.PortraitFrame("│");
         framed[^1] = t.PortraitFrame("└" + rule + "┘");
         return framed;
+    }
+
+    /// <summary>If the walker has fallen outside the window, pin the window so that cell stays on screen.</summary>
+    private static (int origin, double fraction) KeepLinkInView(int origin, double fraction, int link, int view)
+    {
+        if (view <= 0 || link < 0)
+            return (origin, fraction);
+        if (link < origin)
+            return (link, 0);
+        if (link >= origin + view)
+            return (link - view + 1, 0);
+        return (origin, fraction);
     }
 
     /// <summary>Camera top for this step. The fraction is how far the next row has slid into view.</summary>

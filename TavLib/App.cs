@@ -153,9 +153,9 @@ public class App(
 
         int rowCount;
         if (AdventureLayout.CanUseWideLayout(console, AdventureLayout.ScreenWidth))
-            rowCount = 3 + body;
+            rowCount = 1 + AdventureLayout.AdventureBodyStartRow + body;
         else
-            rowCount = 3 + leftLines.Count + body;
+            rowCount = 1 + AdventureLayout.AdventureBodyStartRow + leftLines.Count + body;
 
         int titleWidth = terminal.VisibleLength(
             AdventureLayout.BuildAdventureTitleRow(
@@ -317,20 +317,30 @@ public class App(
             afterNavigate,
             screenWidth,
             EquippedArmorRating(afterNavigate));
-        string titleBarSecond = AdventureLayout.BuildTitleBarSecondRow(
-            terminal,
-            afterNavigate,
-            screenWidth,
-            EquippedArmorRating(afterNavigate));
         string blankRight = new string(' ', panelOuter);
+        int bodyStart = AdventureLayout.AdventureBodyStartRow;
 
         string RightCompassOr(int pi, string fallback) =>
             pi >= compassTop && pi < compassTop + compass.Length ? compass[pi - compassTop] : fallback;
 
-        string RightWithMap(int r, int pi) =>
-            RightCompassOr(pi, r >= mapTop && r < mapTop + map.Length ? map[r - mapTop] : blankRight);
+        string RightWithMap(int r, int pi)
+        {
+            string compassOrBlank = RightCompassOr(pi, blankRight);
+            if (pi >= compassTop && pi < compassTop + compass.Length)
+                return compassOrBlank;
 
-        int rowCount = 3 + H;
+            if (r >= mapTop && r < mapTop + map.Length)
+            {
+                string line = map[r - mapTop];
+                if (r == mapTop && terminal.UseAnsi)
+                    return AdventureLayout.GridSnapMark + line;
+                return line;
+            }
+
+            return blankRight;
+        }
+
+        int rowCount = 1 + bodyStart + H;
         const int frames = 22;
         bool northSouth = direction is not 'e' and not 'w';
         int frameDelayMs = northSouth ? 22 : 28; // north/south ~20% shorter per frame than previous 28ms
@@ -342,7 +352,6 @@ public class App(
             var buffer = ScreenBuffer.ForGameLayout(
                 rowCount, terminal, console, Math.Max(screenWidth, terminal.VisibleLength(titleBarFirst)));
             buffer.DrawText(0, 0, titleBarFirst);
-            buffer.DrawText(0, 1, titleBarSecond);
 
             RoomTravelMotion roomMotion = console.SupportsSubCellScroll
                 ? AdventureLayout.BuildRoomTravelMotion(oldPanel, newPanel, direction, t, panelOuter)
@@ -378,7 +387,7 @@ public class App(
                 AdventureLayout.DrawWideCompositeRow(
                     terminal,
                     buffer,
-                    2 + r,
+                    bodyStart + r,
                     left,
                     right,
                     leftColWidth,
@@ -387,9 +396,9 @@ public class App(
                     screenWidth);
             }
 
-            buffer.DrawText(0, 2 + H, new string(' ', screenWidth));
+            buffer.DrawText(0, bodyStart + H, new string(' ', screenWidth));
             ApplyMiniMapScroll(buffer, travel, mapTop);
-            ApplyRoomScroll(buffer, roomMotion, panelRows);
+            ApplyRoomScroll(buffer, roomMotion, panelRows, compass.Length > 0 ? compass[0] : "");
             buffer.RenderToConsole();
             Thread.Sleep(frameDelayMs);
         }
@@ -398,7 +407,11 @@ public class App(
     }
 
     /// <summary>Glides the room card inside the right column by the sub-cell remainder of the walk.</summary>
-    private void ApplyRoomScroll(ScreenBuffer buffer, RoomTravelMotion motion, int panelRows)
+    private void ApplyRoomScroll(
+        ScreenBuffer buffer,
+        RoomTravelMotion motion,
+        int panelRows,
+        string restoreOverflowLine = "")
     {
         if (!console.SupportsSubCellScroll || (motion.OffsetRows <= 0 && motion.OffsetColumns <= 0))
         {
@@ -407,9 +420,16 @@ public class App(
         }
 
         int panelX = AdventureLayout.RightPanelStartX;
-        const int screenTop = 2;
+        int screenTop = AdventureLayout.AdventureBodyStartRow;
+        string restore = "";
         if (motion.OffsetRows > 0 && motion.OverflowRow.Length > 0)
-            buffer.DrawText(panelX, screenTop + panelRows, motion.OverflowRow);
+        {
+            string overflow = motion.OverflowRow;
+            if (restoreOverflowLine.Contains(AdventureLayout.LiftRowMark, StringComparison.Ordinal))
+                overflow = AdventureLayout.LiftRowMark + overflow;
+            buffer.DrawText(panelX, screenTop + panelRows, overflow);
+            restore = restoreOverflowLine;
+        }
 
         if (motion.OffsetColumns > 0)
         {
@@ -429,7 +449,8 @@ public class App(
             motion.OffsetRows,
             panelX,
             AdventureLayout.MapPanelOuterWidth,
-            motion.OffsetColumns);
+            motion.OffsetColumns,
+            restore);
     }
 
     private void ClearSmoothScroll()
@@ -454,8 +475,8 @@ public class App(
             return;
         }
 
-        int screenContent = 2 + mapTop + 1;
-        int screenRule = 2 + mapTop + travel.Lines.Length - 1;
+        int screenContent = AdventureLayout.AdventureBodyStartRow + mapTop + 1;
+        int screenRule = AdventureLayout.AdventureBodyStartRow + mapTop + travel.Lines.Length - 1;
         int innerX = AdventureLayout.RightPanelStartX + 1;
         buffer.DrawText(innerX, screenRule, travel.OverflowInner);
         console.SetSmoothScrollRegion(

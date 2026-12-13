@@ -25,7 +25,10 @@ public static class AdventureLayout
     /// <summary>Rows the pixel host sizes its font for. Longer screens keep this size; room descriptions are cut instead.</summary>
     public const int ScreenRows = 22;
 
-    /// <summary>Body rows under the title pair and trailing blank, inside <see cref="ScreenRows"/>.</summary>
+    /// <summary>Screen row where the adventure body starts. The title spacer is gone so the compass can be taller.</summary>
+    public const int AdventureBodyStartRow = 1;
+
+    /// <summary>Body rows under the title line and trailing blank, inside <see cref="ScreenRows"/>.</summary>
     public const int MainViewBodyRows = ScreenRows - 3;
 
     /// <summary>Segment count for HP bars in the title row and monster portrait.</summary>
@@ -34,8 +37,8 @@ public static class AdventureLayout
     /// <summary>First column of the right panel in wide layout (map, portrait, compass).</summary>
     public const int RightPanelStartX = LeftColumnWidth + Gap;
 
-    /// <summary>Blank rows between the room viewport and the compass. The north peek uses the old gap above the room.</summary>
-    public const int MainViewRightPanelTopOffset = 1;
+    /// <summary>Blank buffer rows between the room viewport and the compass. The half-row halls already open that gap.</summary>
+    public const int MainViewRightPanelTopOffset = 0;
 
     public static bool CanUseWideLayout(IConsoleWrapper console, int minWidth)
     {
@@ -514,8 +517,11 @@ public static class AdventureLayout
     /// <summary>Marks a right-column row the pixel host draws at half a line, then pulls later rows up to match.</summary>
     public const string HalfRowMark = "\x1b[214m";
 
-    /// <summary>Right-column rows after this mark stay on the text grid. Stops a half-row hall from lifting the compass.</summary>
+    /// <summary>Right-column rows after this mark stay on the text grid. Keeps the mini-map on the bottom row.</summary>
     public const string GridSnapMark = "\x1b[215m";
+
+    /// <summary>Draw this right-column row one line higher, as a block, so the compass stays put while halls scroll by.</summary>
+    public const string LiftRowMark = "\x1b[217m";
 
     /// <summary>Room card, a hall, and a peek row above and below.</summary>
     public const int MainViewRoomViewportRows = RoomPanelRows + (RoomNeighborPeekRows + RoomHallRows) * 2;
@@ -911,18 +917,28 @@ public static class AdventureLayout
             open ? t.MenuParenKey(letter) : " " + t.Muted(letter.ToString()) + " ";
 
         string rowN = CenterVisual(t, DirLetter(n, 'W'), outerWidth);
-        if (t.UseAnsi)
-            rowN = GridSnapMark + rowN;
         string rowS = CenterVisual(t, DirLetter(s, 'S'), outerWidth);
+        // Side letters sit five columns off the hub. One pipe above and below is the taller
+        // arm that still leaves the three-room mini-map on the bottom row.
         string rowWe = CenterVisual(
             t,
             DirLetter(w, 'A') + t.Muted(" -   - ") + DirLetter(e, 'D'),
             outerWidth);
+        string pipe = CenterVisual(t, t.Muted("│"), outerWidth);
+        if (t.UseAnsi)
+        {
+            rowN = LiftRowMark + rowN;
+            rowS = LiftRowMark + rowS;
+            rowWe = LiftRowMark + rowWe;
+            pipe = LiftRowMark + pipe;
+        }
 
         return
         [
             rowN,
+            pipe,
             rowWe,
+            pipe,
             rowS,
         ];
     }
@@ -931,7 +947,7 @@ public static class AdventureLayout
     public const int RoomPanelRows = 5;
 
     /// <summary>Lines in <see cref="BuildCompassPanel"/>.</summary>
-    public const int CompassRows = 3;
+    public const int CompassRows = 5;
 
     /// <summary>
     /// Body rows for the adventure view: room and compass at the top of the right column,
@@ -982,7 +998,7 @@ public static class AdventureLayout
             if (mapTop < occupied)
                 mapTop = occupied;
             CopyLines(lines, mapTop, mapLines);
-            if (!showCompass && t.UseAnsi)
+            if (t.UseAnsi)
                 lines[mapTop] = GridSnapMark + lines[mapTop];
         }
 
@@ -1220,7 +1236,6 @@ public static class AdventureLayout
         int screenWidth = ScreenWidth;
 
         string titleBarFirst = BuildAdventureTitleRow(t, state, screenWidth, equippedArmorRating);
-        string titleBarSecond = BuildTitleBarSecondRow(t, state, screenWidth, equippedArmorRating);
         var leftLines = BuildMainViewLeftPanelLines(t, state, menuItems, leftColWidth, noticeBrightnessMilli);
 
         bool showCompass = menuItems.Count > 0;
@@ -1234,7 +1249,6 @@ public static class AdventureLayout
             state.ThroneRoomOpen);
 
         buffer.DrawText(0, 0, titleBarFirst);
-        buffer.DrawText(0, 1, titleBarSecond);
 
         if (CanUseWideLayout(console, screenWidth))
         {
@@ -1242,7 +1256,7 @@ public static class AdventureLayout
             DrawTwoColumnRegion(
                 t,
                 buffer,
-                startY: 2,
+                startY: AdventureBodyStartRow,
                 leftColWidth,
                 Gap,
                 panelOuter,
@@ -1250,12 +1264,12 @@ public static class AdventureLayout
                 leftLines,
                 right,
                 rightPanelTopOffset: 0);
-            buffer.DrawText(0, 2 + H, new string(' ', screenWidth));
+            buffer.DrawText(0, AdventureBodyStartRow + H, new string(' ', screenWidth));
             return;
         }
 
-        DrawStackedTwoColumnFallback(buffer, 2, leftLines, right, rightPanelTopOffset: 0);
-        buffer.DrawText(0, 2 + leftLines.Count + right.Length, "");
+        DrawStackedTwoColumnFallback(buffer, AdventureBodyStartRow, leftLines, right, rightPanelTopOffset: 0);
+        buffer.DrawText(0, AdventureBodyStartRow + leftLines.Count + right.Length, "");
     }
 }
 
