@@ -136,8 +136,22 @@ public class RoomViewportTests
             AdventureLayout.LeftColumnWidth).ToArray();
         string barredText = terminal.StripAnsi(string.Join('\n', barred));
         Assert.True(barred.Length <= AdventureLayout.MainViewBodyRows);
-        Assert.Contains("…", barredText, StringComparison.Ordinal);
+        Assert.StartsWith("Timbers", terminal.StripAnsi(barred[0]), StringComparison.Ordinal);
         Assert.Contains("warden's key", barredText, StringComparison.Ordinal);
+
+        Room crowded = hall with
+        {
+            Description = hall.Description + " " + hall.Description + " " + hall.Description,
+        };
+        state.CurrentRoom = crowded;
+        string[] cut = AdventureLayout.BuildMainViewLeftPanelLines(
+            terminal,
+            state,
+            menu,
+            AdventureLayout.LeftColumnWidth).ToArray();
+        Assert.True(cut.Length <= AdventureLayout.MainViewBodyRows);
+        Assert.Contains("…", terminal.StripAnsi(string.Join('\n', cut)), StringComparison.Ordinal);
+        state.CurrentRoom = hall;
         Assert.Equal(1000, AdventureLayout.LockedDoorNoticeBrightness(0));
         Assert.Equal(1000, AdventureLayout.LockedDoorNoticeBrightness(0.5));
         Assert.Equal(1000, AdventureLayout.LockedDoorNoticeBrightness(1));

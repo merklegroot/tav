@@ -37,6 +37,12 @@ public class PlayerHealthBarTests
         plain.TrimEnd().ShouldEndWith("Armor 3");
         plain.IndexOf("== Adventure Game ==", StringComparison.Ordinal)
             .ShouldBeLessThan(plain.IndexOf('█'));
+
+        string adventure = terminal.StripAnsi(
+            AdventureLayout.BuildAdventureTitleRow(
+                terminal, state, AdventureLayout.ScreenWidth, equippedArmorRating: 3));
+        adventure.ShouldStartWith("Test");
+        adventure.ShouldNotContain("Adventure Game");
     }
 
     [Fact]

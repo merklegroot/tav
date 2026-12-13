@@ -158,8 +158,8 @@ public class App(
             rowCount = 3 + leftLines.Count + body;
 
         int titleWidth = terminal.VisibleLength(
-            AdventureLayout.BuildTitleBarFirstRow(
-                terminal, "== Adventure Game ==", state, AdventureLayout.ScreenWidth, equipped));
+            AdventureLayout.BuildAdventureTitleRow(
+                terminal, state, AdventureLayout.ScreenWidth, equipped));
         var buffer = ScreenBuffer.ForGameLayout(
             rowCount, terminal, console, Math.Max(AdventureLayout.ScreenWidth, titleWidth));
         if (string.IsNullOrEmpty(state.EntranceNotice) || console.IsOutputRedirected)
@@ -312,9 +312,8 @@ public class App(
         int H = Math.Max(bodyHeight, newLeft.Count);
         int mapTop = H - mapRows;
 
-        string titleBarFirst = AdventureLayout.BuildTitleBarFirstRow(
+        string titleBarFirst = AdventureLayout.BuildAdventureTitleRow(
             terminal,
-            "== Adventure Game ==",
             afterNavigate,
             screenWidth,
             EquippedArmorRating(afterNavigate));

@@ -141,7 +141,7 @@ public static class AdventureLayout
         return lines;
     }
 
-    /// <summary>Title on the left; health bar, HP, gold, level, XP, and armor on the same top line.</summary>
+    /// <summary>Screen title on the left; health bar, HP, gold, level, XP, and armor on the same top line.</summary>
     public static string BuildTitleBarFirstRow(
         ITerminal t,
         string screenTitle,
@@ -149,7 +149,28 @@ public static class AdventureLayout
         int screenWidth,
         int equippedArmorRating)
     {
-        string left = t.Title(screenTitle);
+        return ComposeTitleBar(t, t.Title(screenTitle), state, screenWidth, equippedArmorRating);
+    }
+
+    /// <summary>Room name on the left of the adventure view, in that room's threat color.</summary>
+    public static string BuildAdventureTitleRow(
+        ITerminal t,
+        GameState state,
+        int screenWidth,
+        int equippedArmorRating)
+    {
+        string name = Truncate(state.CurrentRoom.Name, LeftColumnWidth);
+        string left = t.RoomThreat(name, EncounterDifficulty.Of(state.CurrentRoom), emphasize: true);
+        return ComposeTitleBar(t, left, state, screenWidth, equippedArmorRating);
+    }
+
+    private static string ComposeTitleBar(
+        ITerminal t,
+        string left,
+        GameState state,
+        int screenWidth,
+        int equippedArmorRating)
+    {
         string right = BuildHealthBar(t, state.HitPoints, state.MaxHitPoints)
                        + " "
                        + BuildTitleBarStatsContent(t, state, equippedArmorRating);
@@ -203,14 +224,7 @@ public static class AdventureLayout
 
     public static List<string> BuildLeftColumnLines(ITerminal t, GameState state, int leftColWidth)
     {
-        var leftLines = new List<string>
-        {
-            t.RoomThreat(
-                Truncate(state.CurrentRoom.Name, leftColWidth),
-                EncounterDifficulty.Of(state.CurrentRoom),
-                emphasize: true),
-        };
-        leftLines.Add("");
+        var leftLines = new List<string>();
         leftLines.AddRange(WrapText(ThroneDoor.RoomDescription(state), leftColWidth).Select(t.Muted));
         if (!string.IsNullOrEmpty(state.EntranceNotice))
         {
@@ -248,15 +262,7 @@ public static class AdventureLayout
         int leftColWidth,
         int noticeBrightnessMilli = 1000)
     {
-        var lines = new List<string>
-        {
-            t.RoomThreat(
-                Truncate(state.CurrentRoom.Name, leftColWidth),
-                EncounterDifficulty.Of(state.CurrentRoom),
-                emphasize: true),
-            "",
-        };
-
+        var lines = new List<string>();
         var tail = new List<string>();
         if (!string.IsNullOrEmpty(state.EntranceNotice))
         {
@@ -1066,7 +1072,7 @@ public static class AdventureLayout
         int panelOuter = MapPanelOuterWidth;
         int screenWidth = ScreenWidth;
 
-        string titleBarFirst = BuildTitleBarFirstRow(t, "== Adventure Game ==", state, screenWidth, equippedArmorRating);
+        string titleBarFirst = BuildAdventureTitleRow(t, state, screenWidth, equippedArmorRating);
         string titleBarSecond = BuildTitleBarSecondRow(t, state, screenWidth, equippedArmorRating);
         var leftLines = BuildMainViewLeftPanelLines(t, state, menuItems, leftColWidth, noticeBrightnessMilli);
 
