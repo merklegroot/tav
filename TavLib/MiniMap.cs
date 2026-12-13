@@ -11,7 +11,7 @@ namespace Tav;
 /// </summary>
 public static class MiniMap
 {
-    /// <summary>Room rows in the window. With a pipe row between each, this is five text rows.</summary>
+    /// <summary>Room rows in the window. Pipes between them, plus a one-cell frame, are the text rows.</summary>
     private const int VisibleRoomRows = 3;
 
     private const char RoomMark = 'o';
@@ -27,7 +27,10 @@ public static class MiniMap
 
         int roomRows = plot.MaxY - plot.MinY + 1;
         int shown = Math.Min(VisibleRoomRows, roomRows);
-        return shown * 2 - 1;
+        if (shown <= 0)
+            return 0;
+
+        return shown * 2 - 1 + 2;
     }
 
     public static string[] Build(ITerminal t, IReadOnlyList<Room> rooms, Room current, int outerWidth)
@@ -36,8 +39,12 @@ public static class MiniMap
         if (plot is null || outerWidth <= 0)
             return [];
 
-        (int originTx, int originTy, int viewW, int viewH) = Window(plot, current, outerWidth);
-        return Render(t, plot, originTx, originTy, viewW, viewH, outerWidth, current, linkTx: -1, linkTy: -1, linkRoom: null);
+        int innerWidth = InnerWidth(outerWidth);
+        (int originTx, int originTy, int viewW, int viewH) = Window(plot, current, innerWidth);
+        return Frame(
+            t,
+            Render(t, plot, originTx, originTy, viewW, viewH, innerWidth, current, linkTx: -1, linkTy: -1, linkRoom: null),
+            outerWidth);
     }
 
     /// <summary>
@@ -64,24 +71,42 @@ public static class MiniMap
 
         (int fromX, int fromY) = Find(plot, from);
         (int toX, int toY) = Find(plot, to);
-        (int fromTx, int fromTy, int viewW, int viewH) = Window(plot, from, outerWidth);
-        (int toTx, int toTy, _, _) = Window(plot, to, outerWidth);
+        int innerWidth = InnerWidth(outerWidth);
+        (int fromTx, int fromTy, int viewW, int viewH) = Window(plot, from, innerWidth);
+        (int toTx, int toTy, _, _) = Window(plot, to, innerWidth);
         int originTx = LerpWindow(fromTx, toTx, progress);
         int originTy = LerpWindow(fromTy, toTy, progress);
         int linkTx = ((fromX - plot.MinX) * 2 + (toX - plot.MinX) * 2) / 2;
         int linkTy = ((fromY - plot.MinY) * 2 + (toY - plot.MinY) * 2) / 2;
-        return Render(
+        return Frame(
             t,
-            plot,
-            originTx,
-            originTy,
-            viewW,
-            viewH,
-            outerWidth,
-            emphasizeRoom: null,
-            linkTx,
-            linkTy,
-            linkRoom: from);
+            Render(
+                t,
+                plot,
+                originTx,
+                originTy,
+                viewW,
+                viewH,
+                innerWidth,
+                emphasizeRoom: null,
+                linkTx,
+                linkTy,
+                linkRoom: from),
+            outerWidth);
+    }
+
+    private static int InnerWidth(int outerWidth) => Math.Max(1, outerWidth - 2);
+
+    private static string[] Frame(ITerminal t, string[] inner, int outerWidth)
+    {
+        int innerWidth = InnerWidth(outerWidth);
+        string rule = new string('─', innerWidth);
+        var framed = new string[inner.Length + 2];
+        framed[0] = t.PortraitFrame("┌" + rule + "┐");
+        for (int i = 0; i < inner.Length; i++)
+            framed[i + 1] = t.PortraitFrame("│") + inner[i] + t.PortraitFrame("│");
+        framed[^1] = t.PortraitFrame("└" + rule + "┘");
+        return framed;
     }
 
     private static int LerpWindow(int from, int to, double progress)

@@ -798,7 +798,7 @@ public static class AdventureLayout
         if (showCompass)
             right += MainViewRightPanelTopOffset + CompassRows;
         if (mapRows > 0)
-            right += 1 + mapRows;
+            right += mapRows;
         return Math.Max(leftLineCount, right);
     }
 

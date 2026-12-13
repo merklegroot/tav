@@ -67,7 +67,7 @@ public class RoomViewportTests
             AdventureLayout.MapPanelOuterWidth,
             leftLineCount: 10,
             showCompass: true);
-        Assert.Equal(19, right.Length);
+        Assert.Equal(20, right.Length);
         Assert.Equal(new string(' ', 16), terminal.StripAnsi(right[7]));
         Assert.Contains("W", terminal.StripAnsi(right[8]), StringComparison.Ordinal);
     }
