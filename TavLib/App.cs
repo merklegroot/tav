@@ -47,15 +47,18 @@ public class App(
                 break;
             }
 
-            var input = ReadInputChar();
-            var normalized = char.ToLowerInvariant(input);
-            if (TryParseCompassMovementKey(normalized, out char compassExit) &&
+            var key = ReadCommandKey();
+            if (TryParseCompassMovement(key, out char compassExit) &&
                 TryNavigateCompass(compassExit, roomsById, rooms, state, monstersById))
             {
                 if (state.GameWon)
                     EndInVictory();
                 continue;
             }
+
+            char normalized = char.ToLowerInvariant(key.KeyChar);
+            if (normalized == '\0' || char.IsWhiteSpace(normalized))
+                continue;
 
             menuItems.FirstOrDefault(m => m.Key == normalized)?.Action.Invoke();
         }
@@ -1781,7 +1784,7 @@ public class App(
         console.WriteLine();
         console.WriteLine(
             terminal.Muted(
-                "Move with WASD (see compass). N, E, and S also move north, east, and south; west is A only."));
+                "Move with WASD or the arrow keys (see compass). N, E, and S also move north, east, and south; west is A only."));
         int helpW = HelpScreenMenuLineWidth();
         console.WriteLine(
             AdventureLayout.FormatMenuLine(
@@ -2349,9 +2352,31 @@ public class App(
     }
 
     /// <summary>
-    /// Maps player movement keys to exit keys on <see cref="Room.Exits"/> (n/e/s/w). WASD: W north, A west, S south, D east.
+    /// Maps player movement keys to exit keys on <see cref="Room.Exits"/> (n/e/s/w).
+    /// Arrows and WASD: up/W north, left/A west, down/S south, right/D east.
     /// Also accepts N, E, S as compass initials; west is A only (W is north).
     /// </summary>
+    private static bool TryParseCompassMovement(ConsoleKeyInfo key, out char compassExitKey)
+    {
+        switch (key.Key)
+        {
+            case ConsoleKey.UpArrow:
+                compassExitKey = 'n';
+                return true;
+            case ConsoleKey.RightArrow:
+                compassExitKey = 'e';
+                return true;
+            case ConsoleKey.DownArrow:
+                compassExitKey = 's';
+                return true;
+            case ConsoleKey.LeftArrow:
+                compassExitKey = 'w';
+                return true;
+        }
+
+        return TryParseCompassMovementKey(key.KeyChar, out compassExitKey);
+    }
+
     private static bool TryParseCompassMovementKey(char input, out char compassExitKey)
     {
         compassExitKey = default;
@@ -2978,6 +3003,24 @@ public class App(
     }
 
     private static void AppendBattleLog(List<string> battleLog, string line) => battleLog.Add(line);
+
+    private ConsoleKeyInfo ReadCommandKey()
+    {
+        if (console.IsInputRedirected)
+        {
+            char c = ReadInputChar();
+            return new ConsoleKeyInfo(c, ConsoleKey.None, false, false, false);
+        }
+
+        while (true)
+        {
+            var key = console.ReadKey(intercept: true);
+            if (key.Key is ConsoleKey.UpArrow or ConsoleKey.DownArrow or ConsoleKey.LeftArrow or ConsoleKey.RightArrow)
+                return key;
+            if (key.KeyChar != '\0' && !char.IsWhiteSpace(key.KeyChar))
+                return key;
+        }
+    }
 
     private char ReadInputChar()
     {
