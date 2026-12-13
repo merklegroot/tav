@@ -1401,12 +1401,14 @@ public class App(
             ClearConsole();
             WriteFullWidthTitleBar("== Debug ==", state);
             console.WriteLine();
+            console.WriteLine(terminal.Muted($"HP: {state.HitPoints}/{state.MaxHitPoints}"));
             console.WriteLine(terminal.Muted($"Gold: {state.Gold}"));
             console.WriteLine(
                 terminal.Muted(
                     $"Level: {PlayerLeveling.GetLevelFromTotalExperience(state.Experience)}  "
                     + $"XP: {state.Experience}"));
             console.WriteLine();
+            terminal.WriteMenuLine("(H)eal", 'h');
             terminal.WriteMenuLine("Set (G)old", 'g');
             terminal.WriteMenuLine("(L)evel up", 'l');
             terminal.WriteMenuLine("(B)estiary", 'b');
@@ -1417,6 +1419,9 @@ public class App(
             {
                 case DebugMainAction.Back:
                     return;
+                case DebugMainAction.Heal:
+                    RunDebugHeal(state);
+                    break;
                 case DebugMainAction.SetGold:
                     RunDebugSetGold(state);
                     break;
@@ -1433,6 +1438,7 @@ public class App(
     private enum DebugMainAction
     {
         Back,
+        Heal,
         SetGold,
         LevelUp,
         Bestiary,
@@ -1453,6 +1459,8 @@ public class App(
                 string t = line.Trim().ToLowerInvariant();
                 if (t is "esc" or "escape")
                     return DebugMainAction.Back;
+                if (t is "h" or "heal")
+                    return DebugMainAction.Heal;
                 if (t is "g" or "gold")
                     return DebugMainAction.SetGold;
                 if (t is "l" or "level" or "levelup")
@@ -1467,6 +1475,8 @@ public class App(
             var key = console.ReadKey(intercept: true);
             if (key.Key == ConsoleKey.Escape)
                 return DebugMainAction.Back;
+            if (key.Key == ConsoleKey.H || char.ToLowerInvariant(key.KeyChar) == 'h')
+                return DebugMainAction.Heal;
             if (char.ToLowerInvariant(key.KeyChar) == 'g')
                 return DebugMainAction.SetGold;
             if (key.Key == ConsoleKey.L || char.ToLowerInvariant(key.KeyChar) == 'l')
@@ -1580,6 +1590,23 @@ public class App(
             if (key.Key == ConsoleKey.Escape)
                 return;
         }
+    }
+
+    private void RunDebugHeal(GameState state)
+    {
+        ClearConsole();
+        WriteFullWidthTitleBar("== Debug ==", state);
+        console.WriteLine();
+        if (state.HitPoints >= state.MaxHitPoints)
+        {
+            console.WriteLine(terminal.Warn($"Already at full health ({state.HitPoints}/{state.MaxHitPoints})."));
+            PauseForContinue();
+            return;
+        }
+
+        state.HitPoints = state.MaxHitPoints;
+        console.WriteLine(terminal.Ok($"HP is now {state.HitPoints}/{state.MaxHitPoints}."));
+        PauseForContinue();
     }
 
     private void RunDebugLevelUp(GameState state)
