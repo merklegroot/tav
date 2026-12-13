@@ -1,4 +1,5 @@
 using Tav;
+using Tav.Models;
 
 namespace Tav.Store;
 
@@ -18,6 +19,9 @@ public interface IManipulativeUtil
 
     /// <summary>Lines describing weapon attack bonus; empty when not a weapon.</summary>
     IEnumerable<string> GetWeaponEffectDescriptionLines(ManipulativeDefinition definition);
+
+    /// <summary>Lines for a manipulative with a special use (see <see cref="KnownManipulativeIds"/>); empty otherwise.</summary>
+    IEnumerable<string> GetSpecialUseDescriptionLines(ManipulativeDefinition definition);
 
     /// <summary>One short plain line for the inventory portrait footer, or null when there is nothing to show.</summary>
     string? GetInventoryPortraitEffectSummaryLine(ManipulativeDefinition definition, GameState state);
@@ -120,8 +124,19 @@ public class ManipulativeUtil(IManipulativeStore manipulativeStore, ITerminal te
         }
     }
 
+    public IEnumerable<string> GetSpecialUseDescriptionLines(ManipulativeDefinition definition)
+    {
+        if (!string.Equals(definition.Id, KnownManipulativeIds.WardensKey, StringComparison.OrdinalIgnoreCase))
+            yield break;
+
+        yield return terminal.Muted("Fits the barred lock on the great hall's north doors. Use it there.");
+    }
+
     public string? GetInventoryPortraitEffectSummaryLine(ManipulativeDefinition definition, GameState state)
     {
+        if (string.Equals(definition.Id, KnownManipulativeIds.WardensKey, StringComparison.OrdinalIgnoreCase))
+            return "Throne-room key";
+
         int heal = definition.ConsumeEffects?.HealthRestored ?? 0;
         if (definition.IsEdible && heal > 0)
             return $"Heal {heal} HP";

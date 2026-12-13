@@ -10,8 +10,14 @@ public record GameState
     public Room CurrentRoom { get; set; }
     public bool ShouldExit { get; set; }
 
-    /// <summary>Set when the player equips the crown — the winning condition.</summary>
+    /// <summary>Set when the player wears the crown in the throne room — the winning condition.</summary>
     public bool GameWon { get; set; }
+
+    /// <summary>Set when the warden's key has been used on the great hall's north doors.</summary>
+    public bool ThroneRoomOpen { get; set; }
+
+    /// <summary>One-shot line under the room description. Cleared after it has been shown.</summary>
+    public string? EntranceNotice { get; set; }
     public int HitPoints { get; set; }
     public int MaxHitPoints { get; set; }
     public int Strength { get; set; }

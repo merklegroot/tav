@@ -38,6 +38,7 @@ public class App(
             var menuItems = BuildMenuItems(monstersById, state, () => state.ShouldExit = true);
 
             PrintScreen(state, menuItems);
+            state.EntranceNotice = null;
 
             if (snapshotExitAfterFirstFrame)
             {
@@ -50,7 +51,11 @@ public class App(
             var normalized = char.ToLowerInvariant(input);
             if (TryParseCompassMovementKey(normalized, out char compassExit) &&
                 TryNavigateCompass(compassExit, roomsById, state, monstersById))
+            {
+                if (state.GameWon)
+                    EndInVictory();
                 continue;
+            }
 
             menuItems.FirstOrDefault(m => m.Key == normalized)?.Action.Invoke();
         }
@@ -579,10 +584,7 @@ public class App(
             listFeedback = RunSelectedInventoryItem(state, selectedIndex.Value);
             if (state.GameWon)
             {
-                ClearConsole();
-                PrintVictoryScreen(state);
-                PauseForContinue();
-                state.ShouldExit = true;
+                EndInVictory();
                 return;
             }
         }
@@ -592,7 +594,8 @@ public class App(
         List<string> left,
         bool canEat,
         bool offerEquip,
-        bool offerUnequip)
+        bool offerUnequip,
+        bool offerUse)
     {
         int w = AdventureLayout.LeftColumnWidth;
         if (canEat)
@@ -601,6 +604,8 @@ public class App(
             left.Add(AdventureLayout.FormatMenuLine(terminal, "(E)quip", 'e', w));
         if (offerUnequip)
             left.Add(AdventureLayout.FormatMenuLine(terminal, "(U)nequip", 'u', w));
+        if (offerUse)
+            left.Add(AdventureLayout.FormatMenuLine(terminal, "(U)se", 'u', w));
         left.Add(AdventureLayout.FormatMenuLine(terminal, "(D)rop", 'd', w));
         left.Add("");
         left.Add(terminal.EscBackHint());
@@ -633,6 +638,8 @@ public class App(
         bool offerUnequip = (canEquipWeapon && isWeaponEquipped)
             || (canEquipHelmet && isHelmetEquipped)
             || (canEquipBodyArmor && isBodyArmorEquipped);
+        bool offerUse = def is not null
+            && string.Equals(def.Id, KnownManipulativeIds.WardensKey, StringComparison.OrdinalIgnoreCase);
 
         ClearConsole();
 
@@ -668,6 +675,12 @@ public class App(
                 left.AddRange(WrapInventoryDescriptionLineToColumn(d, descCol));
         }
 
+        if (def is not null)
+        {
+            foreach (string d in manipulativeDescriber.GetSpecialUseDescriptionLines(def))
+                left.AddRange(WrapInventoryDescriptionLineToColumn(d, descCol));
+        }
+
         List<string> portrait = [];
         if (withImage && def is not null && def.Image is { Length: > 0 } stem)
         {
@@ -681,7 +694,7 @@ public class App(
         }
 
         left.Add("");
-        AddInventoryItemDetailMenuLines(left, canEat, offerEquip, offerUnequip);
+        AddInventoryItemDetailMenuLines(left, canEat, offerEquip, offerUnequip, offerUse);
 
         PresentTitleAndTwoColumnPanel(
             "== Inventory ==",
@@ -692,7 +705,12 @@ public class App(
             blankLinesAfterTitle: 1,
             trailingBlankLine: false);
 
-        var action = ReadInventoryItemDetailAction(console, canEat, offerEquip: offerEquip, offerUnequip: offerUnequip);
+        var action = ReadInventoryItemDetailAction(
+            console,
+            canEat,
+            offerEquip: offerEquip,
+            offerUnequip: offerUnequip,
+            offerUse: offerUse);
         if (action == InventoryItemDetailAction.BackToList)
             return null;
         if (action == InventoryItemDetailAction.Drop)
@@ -710,8 +728,9 @@ public class App(
             if (def.IsEquippableBodyArmor)
                 state.EquippedBodyArmorId = def.Id;
 
-            if (def.IsEquippableHelmet
-                && string.Equals(def.Id, KnownManipulativeIds.Crown, StringComparison.OrdinalIgnoreCase))
+            bool crownEquipped = def.IsEquippableHelmet
+                && string.Equals(def.Id, KnownManipulativeIds.Crown, StringComparison.OrdinalIgnoreCase);
+            if (crownEquipped && ThroneDoor.CrownSeats(state))
                 state.GameWon = true;
 
             bool putOn = (def.IsEquippableHelmet || def.IsEquippableBodyArmor) && !def.IsEquippableWeapon;
@@ -721,6 +740,8 @@ public class App(
                     ? $"You put on the {def.Name.ToLowerInvariant()}."
                     : $"You equip the {def.Name.ToLowerInvariant()}.",
             };
+            if (crownEquipped && !state.GameWon)
+                lines.Add("The crown sits cold. It will not take until you stand in the throne room.");
             if ((def.IsEquippableHelmet || def.IsEquippableBodyArmor) && (def.Armor ?? 0) > 0)
             {
                 int ar = EquippedArmorRating(state);
@@ -795,6 +816,9 @@ public class App(
         if (def is null)
             return "You can't think of a way to use that here.";
 
+        if (string.Equals(id, KnownManipulativeIds.WardensKey, StringComparison.OrdinalIgnoreCase))
+            return TryUseWardensKey(state);
+
         if (!def.IsEdible)
             return "You can't think of a way to use that here.";
 
@@ -820,6 +844,29 @@ public class App(
         return $"You eat the {label} and recover {heal} HP.";
     }
 
+    private static string TryUseWardensKey(GameState state)
+    {
+        ThroneDoorAttempt attempt = ThroneDoor.TryOpen(state);
+        if (attempt == ThroneDoorAttempt.Opened)
+            return "You turn the warden's key. The bolts in the north doors slide free, and the key stays in the lock.";
+
+        if (attempt == ThroneDoorAttempt.AlreadyOpen)
+            return "The throne-room lock is already open.";
+
+        if (attempt == ThroneDoorAttempt.WrongPlace)
+            return "The teeth are cut for a great door, not anything in this room.";
+
+        return "You don't have the warden's key.";
+    }
+
+    private void EndInVictory()
+    {
+        ClearConsole();
+        PrintVictoryScreen(state);
+        PauseForContinue();
+        state.ShouldExit = true;
+    }
+
     private enum InventoryItemDetailAction
     {
         BackToList,
@@ -834,7 +881,8 @@ public class App(
         IConsoleWrapper systemConsole,
         bool offerEat,
         bool offerEquip,
-        bool offerUnequip)
+        bool offerUnequip,
+        bool offerUse)
     {
         if (systemConsole.IsInputRedirected)
         {
@@ -857,6 +905,8 @@ public class App(
                     return InventoryItemDetailAction.Equip;
                 if (offerUnequip && (t is "u" or "unequip"))
                     return InventoryItemDetailAction.Unequip;
+                if (offerUse && !offerUnequip && (t is "u" or "use"))
+                    return InventoryItemDetailAction.UseOrEat;
             }
         }
 
@@ -874,6 +924,8 @@ public class App(
                 return InventoryItemDetailAction.Equip;
             if (offerUnequip && c == 'u')
                 return InventoryItemDetailAction.Unequip;
+            if (offerUse && !offerUnequip && c == 'u')
+                return InventoryItemDetailAction.UseOrEat;
         }
     }
 
@@ -1809,7 +1861,7 @@ public class App(
         console.WriteLine(
             AdventureLayout.FormatMenuLine(
                 terminal,
-                "(I)nventory: select an item. Edible gear shows healing; helmets and body armor show Armor; then Eat, Equip, Drop, or Esc.",
+                "(I)nventory: select an item. Edible gear shows healing; helmets and body armor show Armor; then Eat, Equip, Use, Drop, or Esc.",
                 'i',
                 helpW));
         console.WriteLine(
@@ -2418,13 +2470,26 @@ public class App(
         if (!roomsById.TryGetValue(destId.ToLowerInvariant(), out var destRoom))
             return false;
 
+        if (ThroneDoor.IsSealed(state, destRoom))
+        {
+            state.EntranceNotice = "The throne-room doors are barred. The lock is cut for a warden's key.";
+            if (ThroneDoor.HoldsKey(state))
+                state.EntranceNotice = "The throne-room doors are barred. Use the warden's key on this lock.";
+            return false;
+        }
+
         var oldRoomPanel = AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, AdventureLayout.MapPanelOuterWidth, isCurrentRoom: true);
         state.CurrentRoom = destRoom;
+        if (ThroneDoor.CrownSeats(state))
+            state.GameWon = true;
         AnimateRoomSlide(
             oldRoomPanel,
             AdventureLayout.BuildRoomPanel(terminal, state.CurrentRoom, AdventureLayout.MapPanelOuterWidth, isCurrentRoom: true),
             state,
             internalDirection);
+        if (state.GameWon)
+            return true;
+
         MaybeRandomEncounterAfterRoomEntry(state, monstersById);
         return true;
     }

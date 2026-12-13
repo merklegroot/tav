@@ -59,7 +59,7 @@
   {
     "id": "great_hall",
     "name": "Great Hall",
-    "description": "Timbers soar overhead, hung with faded banners. Long hearths stand cold; your footsteps echo as if the place were still waiting for a feast that never came.",
+    "description": "Timbers soar overhead, hung with faded banners. Long hearths stand cold; your footsteps echo as if the place were still waiting for a feast that never came. The north doors are barred, a lock the size of a fist set into the oak.",
     "encounterMonsterIds": ["rot_hound", "bone_gnawer", "cellar_rat"],
     "exits": {
       "n": "throne_room",
@@ -124,10 +124,13 @@
   {
     "id": "collapsed_cell",
     "name": "Collapsed Cell",
-    "description": "A fallen beam splits the corridor. Beyond it, iron bars twist in the rubble—whatever was kept here is long gone, but the dark still feels watchful.",
+    "description": "A fallen beam splits the corridor. Iron bars twist in the rubble. A heavy key lies in the dust under the wreckage, its teeth caked with mortar.",
     "encounterMonsterIds": ["rot_hound", "bone_gnawer", "cellar_rat"],
     "exits": {
       "w": "armory_lane"
-    }
+    },
+    "groundItems": [
+      "wardens_key"
+    ]
   }
 ]

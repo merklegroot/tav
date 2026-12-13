@@ -1,0 +1,76 @@
+using Tav.Models;
+
+namespace Tav;
+
+/// <summary>
+/// The great hall's north doors stay barred until the warden's key from the collapsed cell is used there.
+/// The crown seats — and the game is won — only in the throne room.
+/// </summary>
+public static class ThroneDoor
+{
+    public const string GreatHallId = "great_hall";
+    public const string ThroneRoomId = "throne_room";
+
+    private const string OpenGreatHallDescription =
+        "Timbers soar overhead, hung with faded banners. Long hearths stand cold; your footsteps echo as if the place were still waiting for a feast that never came. The north doors stand open, the warden's key still seated in the lock.";
+
+    public static string RoomDescription(GameState state)
+    {
+        if (state.ThroneRoomOpen && IsGreatHall(state.CurrentRoom))
+            return OpenGreatHallDescription;
+
+        return state.CurrentRoom.Description;
+    }
+
+    public static bool IsGreatHall(Room room) =>
+        IdsMatch(room.Id, GreatHallId);
+
+    public static bool IsSealed(GameState state, Room destination) =>
+        !state.ThroneRoomOpen && IdsMatch(destination.Id, ThroneRoomId);
+
+    public static bool HoldsKey(GameState state) =>
+        IndexOfKey(state) >= 0;
+
+    public static bool CrownSeats(GameState state) =>
+        IdsMatch(state.CurrentRoom.Id, ThroneRoomId)
+        && IdsMatch(state.EquippedHelmetId, KnownManipulativeIds.Crown);
+
+    public static ThroneDoorAttempt TryOpen(GameState state)
+    {
+        if (!IsGreatHall(state.CurrentRoom))
+            return ThroneDoorAttempt.WrongPlace;
+
+        if (state.ThroneRoomOpen)
+            return ThroneDoorAttempt.AlreadyOpen;
+
+        int index = IndexOfKey(state);
+        if (index < 0)
+            return ThroneDoorAttempt.MissingKey;
+
+        state.Inventory.RemoveAt(index);
+        state.ThroneRoomOpen = true;
+        return ThroneDoorAttempt.Opened;
+    }
+
+    private static int IndexOfKey(GameState state)
+    {
+        for (int i = 0; i < state.Inventory.Count; i++)
+        {
+            if (IdsMatch(state.Inventory[i], KnownManipulativeIds.WardensKey))
+                return i;
+        }
+
+        return -1;
+    }
+
+    private static bool IdsMatch(string? left, string right) =>
+        left is not null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+}
+
+public enum ThroneDoorAttempt
+{
+    Opened,
+    AlreadyOpen,
+    MissingKey,
+    WrongPlace,
+}

@@ -205,7 +205,13 @@ public static class AdventureLayout
             t.Accent(Truncate(state.CurrentRoom.Name, leftColWidth)),
         };
         leftLines.Add("");
-        leftLines.AddRange(WrapText(state.CurrentRoom.Description, leftColWidth).Select(t.Muted));
+        leftLines.AddRange(WrapText(ThroneDoor.RoomDescription(state), leftColWidth).Select(t.Muted));
+        if (!string.IsNullOrEmpty(state.EntranceNotice))
+        {
+            leftLines.Add("");
+            leftLines.AddRange(WrapText(state.EntranceNotice, leftColWidth).Select(t.Warn));
+        }
+
         return leftLines;
     }
 

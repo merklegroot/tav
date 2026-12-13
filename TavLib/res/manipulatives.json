@@ -60,5 +60,10 @@
     "image": "chain_mail",
     "shopBuyGold": 120,
     "shopSellGold": 50
+  },
+  {
+    "id": "wardens_key",
+    "name": "Warden's key",
+    "image": "wardens_key"
   }
 ]
