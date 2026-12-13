@@ -25,6 +25,7 @@ public struct SmoothScrollRegion
 internal static class AnsiConsoleRenderer
 {
     private const int FullBlockCodepoint = 0x2588;
+    private const int SmileyCodepoint = 0x263A;
 
     /// <summary>
     /// Font size is chosen for at least this grid so screens with different line counts (e.g. the inn's extra menu rows)
@@ -221,7 +222,7 @@ internal static class AnsiConsoleRenderer
             int ch = char.ConvertToUtf32(line, i);
             int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
             string glyph = line.Substring(i, adv);
-            x += MeasureGlyphWidth(font, glyph, fontSize, spacing);
+            x += GlyphAdvance(font, ch, glyph, fontSize, spacing);
             i += adv;
         }
 
@@ -238,6 +239,58 @@ internal static class AnsiConsoleRenderer
 
     private static float MeasureGlyphWidth(Font font, string glyph, float fontSize, float spacing) =>
         Raylib.MeasureTextEx(font, glyph, fontSize, spacing).X;
+
+    /// <summary>
+    /// Anonymous Pro has no smiley, so <c>☺</c> is drawn by hand and must still advance one cell.
+    /// A missing glyph would measure as nothing and pull the rest of the line left.
+    /// </summary>
+    private static float GlyphAdvance(Font font, int ch, string glyph, float fontSize, float spacing)
+    {
+        if (ch == SmileyCodepoint)
+            return MeasureGlyphWidth(font, "M", fontSize, spacing);
+
+        return MeasureGlyphWidth(font, glyph, fontSize, spacing);
+    }
+
+    /// <summary>One-cell white smiling face (CP437). Bits are the usual 8×8 bitmap, scaled to the cell.</summary>
+    private static void DrawSmiley(float x, float y, float cellW, float fontSize, Color color, Rectangle clip)
+    {
+        if (cellW < 1f || x + cellW <= clip.X || x >= clip.X + clip.Width)
+            return;
+
+        int pixel = Math.Max(1, (int)Math.Floor(cellW / 8f));
+        int face = pixel * 8;
+        float left = x + (cellW - face) / 2f;
+        float top = y + (fontSize - face) / 2f;
+        ReadOnlySpan<byte> rows =
+        [
+            0b00111100,
+            0b01000010,
+            0b10100101,
+            0b10000001,
+            0b10100101,
+            0b10011001,
+            0b01000010,
+            0b00111100,
+        ];
+        for (int r = 0; r < rows.Length; r++)
+        {
+            byte bits = rows[r];
+            for (int c = 0; c < 8; c++)
+            {
+                if ((bits & (1 << (7 - c))) == 0)
+                    continue;
+
+                var rect = new Rectangle(left + c * pixel, top + r * pixel, pixel, pixel);
+                if (rect.X + rect.Width <= clip.X || rect.X >= clip.X + clip.Width)
+                    continue;
+                if (rect.Y + rect.Height <= clip.Y || rect.Y >= clip.Y + clip.Height)
+                    continue;
+
+                Raylib.DrawRectangleRec(rect, color);
+            }
+        }
+    }
 
     private static void DrawFullBlock(Font font, float x, float y, float fontSize, float spacing, Color color, Rectangle clip)
     {
@@ -277,9 +330,11 @@ internal static class AnsiConsoleRenderer
             int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
             string glyph = line.Substring(i, adv);
             Color drawColor = dim ? DimColor(fg) : fg;
-            float glyphWidth = MeasureGlyphWidth(font, glyph, fontSize, spacing);
+            float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
             if (ch == FullBlockCodepoint)
                 DrawFullBlock(font, x, y, fontSize, spacing, drawColor, clip);
+            else if (ch == SmileyCodepoint)
+                DrawSmiley(x, y, glyphWidth, fontSize, drawColor, clip);
             else if (x <= clip.X + clip.Width && x + glyphWidth >= clip.X)
                 Raylib.DrawTextEx(font, glyph, new Vector2(x, y), fontSize, spacing, drawColor);
 

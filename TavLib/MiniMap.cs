@@ -15,6 +15,7 @@ public static class MiniMap
     private const int VisibleRoomRows = 3;
 
     private const char RoomMark = 'o';
+    private const char HereMark = '☺';
     private const char EastWestExit = '─';
     private const char NorthSouthExit = '│';
 
@@ -42,7 +43,7 @@ public static class MiniMap
     /// <summary>
     /// Mini-map while walking from <paramref name="from"/> to <paramref name="to"/>.
     /// Progress 0 matches <see cref="Build"/> for the room you leave, and 1 matches the room you enter.
-    /// In between, the marker sits on the link and the window is halfway along any scroll.
+    /// Until then the smiley sits on the hall between them, and the window scrolls along the way.
     /// </summary>
     public static string[] BuildTravel(
         ITerminal t,
@@ -65,10 +66,8 @@ public static class MiniMap
         (int toX, int toY) = Find(plot, to);
         (int fromTx, int fromTy, int viewW, int viewH) = Window(plot, from, outerWidth);
         (int toTx, int toTy, _, _) = Window(plot, to, outerWidth);
-        bool linkPhase = progress >= 1d / 3d && progress < 2d / 3d;
         int originTx = LerpWindow(fromTx, toTx, progress);
         int originTy = LerpWindow(fromTy, toTy, progress);
-        Room here = progress < 1d / 3d ? from : to;
         int linkTx = ((fromX - plot.MinX) * 2 + (toX - plot.MinX) * 2) / 2;
         int linkTy = ((fromY - plot.MinY) * 2 + (toY - plot.MinY) * 2) / 2;
         return Render(
@@ -79,10 +78,10 @@ public static class MiniMap
             viewW,
             viewH,
             outerWidth,
-            emphasizeRoom: linkPhase ? null : here,
-            linkTx: linkPhase ? linkTx : -1,
-            linkTy: linkPhase ? linkTy : -1,
-            linkRoom: linkPhase ? to : null);
+            emphasizeRoom: null,
+            linkTx,
+            linkTy,
+            linkRoom: from);
     }
 
     private static int LerpWindow(int from, int to, double progress)
@@ -172,7 +171,11 @@ public static class MiniMap
 
         bool here = emphasizeRoom is not null
             && room.Id.Equals(emphasizeRoom.Id, StringComparison.OrdinalIgnoreCase);
-        return t.RoomThreat(RoomMark.ToString(), EncounterDifficulty.Of(room), here);
+        int tier = EncounterDifficulty.Of(room);
+        if (here)
+            return t.RoomHere(HereMark.ToString(), tier);
+
+        return t.RoomThreat(RoomMark.ToString(), tier, emphasize: false);
     }
 
     private static string LinkCell(
@@ -191,11 +194,10 @@ public static class MiniMap
         if (!Linked(plot, x0, y0, x1, y1, forward, back))
             return " ";
 
-        string mark = glyph.ToString();
         if (onLink && linkRoom is not null)
-            return t.RoomThreat(mark, EncounterDifficulty.Of(linkRoom), emphasize: true);
+            return t.RoomHere(HereMark.ToString(), EncounterDifficulty.Of(linkRoom));
 
-        return t.Muted(mark);
+        return t.Muted(glyph.ToString());
     }
 
     /// <summary>True when the room at <paramref name="x0"/>,<paramref name="y0"/> exits <paramref name="forward"/> into its neighbor, or the neighbor exits <paramref name="back"/>.</summary>

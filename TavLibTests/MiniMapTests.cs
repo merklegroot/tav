@@ -28,7 +28,7 @@ public class MiniMapTests
 
         Assert.Equal(
             [
-                "    o─o o       ",
+                "    o─☺ o       ",
                 "      │ │       ",
                 "      o─o       ",
                 "      │         ",
@@ -46,8 +46,9 @@ public class MiniMapTests
         string[] lines = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
 
         string row = lines[2];
-        Assert.Contains("\x1b[1m\x1b[32mo", row, StringComparison.Ordinal);
-        Assert.Equal(1, CountOf(row, "\x1b[1m\x1b[32m"));
+        Assert.Contains("\x1b[38;5;115m☺", row, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(row, "\x1b[38;5;115m☺"));
+        Assert.Contains("\x1b[32mo", row, StringComparison.Ordinal);
         Assert.Contains("\x1b[36mo", row, StringComparison.Ordinal);
         Assert.Contains("\x1b[2m\x1b[37m─", row, StringComparison.Ordinal);
     }
@@ -79,9 +80,14 @@ public class MiniMapTests
         string[] mid = MiniMap.BuildTravel(
             terminal, rooms, entrance, courtyard, 0.5, AdventureLayout.MapPanelOuterWidth);
 
-        Assert.Equal(settled.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
-        Assert.Contains("\x1b[1m\x1b[32m─", mid[2], StringComparison.Ordinal);
-        Assert.DoesNotContain("\x1b[1m\x1b[32mo", mid[2], StringComparison.Ordinal);
+        Assert.NotEqual(settled.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
+        AssertSmileyOnHall(terminal, mid[2], "    o─o☺o       ");
+        string[] early = MiniMap.BuildTravel(
+            terminal, rooms, entrance, courtyard, 0.15, AdventureLayout.MapPanelOuterWidth);
+        string[] late = MiniMap.BuildTravel(
+            terminal, rooms, entrance, courtyard, 0.9, AdventureLayout.MapPanelOuterWidth);
+        AssertSmileyOnHall(terminal, early[2], "    o─o☺o       ");
+        AssertSmileyOnHall(terminal, late[2], "    o─o☺o       ");
     }
 
     [Fact]
@@ -98,17 +104,32 @@ public class MiniMapTests
 
         Assert.NotEqual(from.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
         Assert.NotEqual(to.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
-        Assert.Contains("\x1b[1m\x1b[32m│", string.Join('\n', mid), StringComparison.Ordinal);
+        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', mid), StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[1m\x1b[32m│", string.Join('\n', mid), StringComparison.Ordinal);
+        string[] early = MiniMap.BuildTravel(
+            terminal, rooms, entrance, cobble, 0.15, AdventureLayout.MapPanelOuterWidth);
+        string[] late = MiniMap.BuildTravel(
+            terminal, rooms, entrance, cobble, 0.9, AdventureLayout.MapPanelOuterWidth);
+        Assert.Equal("      ☺ │       ", terminal.StripAnsi(early[1]));
+        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', early), StringComparison.Ordinal);
+        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', late), StringComparison.Ordinal);
     }
 
     private static readonly string[] MiniMapRows =
     [
         "      o o─o     ",
         "      │ │       ",
-        "    o─o─o       ",
+        "    o─☺─o       ",
         "    │           ",
         "    o           ",
     ];
+
+    private static void AssertSmileyOnHall(Terminal terminal, string row, string stripped)
+    {
+        Assert.Equal(stripped, terminal.StripAnsi(row));
+        Assert.Contains("\x1b[38;5;115m☺", row, StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[1m\x1b[32m─", row, StringComparison.Ordinal);
+    }
 
     private static int CountOf(string text, string needle)
     {

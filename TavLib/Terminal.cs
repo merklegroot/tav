@@ -36,6 +36,9 @@ public interface ITerminal
     /// </summary>
     string RoomThreat(string text, int tier, bool emphasize);
 
+    /// <summary>Same threat hue as <see cref="RoomThreat"/>, a step lighter. Mini-map mark for the room you stand in.</summary>
+    string RoomHere(string text, int tier);
+
     string Combat(string text);
 
     /// <summary>Very dim dark red for combat marks (e.g. death cross on portraits).</summary>
@@ -104,6 +107,18 @@ public class Terminal(IConsoleWrapper console) : ITerminal
         };
         if (emphasize)
             open = "\x1b[1m" + open;
+        return Wrap(text, open);
+    }
+
+    public string RoomHere(string text, int tier)
+    {
+        string open = tier switch
+        {
+            <= 0 => "\x1b[38;5;152m",
+            <= 2 => "\x1b[38;5;115m",
+            3 => "\x1b[38;5;222m",
+            _ => "\x1b[38;5;210m",
+        };
         return Wrap(text, open);
     }
 
