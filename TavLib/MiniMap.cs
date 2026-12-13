@@ -14,6 +14,11 @@ public static class MiniMap
     /// <summary>Room rows in the window. Pipes between them, plus a one-cell frame, are the text rows.</summary>
     private const int VisibleRoomRows = 3;
 
+    /// <summary>Cells of corridor between two neighboring rooms.</summary>
+    private const int HallLength = 1;
+
+    private const int Stride = HallLength + 1;
+
     private const char RoomMark = 'o';
     private const char HereMark = '☺';
     private const char EastWestExit = '─';
@@ -30,7 +35,7 @@ public static class MiniMap
         if (shown <= 0)
             return 0;
 
-        return shown * 2 - 1 + 2;
+        return shown * Stride - HallLength + 2;
     }
 
     public static string[] Build(ITerminal t, IReadOnlyList<Room> rooms, Room current, int outerWidth)
@@ -78,8 +83,8 @@ public static class MiniMap
         (int toTx, int toTy, _, _) = Window(plot, to, innerWidth);
         (int originTx, double fracX) = Track(fromTx, toTx, progress);
         (int originTy, double fracY) = Track(fromTy, toTy, progress);
-        int linkTx = ((fromX - plot.MinX) * 2 + (toX - plot.MinX) * 2) / 2;
-        int linkTy = ((fromY - plot.MinY) * 2 + (toY - plot.MinY) * 2) / 2;
+        int linkTx = HallText(fromX, toX, plot.MinX, progress);
+        int linkTy = HallText(fromY, toY, plot.MinY, progress);
         string[] inner = Render(
             t, plot, originTx, originTy, viewW, viewH, innerWidth, emphasizeRoom: null, linkTx, linkTy, linkRoom: from);
         string overflow = "";
@@ -146,10 +151,10 @@ public static class MiniMap
         int roomRows = plot.MaxY - plot.MinY + 1;
         int roomCols = plot.MaxX - plot.MinX + 1;
         int visRows = Math.Min(VisibleRoomRows, roomRows);
-        int visCols = Math.Min(Math.Max(1, (outerWidth + 1) / 2), roomCols);
+        int visCols = Math.Min(Math.Max(1, (outerWidth + HallLength) / Stride), roomCols);
         int row0 = Clamp(curY - plot.MinY - visRows / 2, 0, roomRows - visRows);
         int col0 = Clamp(curX - plot.MinX - visCols / 2, 0, roomCols - visCols);
-        return (col0 * 2, row0 * 2, visCols * 2 - 1, visRows * 2 - 1);
+        return (col0 * Stride, row0 * Stride, visCols * Stride - HallLength, visRows * Stride - HallLength);
     }
 
     private static string[] Render(
@@ -189,18 +194,18 @@ public static class MiniMap
         int linkTy,
         Room? linkRoom)
     {
-        int textCols = (plot.MaxX - plot.MinX) * 2 + 1;
-        int textRows = (plot.MaxY - plot.MinY) * 2 + 1;
+        int textCols = (plot.MaxX - plot.MinX) * Stride + 1;
+        int textRows = (plot.MaxY - plot.MinY) * Stride + 1;
         if (tx < 0 || ty < 0 || tx >= textCols || ty >= textRows)
             return " ";
 
-        bool roomCol = tx % 2 == 0;
-        bool roomRow = ty % 2 == 0;
+        bool roomCol = tx % Stride == 0;
+        bool roomRow = ty % Stride == 0;
         if (!roomCol && !roomRow)
             return " ";
 
-        int x = plot.MinX + tx / 2;
-        int y = plot.MinY + ty / 2;
+        int x = plot.MinX + tx / Stride;
+        int y = plot.MinY + ty / Stride;
         bool onLink = linkRoom is not null && tx == linkTx && ty == linkTy;
         if (roomCol && roomRow)
             return RoomCell(t, plot, x, y, emphasizeRoom);
@@ -209,6 +214,19 @@ public static class MiniMap
             return LinkCell(t, plot, x, y, x + 1, y, EastWestExit, 'e', 'w', onLink, linkRoom);
 
         return LinkCell(t, plot, x, y, x, y + 1, NorthSouthExit, 's', 'n', onLink, linkRoom);
+    }
+
+    /// <summary>Text cell of the room, or of the hall cell the walker is on while <paramref name="progress"/> is between the rooms.</summary>
+    private static int HallText(int from, int to, int min, double progress)
+    {
+        int fromText = (from - min) * Stride;
+        if (from == to)
+            return fromText;
+
+        int step = (int)Math.Ceiling(progress * HallLength - 1e-9);
+        step = Math.Clamp(step, 1, HallLength);
+        int sign = to > from ? 1 : -1;
+        return fromText + sign * step;
     }
 
     private static string RoomCell(ITerminal t, Plot plot, int x, int y, Room? emphasizeRoom)

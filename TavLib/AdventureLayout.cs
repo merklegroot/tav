@@ -508,8 +508,11 @@ public static class AdventureLayout
     /// <summary>One text row of a neighboring room drawn around the main-view room card.</summary>
     public const int RoomNeighborPeekRows = 1;
 
-    /// <summary>Room card plus a peek row above and below. Same height as the old card plus its blank margins.</summary>
-    public const int MainViewRoomViewportRows = RoomPanelRows + RoomNeighborPeekRows * 2;
+    /// <summary>Corridor rows between the room card and each neighbor peek.</summary>
+    public const int RoomHallRows = 1;
+
+    /// <summary>Room card, a hall, and a peek row above and below.</summary>
+    public const int MainViewRoomViewportRows = RoomPanelRows + (RoomNeighborPeekRows + RoomHallRows) * 2;
 
     /// <summary>
     /// Main-view room card, one column narrower and with a one-row peek of each neighboring room when that exit exists.
@@ -537,22 +540,34 @@ public static class AdventureLayout
         string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen);
         string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen);
 
-        var lines = new string[card.Length + 2];
+        string Hall(bool open)
+        {
+            if (!open)
+                return new string(' ', outerWidth);
+
+            string centered = CenterVisual(t, t.Muted("│ │"), cardWidth);
+            return PadRightVisual(t, new string(' ', margin) + centered, outerWidth);
+        }
+
+        int top = RoomNeighborPeekRows + RoomHallRows;
+        var lines = new string[card.Length + top + RoomHallRows + RoomNeighborPeekRows];
         lines[0] = NorthSouthPeek(t, north, north is null ? -1 : north.Length - 1, margin, outerWidth);
+        lines[1] = Hall(northRoom is not null);
         for (int row = 0; row < card.Length; row++)
         {
             string westEdge = FacingEdge(t, westRoom, west, row, takeLastColumn: true);
             string eastEdge = FacingEdge(t, eastRoom, east, row, takeLastColumn: false);
-            lines[row + 1] = PadRightVisual(t, westEdge + card[row] + eastEdge, outerWidth);
+            lines[top + row] = PadRightVisual(t, westEdge + card[row] + eastEdge, outerWidth);
         }
 
+        lines[top + card.Length] = Hall(southRoom is not null);
         lines[^1] = NorthSouthPeek(t, south, 0, margin, outerWidth);
         return lines;
     }
 
     /// <summary>Columns (east/west) or rows (north/south) between the settled view of one room and the next.</summary>
     public static int RoomTravelSteps(char direction, int outerWidth) =>
-        direction is 'e' or 'w' ? Math.Max(1, outerWidth - 2) : RoomPanelRows;
+        direction is 'e' or 'w' ? Math.Max(1, outerWidth - 2) : RoomPanelRows + RoomHallRows;
 
     /// <summary>
     /// One frame while walking from <paramref name="from"/> to <paramref name="to"/>.
@@ -701,8 +716,10 @@ public static class AdventureLayout
     private static string[] SlideNorthSouth(string[] from, string[] to, char direction, int step)
     {
         string[] strip = NorthSouthStrip(from, to, direction);
-        int pos = direction == 'n' ? RoomPanelRows - step : step;
-        var frame = new string[7];
+        int steps = RoomPanelRows + RoomHallRows;
+        int pos = direction == 'n' ? steps - step : step;
+        int frameRows = direction == 'n' ? to.Length : from.Length;
+        var frame = new string[frameRows];
         for (int i = 0; i < frame.Length; i++)
         {
             int at = pos + i;
@@ -716,11 +733,14 @@ public static class AdventureLayout
     {
         string[] northern = direction == 'n' ? to : from;
         string[] southern = direction == 'n' ? from : to;
-        var strip = new string[12];
-        for (int i = 0; i < 7 && i < northern.Length; i++)
+        // Drop the southern room's north peek, its hall, and its top wall. The northern room already ends with that edge.
+        int skip = RoomNeighborPeekRows + RoomHallRows + 1;
+        int southCount = Math.Max(0, southern.Length - skip);
+        var strip = new string[northern.Length + southCount];
+        for (int i = 0; i < northern.Length; i++)
             strip[i] = northern[i];
-        for (int i = 0; i < 5 && i + 2 < southern.Length; i++)
-            strip[7 + i] = southern[i + 2];
+        for (int i = 0; i < southCount; i++)
+            strip[northern.Length + i] = southern[skip + i];
         return strip;
     }
 
@@ -878,7 +898,6 @@ public static class AdventureLayout
 
         string rowN = CenterVisual(t, DirLetter(n, 'W'), outerWidth);
         string rowS = CenterVisual(t, DirLetter(s, 'S'), outerWidth);
-        string pipe = CenterVisual(t, t.Muted("|"), outerWidth);
         string rowWe = CenterVisual(
             t,
             DirLetter(w, 'A') + t.Muted(" -   - ") + DirLetter(e, 'D'),
@@ -887,9 +906,7 @@ public static class AdventureLayout
         return
         [
             rowN,
-            pipe,
             rowWe,
-            pipe,
             rowS,
         ];
     }
@@ -898,7 +915,7 @@ public static class AdventureLayout
     public const int RoomPanelRows = 5;
 
     /// <summary>Lines in <see cref="BuildCompassPanel"/>.</summary>
-    public const int CompassRows = 5;
+    public const int CompassRows = 3;
 
     /// <summary>
     /// Body rows for the adventure view: room and compass at the top of the right column,

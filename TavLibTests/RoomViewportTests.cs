@@ -21,22 +21,24 @@ public class RoomViewportTests
         Assert.Equal(
             [
                 " └────┐ ┌─────┘ ",
+                "      │ │       ",
                 "┐┌────┘ └─────┐┌",
                 "└┘            └┘",
                 "     Castle     ",
                 "┌┐  Entrance  ┌┐",
                 "┘└────────────┘└",
                 "                ",
+                "                ",
             ],
             lines.Select(terminal.StripAnsi).ToArray());
 
-        Assert.Contains("\x1b[210;3;12;-500;6mCastle\x1b[211m", lines[3], StringComparison.Ordinal);
-        Assert.Contains("\x1b[210;2;12;-500;8mEntrance\x1b[211m", lines[4], StringComparison.Ordinal);
+        Assert.Contains("\x1b[210;3;12;-500;6mCastle\x1b[211m", lines[4], StringComparison.Ordinal);
+        Assert.Contains("\x1b[210;2;12;-500;8mEntrance\x1b[211m", lines[5], StringComparison.Ordinal);
         Assert.Contains("\x1b[32m", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("\x1b[1m", lines[0], StringComparison.Ordinal);
-        Assert.StartsWith("\x1b[36m┐", lines[1], StringComparison.Ordinal);
-        Assert.Contains("\x1b[1m\x1b[32m", lines[1], StringComparison.Ordinal);
-        Assert.EndsWith("\x1b[32m┌\x1b[0m", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("\x1b[36m┐", lines[2], StringComparison.Ordinal);
+        Assert.Contains("\x1b[1m\x1b[32m", lines[2], StringComparison.Ordinal);
+        Assert.EndsWith("\x1b[32m┌\x1b[0m", lines[2], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -53,8 +55,10 @@ public class RoomViewportTests
 
         Assert.Equal(" └────┐ ┌─────┘ ", terminal.StripAnsi(lines[0]));
         Assert.Contains("\x1b[36m", lines[0], StringComparison.Ordinal);
-        Assert.StartsWith(" ", lines[1], StringComparison.Ordinal);
+        Assert.Contains("│ │", terminal.StripAnsi(lines[1]), StringComparison.Ordinal);
+        Assert.StartsWith(" ", lines[2], StringComparison.Ordinal);
         Assert.Equal(new string(' ', 16), terminal.StripAnsi(lines[^1]));
+        Assert.Equal(new string(' ', 16), terminal.StripAnsi(lines[^2]));
 
         Room throne = rooms.Single(r => r.Id == "throne_room");
         string throneCard = string.Join('\n', AdventureLayout.BuildRoomPanel(terminal, throne, 14, isCurrentRoom: true));
@@ -68,8 +72,8 @@ public class RoomViewportTests
             leftLineCount: 10,
             showCompass: true);
         Assert.Equal(20, right.Length);
-        Assert.Equal(new string(' ', 16), terminal.StripAnsi(right[7]));
-        Assert.Contains("W", terminal.StripAnsi(right[8]), StringComparison.Ordinal);
+        Assert.Equal(new string(' ', 16), terminal.StripAnsi(right[9]));
+        Assert.Contains("W", terminal.StripAnsi(right[10]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -91,12 +95,12 @@ public class RoomViewportTests
             throneRoomOpen: false);
 
         Assert.Contains("┐ ┌", terminal.StripAnsi(open[0]), StringComparison.Ordinal);
-        Assert.Contains("┘ └", terminal.StripAnsi(open[1]), StringComparison.Ordinal);
+        Assert.Contains("┘ └", terminal.StripAnsi(open[2]), StringComparison.Ordinal);
         Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', open)));
 
         Assert.Contains("┐ ┌", terminal.StripAnsi(barred[0]), StringComparison.Ordinal);
-        Assert.Contains($"┘{ThroneDoor.MapMark}└", terminal.StripAnsi(barred[1]), StringComparison.Ordinal);
-        Assert.Contains($"\x1b[210;0;1;-500;1m{ThroneDoor.MapMark}\x1b[211m", barred[1], StringComparison.Ordinal);
+        Assert.Contains($"┘{ThroneDoor.MapMark}└", terminal.StripAnsi(barred[2]), StringComparison.Ordinal);
+        Assert.Contains($"\x1b[210;0;1;-500;1m{ThroneDoor.MapMark}\x1b[211m", barred[2], StringComparison.Ordinal);
         Assert.Equal(1, terminal.StripAnsi(string.Join('\n', barred)).Count(c => c == ThroneDoor.MapMark));
 
         Room throne = rooms.Single(r => r.Id == "throne_room");
@@ -106,7 +110,7 @@ public class RoomViewportTests
             rooms,
             AdventureLayout.MapPanelOuterWidth,
             throneRoomOpen: false);
-        Assert.Contains("┐ ┌", terminal.StripAnsi(fromThrone[5]), StringComparison.Ordinal);
+        Assert.Contains("┐ ┌", terminal.StripAnsi(fromThrone[6]), StringComparison.Ordinal);
         Assert.Contains($"┘{ThroneDoor.MapMark}└", terminal.StripAnsi(fromThrone[^1]), StringComparison.Ordinal);
         Assert.Equal(1, terminal.StripAnsi(string.Join('\n', fromThrone)).Count(c => c == ThroneDoor.MapMark));
 
@@ -239,13 +243,18 @@ public class RoomViewportTests
             terminal, cobble, rooms, AdventureLayout.MapPanelOuterWidth);
 
         string[] start = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', 0, 16);
-        string[] end = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', AdventureLayout.RoomPanelRows, 16);
+        string[] end = AdventureLayout.BuildRoomTravelFrame(
+            from,
+            to,
+            'n',
+            AdventureLayout.RoomTravelSteps('n', 16),
+            16);
         Assert.Equal(from.Select(terminal.StripAnsi), start.Select(terminal.StripAnsi));
         Assert.Equal(to.Select(terminal.StripAnsi), end.Select(terminal.StripAnsi));
 
         string[] step = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', 1, 16);
         RoomTravelMotion mid = AdventureLayout.BuildRoomTravelMotion(from, to, 'n', 0.1, 16);
-        Assert.Equal(0.5, mid.OffsetRows, 3);
+        Assert.Equal(0.4, mid.OffsetRows, 3);
         Assert.Equal(0, mid.OffsetColumns, 3);
         Assert.Equal(step.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
         Assert.False(string.IsNullOrEmpty(mid.OverflowRow));
@@ -256,11 +265,12 @@ public class RoomViewportTests
         Assert.Equal(from.Select(terminal.StripAnsi), east.Lines.Select(terminal.StripAnsi));
         Assert.Equal(from.Length, east.OverflowColumn.Length);
 
-        Assert.Equal(terminal.StripAnsi(to[4]), terminal.StripAnsi(step[0]));
-        Assert.Equal(terminal.StripAnsi(to[5]), terminal.StripAnsi(step[1]));
-        Assert.Equal(terminal.StripAnsi(to[6]), terminal.StripAnsi(step[2]));
-        Assert.Equal(terminal.StripAnsi(from[2]), terminal.StripAnsi(step[3]));
-        Assert.Equal(terminal.StripAnsi(from[5]), terminal.StripAnsi(step[6]));
+        Assert.Equal(terminal.StripAnsi(to[5]), terminal.StripAnsi(step[0]));
+        Assert.Equal(terminal.StripAnsi(to[6]), terminal.StripAnsi(step[1]));
+        Assert.Equal(terminal.StripAnsi(to[7]), terminal.StripAnsi(step[2]));
+        Assert.Equal(terminal.StripAnsi(to[8]), terminal.StripAnsi(step[3]));
+        Assert.Equal(terminal.StripAnsi(from[3]), terminal.StripAnsi(step[4]));
+        Assert.Equal(terminal.StripAnsi(from[7]), terminal.StripAnsi(step[8]));
     }
 
     private sealed class AlwaysAnsiConsole : IConsoleWrapper
