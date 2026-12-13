@@ -345,13 +345,14 @@ public class App(
             buffer.DrawText(0, 1, titleBarSecond);
 
             int step = (int)Math.Round(t * travelSteps);
-            map = MiniMap.BuildTravel(
+            MiniMapTravel travel = MiniMap.BuildTravel(
                 terminal,
                 allRooms,
                 leavingRoom,
                 afterNavigate.CurrentRoom,
                 t,
                 panelOuter);
+            map = travel.Lines;
             string[] frame = AdventureLayout.BuildRoomTravelFrame(
                 oldPanel,
                 newPanel,
@@ -382,9 +383,42 @@ public class App(
             }
 
             buffer.DrawText(0, 2 + H, new string(' ', screenWidth));
+            ApplyMiniMapScroll(buffer, travel, mapTop);
             buffer.RenderToConsole();
             Thread.Sleep(frameDelayMs);
         }
+
+        console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
+    }
+
+    /// <summary>Slides the mini-map inside its frame by the sub-cell remainder of the hall crossing.</summary>
+    private void ApplyMiniMapScroll(ScreenBuffer buffer, MiniMapTravel travel, int mapTop)
+    {
+        if (!console.SupportsSubCellScroll || travel.OffsetRows <= 0)
+        {
+            console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
+            return;
+        }
+
+        int contentRows = travel.Lines.Length - 2;
+        if (contentRows <= 0 || travel.OverflowInner.Length == 0)
+        {
+            console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
+            return;
+        }
+
+        int screenContent = 2 + mapTop + 1;
+        int screenRule = 2 + mapTop + travel.Lines.Length - 1;
+        int innerX = AdventureLayout.RightPanelStartX + 1;
+        buffer.DrawText(innerX, screenRule, travel.OverflowInner);
+        console.SetSmoothScrollRegion(
+            screenContent,
+            contentRows,
+            travel.OffsetRows,
+            innerX,
+            AdventureLayout.MapPanelOuterWidth - 2,
+            0,
+            restoreOverflowRule: true);
     }
 
     /// <summary>Full-width title line: screen title (left) and HP, gold, armor (right), matching the adventure view.</summary>

@@ -66,10 +66,10 @@ public class MiniMapTests
 
         Assert.Equal(
             MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth),
-            MiniMap.BuildTravel(terminal, rooms, entrance, cobble, 0, AdventureLayout.MapPanelOuterWidth));
+            MiniMap.BuildTravel(terminal, rooms, entrance, cobble, 0, AdventureLayout.MapPanelOuterWidth).Lines);
         Assert.Equal(
             MiniMap.Build(terminal, rooms, cobble, AdventureLayout.MapPanelOuterWidth),
-            MiniMap.BuildTravel(terminal, rooms, entrance, cobble, 1, AdventureLayout.MapPanelOuterWidth));
+            MiniMap.BuildTravel(terminal, rooms, entrance, cobble, 1, AdventureLayout.MapPanelOuterWidth).Lines);
     }
 
     [Fact]
@@ -80,17 +80,19 @@ public class MiniMapTests
         Room courtyard = rooms.Single(r => r.Id == "courtyard");
         var terminal = new Terminal(new AlwaysAnsiConsole());
         string[] settled = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
-        string[] mid = MiniMap.BuildTravel(
+        MiniMapTravel mid = MiniMap.BuildTravel(
             terminal, rooms, entrance, courtyard, 0.5, AdventureLayout.MapPanelOuterWidth);
 
-        Assert.NotEqual(settled.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
-        AssertSmileyOnHall(terminal, mid[3], "│   o─o☺o      │");
-        string[] early = MiniMap.BuildTravel(
+        Assert.Equal(0, mid.OffsetRows, 3);
+        Assert.Equal(0, mid.OffsetColumns, 3);
+        Assert.NotEqual(settled.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
+        AssertSmileyOnHall(terminal, mid.Lines[3], "│   o─o☺o      │");
+        MiniMapTravel early = MiniMap.BuildTravel(
             terminal, rooms, entrance, courtyard, 0.15, AdventureLayout.MapPanelOuterWidth);
-        string[] late = MiniMap.BuildTravel(
+        MiniMapTravel late = MiniMap.BuildTravel(
             terminal, rooms, entrance, courtyard, 0.9, AdventureLayout.MapPanelOuterWidth);
-        AssertSmileyOnHall(terminal, early[3], "│   o─o☺o      │");
-        AssertSmileyOnHall(terminal, late[3], "│   o─o☺o      │");
+        AssertSmileyOnHall(terminal, early.Lines[3], "│   o─o☺o      │");
+        AssertSmileyOnHall(terminal, late.Lines[3], "│   o─o☺o      │");
     }
 
     [Fact]
@@ -102,20 +104,43 @@ public class MiniMapTests
         var terminal = new Terminal(new AlwaysAnsiConsole());
         string[] from = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
         string[] to = MiniMap.Build(terminal, rooms, cobble, AdventureLayout.MapPanelOuterWidth);
-        string[] mid = MiniMap.BuildTravel(
+        MiniMapTravel mid = MiniMap.BuildTravel(
             terminal, rooms, entrance, cobble, 0.5, AdventureLayout.MapPanelOuterWidth);
 
-        Assert.NotEqual(from.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
-        Assert.NotEqual(to.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
-        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', mid), StringComparison.Ordinal);
-        Assert.DoesNotContain("\x1b[1m\x1b[32m│", string.Join('\n', mid), StringComparison.Ordinal);
-        string[] early = MiniMap.BuildTravel(
+        Assert.Equal(0, mid.OffsetRows, 3);
+        Assert.NotEqual(from.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
+        Assert.NotEqual(to.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(
+            [
+                "┌──────────────┐",
+                "│     │        │",
+                "│     o o─o    │",
+                "│     ☺ │      │",
+                "│   o─o─o      │",
+                "│   │          │",
+                "└──────────────┘",
+            ],
+            mid.Lines.Select(terminal.StripAnsi).ToArray());
+        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', mid.Lines), StringComparison.Ordinal);
+        MiniMapTravel early = MiniMap.BuildTravel(
             terminal, rooms, entrance, cobble, 0.15, AdventureLayout.MapPanelOuterWidth);
-        string[] late = MiniMap.BuildTravel(
+        MiniMapTravel late = MiniMap.BuildTravel(
             terminal, rooms, entrance, cobble, 0.9, AdventureLayout.MapPanelOuterWidth);
-        Assert.Equal("│     ☺ │      │", terminal.StripAnsi(early[2]));
-        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', early), StringComparison.Ordinal);
-        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', late), StringComparison.Ordinal);
+        Assert.Equal(0.7, early.OffsetRows, 3);
+        Assert.Equal(mid.Lines.Select(terminal.StripAnsi), early.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(0.2, late.OffsetRows, 3);
+        Assert.Equal(
+            [
+                "┌──────────────┐",
+                "│     o─o      │",
+                "│     │        │",
+                "│     o o─o    │",
+                "│     ☺ │      │",
+                "│   o─o─o      │",
+                "└──────────────┘",
+            ],
+            late.Lines.Select(terminal.StripAnsi).ToArray());
+        Assert.NotEqual(to.Select(terminal.StripAnsi), late.Lines.Select(terminal.StripAnsi));
     }
 
     private static readonly string[] MiniMapRows =
@@ -180,7 +205,8 @@ public class MiniMapTests
             double offsetRows,
             int firstColumn,
             int columnCount,
-            double offsetColumns)
+            double offsetColumns,
+            bool restoreOverflowRule = false)
         { }
         public void FlushOutput() { }
     }

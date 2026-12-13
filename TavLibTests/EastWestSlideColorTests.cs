@@ -81,7 +81,8 @@ public class EastWestSlideColorTests
             double offsetRows,
             int firstColumn,
             int columnCount,
-            double offsetColumns)
+            double offsetColumns,
+            bool restoreOverflowRule = false)
         { }
         public void FlushOutput() { }
     }

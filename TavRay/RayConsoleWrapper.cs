@@ -158,7 +158,8 @@ public class RayConsoleWrapper : IConsoleWrapper
         double offsetRows,
         int firstColumn,
         int columnCount,
-        double offsetColumns)
+        double offsetColumns,
+        bool restoreOverflowRule = false)
     {
         lock (_ioLock)
         {
@@ -170,6 +171,7 @@ public class RayConsoleWrapper : IConsoleWrapper
                 FirstColumn = firstColumn,
                 ColumnCount = columnCount,
                 OffsetColumns = (float)Math.Clamp(offsetColumns, 0, 1),
+                RestoreOverflowRule = restoreOverflowRule,
             };
         }
     }

@@ -18,6 +18,9 @@ public struct SmoothScrollRegion
     public int ColumnCount { get; init; }
     public float OffsetColumns { get; init; }
 
+    /// <summary>After the shift, repaint a gray └─┘ on the overflow row so a map frame stays put.</summary>
+    public bool RestoreOverflowRule { get; init; }
+
     public readonly bool IsActive => RowCount > 0 && ColumnCount > 0 && (OffsetRows > 0f || OffsetColumns > 0f);
 }
 
@@ -73,7 +76,9 @@ internal static class AnsiConsoleRenderer
         int regionFirst = scroll.FirstRow;
         int regionLast = scroll.FirstRow + scroll.RowCount; // inclusive: overflow row
         int colStart = scroll.FirstColumn;
-        int colEnd = scroll.FirstColumn + scroll.ColumnCount + 1; // exclusive; includes overflow column
+        // A pinned frame keeps its side bars out of the shift. Horizontal scroll still uses the extra column.
+        bool pinFrame = scroll.RestoreOverflowRule && scroll.OffsetColumns <= 0.001f;
+        int colEnd = scroll.FirstColumn + scroll.ColumnCount + (pinFrame ? 0 : 1);
         float shiftY = scroll.OffsetRows * lineHeight;
         float shiftX = scroll.OffsetColumns * cellWidth;
         float regionLeft = contentArea.X + colStart * cellWidth;
@@ -105,21 +110,34 @@ internal static class AnsiConsoleRenderer
         if (shiftY > 0f && above >= startLine && above < lines.Length)
         {
             float y = RowY(above);
-            Raylib.DrawRectangleRec(new Rectangle(regionLeft - cellWidth, y, regionWidth + 2 * cellWidth, lineHeight), Background);
-            string aboveInside = SplitColumns(lines[above], Math.Max(0, colStart - 1), colEnd)[1];
-            DrawLine(
-                font,
-                aboveInside,
-                new Vector2(contentArea.X + Math.Max(0, colStart - 1) * cellWidth, y),
-                fontSize,
-                spacing,
-                contentArea);
+            if (pinFrame)
+            {
+                float left = contentArea.X + (colStart - 1) * cellWidth;
+                float width = (scroll.ColumnCount + 2) * cellWidth;
+                Raylib.DrawRectangleRec(new Rectangle(left, y, width, lineHeight), Background);
+                string frame = SplitColumns(lines[above], Math.Max(0, colStart - 1), colStart + scroll.ColumnCount + 1)[1];
+                DrawLine(font, frame, new Vector2(left, y), fontSize, spacing, contentArea);
+            }
+            else
+            {
+                Raylib.DrawRectangleRec(new Rectangle(regionLeft - cellWidth, y, regionWidth + 2 * cellWidth, lineHeight), Background);
+                string aboveInside = SplitColumns(lines[above], Math.Max(0, colStart - 1), colEnd)[1];
+                DrawLine(
+                    font,
+                    aboveInside,
+                    new Vector2(contentArea.X + Math.Max(0, colStart - 1) * cellWidth, y),
+                    fontSize,
+                    spacing,
+                    contentArea);
+            }
         }
 
         if (regionLast >= startLine && regionLast < lines.Length)
         {
             float y = RowY(regionLast);
-            if (y + lineHeight <= bottom)
+            if (y + lineHeight <= bottom && pinFrame)
+                DrawPinnedFrameBottom(font, contentArea, colStart, scroll.ColumnCount, y, fontSize, spacing, cellWidth, lineHeight);
+            else if (y + lineHeight <= bottom)
                 Raylib.DrawRectangleRec(new Rectangle(regionLeft, y, regionWidth + cellWidth, lineHeight), Background);
         }
 
@@ -133,6 +151,28 @@ internal static class AnsiConsoleRenderer
         }
 
         return ratio;
+    }
+
+    /// <summary>Repaints the gray bottom edge of a mini-map after the overflow row has been used as scroll source.</summary>
+    private static void DrawPinnedFrameBottom(
+        Font font,
+        Rectangle contentArea,
+        int colStart,
+        int columnCount,
+        float y,
+        float fontSize,
+        float spacing,
+        float cellWidth,
+        float lineHeight)
+    {
+        float left = contentArea.X + (colStart - 1) * cellWidth;
+        float width = (columnCount + 2) * cellWidth;
+        Raylib.DrawRectangleRec(new Rectangle(left, y, width, lineHeight), Background);
+        var rule = new Color((byte)102, (byte)102, (byte)102, (byte)255);
+        Raylib.DrawTextEx(font, "└", new Vector2(left, y), fontSize, spacing, rule);
+        for (int c = 0; c < columnCount; c++)
+            Raylib.DrawTextEx(font, "─", new Vector2(left + (c + 1) * cellWidth, y), fontSize, spacing, rule);
+        Raylib.DrawTextEx(font, "┘", new Vector2(left + (columnCount + 1) * cellWidth, y), fontSize, spacing, rule);
     }
 
     /// <summary>

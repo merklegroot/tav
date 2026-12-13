@@ -7,7 +7,7 @@ namespace Tav;
 /// Neighborhood map in the main view's bottom-right column.
 /// Rooms are single marks. A <c>─</c> or <c>│</c> sits between two rooms only when an exit joins them.
 /// That extra cell means the column fits three rooms north to south, centered on the player, rather than the whole castle.
-/// Coordinates are fixed from the initial room. The settled window recenters on you; while you walk, the marker crosses the link and the window scrolls with you.
+/// Coordinates are fixed from the initial room. The settled window recenters on you; while you walk, the marker sits on the hall and the window scrolls with that position.
 /// </summary>
 public static class MiniMap
 {
@@ -50,9 +50,11 @@ public static class MiniMap
     /// <summary>
     /// Mini-map while walking from <paramref name="from"/> to <paramref name="to"/>.
     /// Progress 0 matches <see cref="Build"/> for the room you leave, and 1 matches the room you enter.
-    /// Until then the smiley sits on the hall between them, and the window scrolls along the way.
+    /// Until then the smiley sits on the hall between them, and the window tracks that spot.
+    /// <see cref="MiniMapTravel.OffsetRows"/> is the sub-cell shift of <see cref="MiniMapTravel.Lines"/>.
+    /// <see cref="MiniMapTravel.OverflowInner"/> is the next map row, drawn under the frame so the shift can reveal it.
     /// </summary>
-    public static string[] BuildTravel(
+    public static MiniMapTravel BuildTravel(
         ITerminal t,
         IReadOnlyList<Room> rooms,
         Room from,
@@ -62,37 +64,35 @@ public static class MiniMap
     {
         Plot? plot = Place(rooms);
         if (plot is null || outerWidth <= 0)
-            return [];
+            return new MiniMapTravel { Lines = [] };
 
         if (progress <= 0)
-            return Build(t, rooms, from, outerWidth);
+            return new MiniMapTravel { Lines = Build(t, rooms, from, outerWidth) };
         if (progress >= 1)
-            return Build(t, rooms, to, outerWidth);
+            return new MiniMapTravel { Lines = Build(t, rooms, to, outerWidth) };
 
         (int fromX, int fromY) = Find(plot, from);
         (int toX, int toY) = Find(plot, to);
         int innerWidth = InnerWidth(outerWidth);
         (int fromTx, int fromTy, int viewW, int viewH) = Window(plot, from, innerWidth);
         (int toTx, int toTy, _, _) = Window(plot, to, innerWidth);
-        int originTx = LerpWindow(fromTx, toTx, progress);
-        int originTy = LerpWindow(fromTy, toTy, progress);
+        (int originTx, double fracX) = Track(fromTx, toTx, progress);
+        (int originTy, double fracY) = Track(fromTy, toTy, progress);
         int linkTx = ((fromX - plot.MinX) * 2 + (toX - plot.MinX) * 2) / 2;
         int linkTy = ((fromY - plot.MinY) * 2 + (toY - plot.MinY) * 2) / 2;
-        return Frame(
-            t,
-            Render(
-                t,
-                plot,
-                originTx,
-                originTy,
-                viewW,
-                viewH,
-                innerWidth,
-                emphasizeRoom: null,
-                linkTx,
-                linkTy,
-                linkRoom: from),
-            outerWidth);
+        string[] inner = Render(
+            t, plot, originTx, originTy, viewW, viewH, innerWidth, emphasizeRoom: null, linkTx, linkTy, linkRoom: from);
+        string overflow = "";
+        if (fracY > 0)
+            overflow = RenderRow(t, plot, originTx, originTy + viewH, viewW, innerWidth, linkTx, linkTy, from);
+
+        return new MiniMapTravel
+        {
+            Lines = Frame(t, inner, outerWidth),
+            OffsetRows = fracY,
+            OffsetColumns = fracX,
+            OverflowInner = overflow,
+        };
     }
 
     private static int InnerWidth(int outerWidth) => Math.Max(1, outerWidth - 2);
@@ -109,13 +109,35 @@ public static class MiniMap
         return framed;
     }
 
-    private static int LerpWindow(int from, int to, double progress)
+    /// <summary>Camera top for this step. The fraction is how far the next row has slid into view.</summary>
+    private static (int origin, double fraction) Track(int from, int to, double progress)
     {
-        if (progress < 1d / 3d)
-            return from;
-        if (progress < 2d / 3d)
-            return from + (to - from) / 2;
-        return to;
+        double cam = from + (to - from) * progress;
+        int origin = (int)Math.Floor(cam + 1e-9);
+        double fraction = cam - origin;
+        if (fraction < 0.001)
+            return (origin, 0);
+        if (fraction > 0.999)
+            return (origin + 1, 0);
+        return (origin, fraction);
+    }
+
+    private static string RenderRow(
+        ITerminal t,
+        Plot plot,
+        int originTx,
+        int ty,
+        int viewW,
+        int innerWidth,
+        int linkTx,
+        int linkTy,
+        Room linkRoom)
+    {
+        var row = new StringBuilder();
+        for (int i = 0; i < viewW; i++)
+            row.Append(Cell(t, plot, originTx + i, ty, emphasizeRoom: null, linkTx, linkTy, linkRoom));
+
+        return AdventureLayout.CenterVisual(t, row.ToString(), innerWidth);
     }
 
     private static (int originTx, int originTy, int viewW, int viewH) Window(Plot plot, Room room, int outerWidth)
@@ -359,4 +381,13 @@ public static class MiniMap
         public int MinY { get; init; }
         public int MaxY { get; init; }
     }
+}
+
+/// <summary>One mini-map frame while the player is between rooms. <see cref="Lines"/> is the cell-aligned window; the offsets slide it the rest of the way.</summary>
+public class MiniMapTravel
+{
+    public required string[] Lines { get; init; }
+    public double OffsetRows { get; init; }
+    public double OffsetColumns { get; init; }
+    public string OverflowInner { get; init; } = "";
 }

@@ -779,7 +779,14 @@ public static class AdventureLayout
             DirLetter(w, 'A') + t.Muted(" -   - ") + DirLetter(e, 'D'),
             outerWidth);
 
-        return new[] { rowN, pipe, rowWe, pipe, rowS };
+        return
+        [
+            rowN,
+            pipe,
+            rowWe,
+            pipe,
+            rowS,
+        ];
     }
 
     /// <summary>Lines in <see cref="BuildRoomPanel"/>.</summary>

@@ -51,7 +51,8 @@ public class ConsoleWrapper : IConsoleWrapper
         double offsetRows,
         int firstColumn,
         int columnCount,
-        double offsetColumns)
+        double offsetColumns,
+        bool restoreOverflowRule = false)
     {
     }
 
