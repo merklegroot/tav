@@ -7,7 +7,7 @@ namespace Tav;
 /// Neighborhood map in the main view's bottom-right column.
 /// Rooms are single marks. A <c>─</c> or <c>│</c> sits between two rooms only when an exit joins them.
 /// That extra cell means the column fits three rooms north to south, centered on the player, rather than the whole castle.
-/// Coordinates are fixed from the initial room, so the shape does not slide as you walk; the window does.
+/// Coordinates are fixed from the initial room. The settled window recenters on you; while you walk, the marker crosses the link and the window scrolls with you.
 /// </summary>
 public static class MiniMap
 {
@@ -35,38 +35,97 @@ public static class MiniMap
         if (plot is null || outerWidth <= 0)
             return [];
 
-        (int curX, int curY) = Find(plot, current);
+        (int originTx, int originTy, int viewW, int viewH) = Window(plot, current, outerWidth);
+        return Render(t, plot, originTx, originTy, viewW, viewH, outerWidth, current, linkTx: -1, linkTy: -1, linkRoom: null);
+    }
+
+    /// <summary>
+    /// Mini-map while walking from <paramref name="from"/> to <paramref name="to"/>.
+    /// Progress 0 matches <see cref="Build"/> for the room you leave, and 1 matches the room you enter.
+    /// In between, the marker sits on the link and the window is halfway along any scroll.
+    /// </summary>
+    public static string[] BuildTravel(
+        ITerminal t,
+        IReadOnlyList<Room> rooms,
+        Room from,
+        Room to,
+        double progress,
+        int outerWidth)
+    {
+        Plot? plot = Place(rooms);
+        if (plot is null || outerWidth <= 0)
+            return [];
+
+        if (progress <= 0)
+            return Build(t, rooms, from, outerWidth);
+        if (progress >= 1)
+            return Build(t, rooms, to, outerWidth);
+
+        (int fromX, int fromY) = Find(plot, from);
+        (int toX, int toY) = Find(plot, to);
+        (int fromTx, int fromTy, int viewW, int viewH) = Window(plot, from, outerWidth);
+        (int toTx, int toTy, _, _) = Window(plot, to, outerWidth);
+        bool linkPhase = progress >= 1d / 3d && progress < 2d / 3d;
+        int originTx = LerpWindow(fromTx, toTx, progress);
+        int originTy = LerpWindow(fromTy, toTy, progress);
+        Room here = progress < 1d / 3d ? from : to;
+        int linkTx = ((fromX - plot.MinX) * 2 + (toX - plot.MinX) * 2) / 2;
+        int linkTy = ((fromY - plot.MinY) * 2 + (toY - plot.MinY) * 2) / 2;
+        return Render(
+            t,
+            plot,
+            originTx,
+            originTy,
+            viewW,
+            viewH,
+            outerWidth,
+            emphasizeRoom: linkPhase ? null : here,
+            linkTx: linkPhase ? linkTx : -1,
+            linkTy: linkPhase ? linkTy : -1,
+            linkRoom: linkPhase ? to : null);
+    }
+
+    private static int LerpWindow(int from, int to, double progress)
+    {
+        if (progress < 1d / 3d)
+            return from;
+        if (progress < 2d / 3d)
+            return from + (to - from) / 2;
+        return to;
+    }
+
+    private static (int originTx, int originTy, int viewW, int viewH) Window(Plot plot, Room room, int outerWidth)
+    {
+        (int curX, int curY) = Find(plot, room);
         int roomRows = plot.MaxY - plot.MinY + 1;
         int roomCols = plot.MaxX - plot.MinX + 1;
         int visRows = Math.Min(VisibleRoomRows, roomRows);
         int visCols = Math.Min(Math.Max(1, (outerWidth + 1) / 2), roomCols);
         int row0 = Clamp(curY - plot.MinY - visRows / 2, 0, roomRows - visRows);
         int col0 = Clamp(curX - plot.MinX - visCols / 2, 0, roomCols - visCols);
+        return (col0 * 2, row0 * 2, visCols * 2 - 1, visRows * 2 - 1);
+    }
 
-        int lineCount = visRows * 2 - 1;
-        var lines = new string[lineCount];
-        for (int line = 0; line < lineCount; line++)
+    private static string[] Render(
+        ITerminal t,
+        Plot plot,
+        int originTx,
+        int originTy,
+        int viewW,
+        int viewH,
+        int outerWidth,
+        Room? emphasizeRoom,
+        int linkTx,
+        int linkTy,
+        Room? linkRoom)
+    {
+        var lines = new string[Math.Max(0, viewH)];
+        for (int line = 0; line < lines.Length; line++)
         {
-            bool connectorRow = line % 2 == 1;
-            int roomIndex = line / 2;
             var row = new StringBuilder();
-            for (int c = 0; c < visCols; c++)
-            {
-                int x = plot.MinX + col0 + c;
-                int y = plot.MinY + row0 + roomIndex;
-                if (connectorRow)
-                    AppendVertical(row, t, plot, x, y);
-                else
-                    AppendRoom(row, t, plot, x, y, current);
-
-                if (c + 1 >= visCols)
-                    continue;
-
-                if (connectorRow)
-                    row.Append(' ');
-                else
-                    AppendHorizontal(row, t, plot, x, y);
-            }
+            int ty = originTy + line;
+            for (int i = 0; i < viewW; i++)
+                row.Append(Cell(t, plot, originTx + i, ty, emphasizeRoom, linkTx, linkTy, linkRoom));
 
             lines[line] = AdventureLayout.CenterVisual(t, row.ToString(), outerWidth);
         }
@@ -74,39 +133,69 @@ public static class MiniMap
         return lines;
     }
 
-    private static void AppendRoom(StringBuilder row, ITerminal t, Plot plot, int x, int y, Room current)
+    private static string Cell(
+        ITerminal t,
+        Plot plot,
+        int tx,
+        int ty,
+        Room? emphasizeRoom,
+        int linkTx,
+        int linkTy,
+        Room? linkRoom)
+    {
+        int textCols = (plot.MaxX - plot.MinX) * 2 + 1;
+        int textRows = (plot.MaxY - plot.MinY) * 2 + 1;
+        if (tx < 0 || ty < 0 || tx >= textCols || ty >= textRows)
+            return " ";
+
+        bool roomCol = tx % 2 == 0;
+        bool roomRow = ty % 2 == 0;
+        if (!roomCol && !roomRow)
+            return " ";
+
+        int x = plot.MinX + tx / 2;
+        int y = plot.MinY + ty / 2;
+        bool onLink = linkRoom is not null && tx == linkTx && ty == linkTy;
+        if (roomCol && roomRow)
+            return RoomCell(t, plot, x, y, emphasizeRoom);
+
+        if (roomRow)
+            return LinkCell(t, plot, x, y, x + 1, y, EastWestExit, 'e', 'w', onLink, linkRoom);
+
+        return LinkCell(t, plot, x, y, x, y + 1, NorthSouthExit, 's', 'n', onLink, linkRoom);
+    }
+
+    private static string RoomCell(ITerminal t, Plot plot, int x, int y, Room? emphasizeRoom)
     {
         if (!plot.Cells.TryGetValue((x, y), out Room? room))
-        {
-            row.Append(' ');
-            return;
-        }
+            return " ";
 
-        string mark = RoomMark.ToString();
-        bool here = room.Id.Equals(current.Id, StringComparison.OrdinalIgnoreCase);
-        row.Append(t.RoomThreat(mark, EncounterDifficulty.Of(room), here));
+        bool here = emphasizeRoom is not null
+            && room.Id.Equals(emphasizeRoom.Id, StringComparison.OrdinalIgnoreCase);
+        return t.RoomThreat(RoomMark.ToString(), EncounterDifficulty.Of(room), here);
     }
 
-    private static void AppendHorizontal(StringBuilder row, ITerminal t, Plot plot, int x, int y)
+    private static string LinkCell(
+        ITerminal t,
+        Plot plot,
+        int x0,
+        int y0,
+        int x1,
+        int y1,
+        char glyph,
+        char forward,
+        char back,
+        bool onLink,
+        Room? linkRoom)
     {
-        if (!Linked(plot, x, y, x + 1, y, 'e', 'w'))
-        {
-            row.Append(' ');
-            return;
-        }
+        if (!Linked(plot, x0, y0, x1, y1, forward, back))
+            return " ";
 
-        row.Append(t.Muted(EastWestExit.ToString()));
-    }
+        string mark = glyph.ToString();
+        if (onLink && linkRoom is not null)
+            return t.RoomThreat(mark, EncounterDifficulty.Of(linkRoom), emphasize: true);
 
-    private static void AppendVertical(StringBuilder row, ITerminal t, Plot plot, int x, int y)
-    {
-        if (!Linked(plot, x, y, x, y + 1, 's', 'n'))
-        {
-            row.Append(' ');
-            return;
-        }
-
-        row.Append(t.Muted(NorthSouthExit.ToString()));
+        return t.Muted(mark);
     }
 
     /// <summary>True when the room at <paramref name="x0"/>,<paramref name="y0"/> exits <paramref name="forward"/> into its neighbor, or the neighbor exits <paramref name="back"/>.</summary>

@@ -247,6 +247,7 @@ public class App(
     private void AnimateRoomSlide(
         string[] oldPanel,
         string[] newPanel,
+        Room leavingRoom,
         GameState afterNavigate,
         char direction,
         IReadOnlyList<Room> allRooms,
@@ -267,10 +268,11 @@ public class App(
         const int rightPanelTopOffset = 0; // viewport row 0 is the north peek
         int compassGapRows = AdventureLayout.MainViewRightPanelTopOffset;
         string[] compass = AdventureLayout.BuildCompassPanel(terminal, afterNavigate.CurrentRoom, panelOuter);
-        string[] map = MiniMap.Build(terminal, allRooms, afterNavigate.CurrentRoom, panelOuter);
+        int mapRows = MiniMap.RowCount(allRooms);
+        string[] map = new string[mapRows];
         int compassTop = panelRows + compassGapRows;
         int H = Math.Max(bodyHeight, newLeft.Count);
-        int mapTop = H - map.Length;
+        int mapTop = H - mapRows;
 
         string titleBarFirst = AdventureLayout.BuildTitleBarFirstRow(
             terminal,
@@ -306,6 +308,13 @@ public class App(
             buffer.DrawText(0, 1, titleBarSecond);
 
             int step = (int)Math.Round(t * travelSteps);
+            map = MiniMap.BuildTravel(
+                terminal,
+                allRooms,
+                leavingRoom,
+                afterNavigate.CurrentRoom,
+                t,
+                panelOuter);
             string[] frame = AdventureLayout.BuildRoomTravelFrame(
                 oldPanel,
                 newPanel,
@@ -1805,6 +1814,12 @@ public class App(
                 terminal,
                 "(F)ight: Attack, Run, or Die (give up the fight). Wins yield gold; sometimes a find.", 'f', helpW));
         console.WriteLine(
+            AdventureLayout.FormatMenuLine(
+                terminal,
+                "(O) Encounters on/off: random fights when you enter a room. (F)ight still starts one on purpose.",
+                'o',
+                helpW));
+        console.WriteLine(
             terminal.Muted(
                 "Defeating monsters grants XP; level-ups raise Strength, Dexterity on even levels, and maximum HP."));
         console.WriteLine();
@@ -2332,6 +2347,12 @@ public class App(
         });
         items.Add(new MenuItem
         {
+            Text = state.EncountersEnabled ? "(O) Encounters on" : "(O) Encounters off",
+            Key = 'o',
+            Action = () => state.EncountersEnabled = !state.EncountersEnabled,
+        });
+        items.Add(new MenuItem
+        {
             Text = "(H)elp",
             Key = 'h',
             Action = () => PrintHelp(),
@@ -2456,6 +2477,7 @@ public class App(
                 state.CurrentRoom,
                 allRooms,
                 AdventureLayout.MapPanelOuterWidth),
+            leavingRoom,
             state,
             internalDirection,
             allRooms,
@@ -2469,6 +2491,9 @@ public class App(
 
     private void MaybeRandomEncounterAfterRoomEntry(GameState state, IReadOnlyDictionary<string, Monster> monstersById)
     {
+        if (!state.EncountersEnabled)
+            return;
+
         List<Monster> pool = ResolveEncounterMonsters(state.CurrentRoom, monstersById);
         if (pool.Count == 0)
             return;

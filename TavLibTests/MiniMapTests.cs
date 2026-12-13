@@ -52,6 +52,55 @@ public class MiniMapTests
         Assert.Contains("\x1b[2m\x1b[37m─", row, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Travel_matches_the_settled_map_at_both_ends()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        Room cobble = rooms.Single(r => r.Id == "cobble_approach");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+
+        Assert.Equal(
+            MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth),
+            MiniMap.BuildTravel(terminal, rooms, entrance, cobble, 0, AdventureLayout.MapPanelOuterWidth));
+        Assert.Equal(
+            MiniMap.Build(terminal, rooms, cobble, AdventureLayout.MapPanelOuterWidth),
+            MiniMap.BuildTravel(terminal, rooms, entrance, cobble, 1, AdventureLayout.MapPanelOuterWidth));
+    }
+
+    [Fact]
+    public void Travel_east_lights_the_link_without_scrolling_the_window()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        Room courtyard = rooms.Single(r => r.Id == "courtyard");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] settled = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
+        string[] mid = MiniMap.BuildTravel(
+            terminal, rooms, entrance, courtyard, 0.5, AdventureLayout.MapPanelOuterWidth);
+
+        Assert.Equal(settled.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
+        Assert.Contains("\x1b[1m\x1b[32m─", mid[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[1m\x1b[32mo", mid[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Travel_north_scrolls_the_window_and_lights_the_pipe()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        Room cobble = rooms.Single(r => r.Id == "cobble_approach");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] from = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
+        string[] to = MiniMap.Build(terminal, rooms, cobble, AdventureLayout.MapPanelOuterWidth);
+        string[] mid = MiniMap.BuildTravel(
+            terminal, rooms, entrance, cobble, 0.5, AdventureLayout.MapPanelOuterWidth);
+
+        Assert.NotEqual(from.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
+        Assert.NotEqual(to.Select(terminal.StripAnsi), mid.Select(terminal.StripAnsi));
+        Assert.Contains("\x1b[1m\x1b[32m│", string.Join('\n', mid), StringComparison.Ordinal);
+    }
+
     private static readonly string[] MiniMapRows =
     [
         "      o o─o     ",

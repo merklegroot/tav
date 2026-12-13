@@ -18,6 +18,9 @@ public record GameState
 
     /// <summary>One-shot line under the room description. Cleared after it has been shown.</summary>
     public string? EntranceNotice { get; set; }
+
+    /// <summary>When false, walking into a room does not roll a random fight. (F)ight still starts one.</summary>
+    public bool EncountersEnabled { get; set; } = true;
     public int HitPoints { get; set; }
     public int MaxHitPoints { get; set; }
     public int Strength { get; set; }
