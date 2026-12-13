@@ -138,6 +138,22 @@ public class RoomViewportTests
         Assert.True(barred.Length <= AdventureLayout.MainViewBodyRows);
         Assert.Contains("…", barredText, StringComparison.Ordinal);
         Assert.Contains("warden's key", barredText, StringComparison.Ordinal);
+        Assert.Equal(1000, AdventureLayout.LockedDoorNoticeBrightness(0));
+        Assert.Equal(1000, AdventureLayout.LockedDoorNoticeBrightness(0.5));
+        Assert.Equal(1000, AdventureLayout.LockedDoorNoticeBrightness(1));
+        int firstDip = AdventureLayout.LockedDoorNoticeBrightness(0.25);
+        Assert.Equal(firstDip, AdventureLayout.LockedDoorNoticeBrightness(0.75));
+        Assert.InRange(firstDip, 500, 700);
+
+        string dimmed = string.Join(
+            '\n',
+            AdventureLayout.BuildMainViewLeftPanelLines(
+                terminal,
+                state,
+                menu,
+                AdventureLayout.LeftColumnWidth,
+                firstDip));
+        Assert.Contains($"\x1b[93;213;{firstDip}m", dimmed, StringComparison.Ordinal);
         Assert.All(
             barred,
             line => Assert.True(terminal.VisibleLength(line) <= AdventureLayout.LeftColumnWidth));

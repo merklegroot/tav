@@ -312,6 +312,7 @@ internal static class AnsiConsoleRenderer
         float y = origin.Y;
         Color fg = DefaultFg;
         bool dim = false;
+        int fadeMilli = 1000;
         float labelDx = 0f;
         float labelDy = 0f;
         int labelLeft = 0;
@@ -335,7 +336,7 @@ internal static class AnsiConsoleRenderer
                 }
 
                 if (final == 'm')
-                    ApplySgr(paramSpan, ref fg, ref dim);
+                    ApplySgr(paramSpan, ref fg, ref dim, ref fadeMilli);
 
                 continue;
             }
@@ -343,7 +344,7 @@ internal static class AnsiConsoleRenderer
             int ch = char.ConvertToUtf32(line, i);
             int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
             string glyph = line.Substring(i, adv);
-            Color drawColor = dim ? DimColor(fg) : fg;
+            Color drawColor = FadeTowardBackground(dim ? DimColor(fg) : fg, fadeMilli);
             float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
             float drawX = x + (labelLeft > 0 ? labelDx : 0f);
             float drawY = y + (labelLeft > 0 ? labelDy : 0f);
@@ -483,6 +484,20 @@ internal static class AnsiConsoleRenderer
         return true;
     }
 
+    /// <summary><paramref name="fadeMilli"/> 1000 is the color itself; lower mixes it into the background.</summary>
+    private static Color FadeTowardBackground(Color c, int fadeMilli)
+    {
+        if (fadeMilli >= 1000)
+            return c;
+
+        float t = Math.Clamp(fadeMilli, 0, 1000) / 1000f;
+        return new Color(
+            (byte)(Background.R + (c.R - Background.R) * t),
+            (byte)(Background.G + (c.G - Background.G) * t),
+            (byte)(Background.B + (c.B - Background.B) * t),
+            c.A);
+    }
+
     private static Color DimColor(Color c) =>
         new(
             (byte)(c.R * 0.55f),
@@ -515,12 +530,13 @@ internal static class AnsiConsoleRenderer
         return false;
     }
 
-    private static void ApplySgr(ReadOnlySpan<char> paramSpan, ref Color fg, ref bool dim)
+    private static void ApplySgr(ReadOnlySpan<char> paramSpan, ref Color fg, ref bool dim, ref int fadeMilli)
     {
         if (paramSpan.Length == 0 || paramSpan.SequenceEqual("0".AsSpan()))
         {
             fg = DefaultFg;
             dim = false;
+            fadeMilli = 1000;
             return;
         }
 
@@ -534,6 +550,7 @@ internal static class AnsiConsoleRenderer
             {
                 fg = DefaultFg;
                 dim = false;
+                fadeMilli = 1000;
             }
             else if (code == 1)
             {
@@ -558,6 +575,12 @@ internal static class AnsiConsoleRenderer
             else if (code >= 90 && code <= 97)
             {
                 fg = Base8(code - 90, bright: true);
+            }
+            else if (code == 213 && p + 1 < parts.Length &&
+                     int.TryParse(parts[p + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int milli))
+            {
+                fadeMilli = Math.Clamp(milli, 0, 1000);
+                p++;
             }
             else if (code == 38 && p + 2 < parts.Length &&
                      int.TryParse(parts[p + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int mode) &&

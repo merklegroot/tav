@@ -162,7 +162,45 @@ public class App(
                 terminal, "== Adventure Game ==", state, AdventureLayout.ScreenWidth, equipped));
         var buffer = ScreenBuffer.ForGameLayout(
             rowCount, terminal, console, Math.Max(AdventureLayout.ScreenWidth, titleWidth));
-        AdventureLayout.DrawInto(terminal, console, buffer, state, rooms, menuItems, equipped);
+        if (string.IsNullOrEmpty(state.EntranceNotice) || console.IsOutputRedirected)
+        {
+            DrawAdventureFrame(buffer, state, rooms, menuItems, equipped, noticeBrightnessMilli: 1000);
+            return;
+        }
+
+        const int frames = 17;
+        for (int f = 0; f < frames; f++)
+        {
+            double t = f / (double)(frames - 1);
+            DrawAdventureFrame(
+                buffer,
+                state,
+                rooms,
+                menuItems,
+                equipped,
+                AdventureLayout.LockedDoorNoticeBrightness(t));
+            if (f + 1 < frames)
+                Thread.Sleep(48);
+        }
+    }
+
+    private void DrawAdventureFrame(
+        ScreenBuffer buffer,
+        GameState state,
+        IReadOnlyList<Room> rooms,
+        IReadOnlyList<MenuItem> menuItems,
+        int equipped,
+        int noticeBrightnessMilli)
+    {
+        AdventureLayout.DrawInto(
+            terminal,
+            console,
+            buffer,
+            state,
+            rooms,
+            menuItems,
+            equipped,
+            noticeBrightnessMilli);
         buffer.RenderToConsole();
     }
 

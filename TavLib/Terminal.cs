@@ -46,7 +46,8 @@ public interface ITerminal
 
     string Ok(string text);
 
-    string Warn(string text);
+    /// <param name="brightnessMilli">1000 is the usual warning yellow. Lower fades it toward the background.</param>
+    string Warn(string text, int brightnessMilli = 1000);
 
     /// <summary>Player gold totals — bold 256-color gold, distinct from <see cref="Warn"/>.</summary>
     string Gold(string text);
@@ -128,7 +129,14 @@ public class Terminal(IConsoleWrapper console) : ITerminal
 
     public string Ok(string text) => Wrap(text, "\x1b[92m");
 
-    public string Warn(string text) => Wrap(text, "\x1b[93m");
+    public string Warn(string text, int brightnessMilli = 1000)
+    {
+        if (!UseAnsi || brightnessMilli >= 1000)
+            return Wrap(text, "\x1b[93m");
+
+        int milli = Math.Clamp(brightnessMilli, 0, 1000);
+        return Wrap(text, $"\x1b[93;213;{milli}m");
+    }
 
     public string Gold(string text) => Wrap(text, "\x1b[1;38;5;220m");
 

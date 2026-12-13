@@ -245,7 +245,8 @@ public static class AdventureLayout
         ITerminal t,
         GameState state,
         IReadOnlyList<MenuItem> menuItems,
-        int leftColWidth)
+        int leftColWidth,
+        int noticeBrightnessMilli = 1000)
     {
         var lines = new List<string>
         {
@@ -260,7 +261,7 @@ public static class AdventureLayout
         if (!string.IsNullOrEmpty(state.EntranceNotice))
         {
             tail.Add("");
-            tail.AddRange(WrapText(state.EntranceNotice, leftColWidth).Select(t.Warn));
+            tail.AddRange(WrapText(state.EntranceNotice, leftColWidth).Select(line => t.Warn(line, noticeBrightnessMilli)));
         }
 
         AppendMainMenu(t, tail, menuItems, leftColWidth);
@@ -299,6 +300,14 @@ public static class AdventureLayout
             if (menuItems[i].BlankLineAfter)
                 lines.Add("");
         }
+    }
+
+    /// <summary>Two soft dips for the locked-door notice. Full strength at the start, the middle, and the end.</summary>
+    public static int LockedDoorNoticeBrightness(double progress)
+    {
+        double t = Math.Clamp(progress, 0, 1);
+        double dip = Math.Sin(2 * Math.PI * t);
+        return (int)Math.Round(1000 * (1 - 0.45 * dip * dip));
     }
 
     /// <summary>Keeps the first <paramref name="maxLines"/> wrapped lines. A cut block ends with an ellipsis.</summary>
@@ -1050,7 +1059,8 @@ public static class AdventureLayout
         GameState state,
         IReadOnlyList<Room> allRooms,
         IReadOnlyList<MenuItem> menuItems,
-        int equippedArmorRating)
+        int equippedArmorRating,
+        int noticeBrightnessMilli = 1000)
     {
         int leftColWidth = LeftColumnWidth;
         int panelOuter = MapPanelOuterWidth;
@@ -1058,7 +1068,7 @@ public static class AdventureLayout
 
         string titleBarFirst = BuildTitleBarFirstRow(t, "== Adventure Game ==", state, screenWidth, equippedArmorRating);
         string titleBarSecond = BuildTitleBarSecondRow(t, state, screenWidth, equippedArmorRating);
-        var leftLines = BuildMainViewLeftPanelLines(t, state, menuItems, leftColWidth);
+        var leftLines = BuildMainViewLeftPanelLines(t, state, menuItems, leftColWidth, noticeBrightnessMilli);
 
         bool showCompass = menuItems.Count > 0;
         string[] right = BuildMainViewRightLines(
