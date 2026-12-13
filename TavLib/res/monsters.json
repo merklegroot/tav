@@ -28,5 +28,15 @@
     "dexterity": 15,
     "attackBonus": 0,
     "difficultyRating": 2
+  },
+  {
+    "id": "slime",
+    "name": "Slime",
+    "blurb": "A shivering green mound that leaves the stones slick.",
+    "hitPoints": 8,
+    "strength": 9,
+    "dexterity": 6,
+    "attackBonus": 1,
+    "difficultyRating": 2
   }
 ]
