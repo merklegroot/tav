@@ -1499,11 +1499,16 @@ public class App(
             }
 
             int shown = Math.Min(monsters.Count, 9);
+            int nameWidth = Math.Max("Name".Length, monsters.Take(shown).Max(m => m.Name.Length));
+            console.WriteLine(
+                terminal.Muted($"    {"Name".PadRight(nameWidth)}  Threat"));
             for (int i = 0; i < shown; i++)
             {
                 int num = i + 1;
                 char key = (char)('0' + num);
-                terminal.WriteMenuLine($"({num}) {monsters[i].Name}", key);
+                terminal.WriteMenuLine(
+                    $"({num}) {monsters[i].Name.PadRight(nameWidth)}  {FormatBestiaryThreatCell(monsters[i])}",
+                    key);
             }
 
             console.WriteLine();
@@ -1515,6 +1520,15 @@ public class App(
 
             ShowDebugBestiaryEntry(state, monsters[selected.Value]);
         }
+    }
+
+    private static string FormatBestiaryThreatCell(Monster monster)
+    {
+        string summary = monster.FormatThreatSummary();
+        const string prefix = "Threat ";
+        if (summary.StartsWith(prefix, StringComparison.Ordinal))
+            return summary[prefix.Length..];
+        return summary;
     }
 
     private void ShowDebugBestiaryEntry(GameState state, Monster monster)
