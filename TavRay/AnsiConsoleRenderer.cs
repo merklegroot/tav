@@ -49,6 +49,12 @@ internal static class AnsiConsoleRenderer
     /// <summary>Near-black sampled from the adventure-screen shots.</summary>
     internal static readonly Color Background = new((byte)20, (byte)20, (byte)20, (byte)255);
 
+    /// <summary>Room card, rasterized once per frame so its walls stay put while the panel clips them.</summary>
+    private static RenderTexture2D _roomMap;
+    private static int _roomMapW;
+    private static int _roomMapH;
+    private static bool _roomMapReady;
+
     /// <summary>
     /// Draws a multi-line snapshot with margins; clips to the given area.
     /// Returns the drawn cell height-to-width ratio, or 0 when nothing was drawn.
@@ -98,7 +104,8 @@ internal static class AnsiConsoleRenderer
                 runningSlack = 0f;
             }
 
-            slack[li] = snapped ? 0f : lift ? 1f : runningSlack;
+            // Half a line, not a full one: the room's halls already take a line, and the compass sits just below them.
+            slack[li] = snapped ? 0f : lift ? 0.5f : runningSlack;
             halfRow[li] = !snapped && line.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal);
             if (halfRow[li] && !lift)
                 runningSlack += 0.5f;
@@ -135,12 +142,11 @@ internal static class AnsiConsoleRenderer
         float SlotOf(int li) =>
             li >= 0 && li < lines.Length && halfRow[li] ? lineHeight * 0.5f : lineHeight;
 
-        float ShiftY(SmoothScrollRegion region, int overflow, bool packedRegion)
+        float ShiftY(SmoothScrollRegion region)
         {
-            if (!string.IsNullOrEmpty(region.OverflowLine)
-                && region.OverflowLine.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal))
-                return region.OffsetRows * lineHeight * 0.5f;
-            return region.OffsetRows * (packedRegion ? SlotOf(overflow) : lineHeight);
+            // The row leaving through the top. A hall is half a line; shifting a full line
+            // makes the neighbor wall jump when that hall crosses the viewport.
+            return region.OffsetRows * SlotOf(region.FirstRow);
         }
 
         for (int li = startLine; li < lines.Length; li++)
@@ -182,14 +188,31 @@ internal static class AnsiConsoleRenderer
             int colStart = region.FirstColumn;
             int colEnd = colStart + region.ColumnCount + (pinFrame ? 0 : 1);
             bool packedRegion = RegionPacked(region);
-            int overflow = region.FirstRow + region.RowCount;
-            float shiftY = ShiftY(region, overflow, packedRegion);
+            float shiftY = ShiftY(region);
             float shiftX = region.OffsetColumns * cellWidth;
             float regionLeft = contentArea.X + colStart * cellWidth;
+            float regionRight = regionLeft + region.ColumnCount * cellWidth;
             float drawY = packedRegion ? TopOf(li) : y;
             string[] pieces = SplitColumns(lines[li], colStart, colEnd);
             DrawLine(font, pieces[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
             DrawLine(font, pieces[2], new Vector2(contentArea.X + colEnd * cellWidth, drawY), fontSize, spacing, contentArea);
+            // The room card is one image, clipped to the panel. Drawing it row by row made the
+            // neighbor's wall jump whenever a stroke crossed the clip.
+            if (scroll2.IsActive && region.FirstRow == scroll2.FirstRow && region.FirstColumn == scroll2.FirstColumn)
+                continue;
+
+            // Clip the sliding panel to its own rectangle. A later background wipe on the cell
+            // boundary was erasing the neighbor wall, which sits on that edge.
+            bool clipScroll = shiftX > 0f || shiftY > 0f;
+            if (clipScroll)
+            {
+                int sx = shiftX > 0f ? (int)MathF.Floor(regionLeft) : (int)MathF.Floor(contentArea.X);
+                int sr = shiftX > 0f ? (int)MathF.Ceiling(regionRight) : (int)MathF.Ceiling(contentArea.X + contentArea.Width);
+                int sy = shiftY > 0f ? (int)MathF.Floor(RowY(region.FirstRow)) : (int)MathF.Floor(contentArea.Y);
+                int sb = (int)MathF.Ceiling(contentArea.Y + contentArea.Height);
+                Raylib.BeginScissorMode(sx, sy, Math.Max(1, sr - sx), Math.Max(1, sb - sy));
+            }
+
             DrawLine(
                 font,
                 pieces[1],
@@ -198,13 +221,18 @@ internal static class AnsiConsoleRenderer
                 spacing,
                 contentArea,
                 halfRow[li] ? lineHeight * 0.5f : 0f);
+            if (clipScroll)
+                Raylib.EndScissorMode();
         }
 
         if (!anyScroll)
             return ratio;
 
         MaskScroll(scroll);
-        MaskScroll(scroll2);
+        if (scroll2.IsActive)
+            DrawRoomMap(scroll2);
+        else
+            MaskScroll(scroll2);
         return ratio;
 
         void MaskScroll(SmoothScrollRegion region)
@@ -218,7 +246,6 @@ internal static class AnsiConsoleRenderer
             bool pinFrame = region.RestoreOverflowRule && region.OffsetColumns <= 0.001f;
             int colEnd = colStart + region.ColumnCount + (pinFrame ? 0 : 1);
             float shiftY = region.OffsetRows * lineHeight;
-            float shiftX = region.OffsetColumns * cellWidth;
             float regionLeft = contentArea.X + colStart * cellWidth;
             float regionWidth = region.ColumnCount * cellWidth;
 
@@ -236,8 +263,18 @@ internal static class AnsiConsoleRenderer
                 }
                 else
                 {
-                    Raylib.DrawRectangleRec(new Rectangle(regionLeft - cellWidth, y, regionWidth + 2 * cellWidth, lineHeight), Background);
+                    // Stop at the viewport's first pixel. The neighbor's wall stroke sits on that line.
+                    float clearH = MathF.Floor(RowY(regionFirst)) - y;
+                    if (clearH > 0f)
+                        Raylib.DrawRectangleRec(new Rectangle(regionLeft - cellWidth, y, regionWidth + 2 * cellWidth, clearH), Background);
                     string aboveInside = SplitColumns(lines[above], Math.Max(0, colStart - 1), colEnd)[1];
+                    int titleClipY = (int)MathF.Floor(y);
+                    int titleClipH = Math.Max(1, (int)MathF.Floor(RowY(regionFirst)) - titleClipY);
+                    Raylib.BeginScissorMode(
+                        (int)MathF.Floor(contentArea.X),
+                        titleClipY,
+                        Math.Max(1, (int)MathF.Ceiling(contentArea.Width)),
+                        titleClipH);
                     DrawLine(
                         font,
                         aboveInside,
@@ -245,6 +282,7 @@ internal static class AnsiConsoleRenderer
                         fontSize,
                         spacing,
                         contentArea);
+                    Raylib.EndScissorMode();
                 }
             }
 
@@ -264,7 +302,7 @@ internal static class AnsiConsoleRenderer
                 {
                     bool packed = RegionPacked(region);
                     float clearY = packed ? TopOf(regionLast) : y;
-                    float shift = ShiftY(region, regionLast, packed);
+                    float shift = ShiftY(region);
                     if (shift > 0.5f)
                     {
                         bool half = region.OverflowLine.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal);
@@ -286,14 +324,122 @@ internal static class AnsiConsoleRenderer
                 }
             }
 
-            if (shiftX > 0f)
-            {
-                float top = RowY(regionFirst);
-                float height = region.RowCount * lineHeight;
-                Raylib.DrawRectangleRec(new Rectangle(regionLeft - cellWidth, top, cellWidth, height), Background);
-                Raylib.DrawRectangleRec(new Rectangle(regionLeft + regionWidth, top, cellWidth, height), Background);
-            }
         }
+
+        // The sliding room card, including the row or column just entering the panel.
+        // Rasterize it in its own coordinates, then show only the panel rectangle.
+        void DrawRoomMap(SmoothScrollRegion region)
+        {
+            int colStart = region.FirstColumn;
+            int extra = region.OffsetColumns > 0.001f ? 1 : 0;
+            int colEnd = colStart + region.ColumnCount + extra;
+            int first = region.FirstRow;
+            int count = region.RowCount;
+            if (first < 0 || count <= 0 || first >= lines.Length)
+                return;
+
+            int limit = Math.Min(lines.Length - 1, first + count - 1);
+            float viewTop = TopOf(first);
+            float viewLeft = contentArea.X + colStart * cellWidth;
+            float viewW = region.ColumnCount * cellWidth;
+            bool hasOverflow = region.OffsetRows > 0.001f && !string.IsNullOrEmpty(region.OverflowLine);
+            float overflowSlot = 0f;
+            if (hasOverflow)
+            {
+                overflowSlot = region.OverflowLine.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal)
+                    ? lineHeight * 0.5f
+                    : lineHeight;
+            }
+
+            float mapBottom = TopOf(limit) + SlotOf(limit) + overflowSlot;
+            int compassRow = first + count;
+            float viewBottom = compassRow >= 0 && compassRow < lines.Length ? TopOf(compassRow) : mapBottom;
+            if (viewBottom <= viewTop)
+                viewBottom = mapBottom;
+
+            int sx = (int)MathF.Floor(viewLeft);
+            int sy = (int)MathF.Floor(viewTop);
+            int sw = (int)MathF.Ceiling(viewLeft + viewW) - sx;
+            int sh = (int)MathF.Floor(viewBottom) - sy;
+            if (sw < 1 || sh < 1)
+                return;
+
+            // Draw in the same pixel grid as the settled card. An odd offset makes Round()
+            // pick the other pixel, so a wall sits one pixel higher while the picture is moving.
+            int gridX = sx & ~1;
+            int gridY = sy & ~1;
+            const int pad = 8;
+            int maxShiftX = (int)MathF.Ceiling(cellWidth) + 2;
+            int maxShiftY = (int)MathF.Ceiling(lineHeight) + 2;
+            int contentRight = pad + (int)MathF.Ceiling(viewLeft + (colEnd - colStart) * cellWidth - gridX) + 4;
+            int contentBottom = pad + (int)MathF.Ceiling(mapBottom - gridY) + 4;
+            int tw = Math.Max(contentRight, pad + (sx - gridX) + maxShiftX + sw);
+            int th = Math.Max(contentBottom, pad + (sy - gridY) + maxShiftY + sh);
+            RenderTexture2D target = RoomMapTarget(tw, th);
+            if (!Raylib.IsRenderTextureReady(target))
+                return;
+
+            int Snap(float v) => (int)MathF.Floor(v + 0.5f);
+            float originX = pad + (viewLeft - gridX);
+            float RowYInTexture(float screenY) => pad + (screenY - gridY);
+            Raylib.BeginTextureMode(target);
+            Raylib.ClearBackground(Background);
+            var texClip = new Rectangle(0, 0, tw, th);
+            for (int li = first; li <= limit; li++)
+            {
+                string panel = SplitColumns(lines[li], colStart, colEnd)[1];
+                float bar = halfRow[li] ? lineHeight * 0.5f : 0f;
+                DrawLine(font, panel, new Vector2(originX, RowYInTexture(TopOf(li))), fontSize, spacing, texClip, bar);
+            }
+
+            if (hasOverflow)
+            {
+                float bar = overflowSlot < lineHeight ? lineHeight * 0.5f : 0f;
+                DrawLine(
+                    font,
+                    region.OverflowLine,
+                    new Vector2(originX, RowYInTexture(TopOf(limit) + SlotOf(limit))),
+                    fontSize,
+                    spacing,
+                    texClip,
+                    bar);
+            }
+
+            Raylib.EndTextureMode();
+
+            int srcX = pad + (sx - gridX) + Math.Clamp(Snap(region.OffsetColumns * cellWidth), 0, maxShiftX);
+            int srcY = pad + (sy - gridY) + Math.Clamp(Snap(ShiftY(region)), 0, maxShiftY);
+            // Render textures are stored bottom-up. Negative height flips this window right-side up.
+            float sourceY = th - srcY - sh;
+            Raylib.DrawTexturePro(
+                target.Texture,
+                new Rectangle(srcX, sourceY, sw, -sh),
+                new Rectangle(sx, sy, sw, sh),
+                Vector2.Zero,
+                0f,
+                new Color((byte)255, (byte)255, (byte)255, (byte)255));
+        }
+    }
+
+    /// <summary>Reuse one framebuffer for the room card. A new size replaces the previous one.</summary>
+    private static RenderTexture2D RoomMapTarget(int width, int height)
+    {
+        if (_roomMapReady && _roomMapW == width && _roomMapH == height && Raylib.IsRenderTextureReady(_roomMap))
+            return _roomMap;
+
+        if (_roomMapReady && Raylib.IsRenderTextureReady(_roomMap))
+            Raylib.UnloadRenderTexture(_roomMap);
+
+        _roomMap = Raylib.LoadRenderTexture(width, height);
+        _roomMapW = width;
+        _roomMapH = height;
+        _roomMapReady = Raylib.IsRenderTextureReady(_roomMap);
+        if (!_roomMapReady)
+            return _roomMap;
+
+        Raylib.SetTextureFilter(_roomMap.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+        Raylib.SetTextureWrap(_roomMap.Texture, TextureWrap.TEXTURE_WRAP_CLAMP);
+        return _roomMap;
     }
 
     /// <summary>Repaints the gray bottom edge of a mini-map after the overflow row has been used as scroll source.</summary>
@@ -472,10 +618,10 @@ internal static class AnsiConsoleRenderer
         }
     }
 
-    private static void DrawFullBlock(Font font, float x, float y, float fontSize, float spacing, Color color, Rectangle clip)
+    private static readonly Color HealthBarInk = new((byte)16, (byte)14, (byte)12, (byte)255);
+
+    private static void DrawFullBlock(float x, float y, float w, float h, Color color, Rectangle clip)
     {
-        float w = MeasureGlyphWidth(font, "\u2588", fontSize, spacing);
-        float h = MeasureCellHeight(font, fontSize, spacing);
         var rect = new Rectangle(x, y, w, h);
         if (rect.X >= clip.X + clip.Width || rect.X + rect.Width <= clip.X)
             return;
@@ -500,6 +646,7 @@ internal static class AnsiConsoleRenderer
         float labelDx = 0f;
         float labelDy = 0f;
         int labelLeft = 0;
+        bool healthBar = false;
         bool splitHall = false;
         Color splitFrom = default;
         int hallJoint = 0;
@@ -522,6 +669,12 @@ internal static class AnsiConsoleRenderer
                     continue;
                 }
 
+                if (final == 'm' && paramSpan.SequenceEqual("220".AsSpan()))
+                {
+                    healthBar = true;
+                    continue;
+                }
+
                 if (final == 'm' && paramSpan.SequenceEqual("218".AsSpan()))
                 {
                     splitHall = true;
@@ -539,7 +692,10 @@ internal static class AnsiConsoleRenderer
                 if (final == 'm')
                 {
                     if (paramSpan.Length == 0 || paramSpan.SequenceEqual("0".AsSpan()))
+                    {
                         hallJoint = 0;
+                        healthBar = false;
+                    }
                     ApplySgr(paramSpan, ref fg, ref dim, ref fadeMilli);
                 }
 
@@ -576,8 +732,14 @@ internal static class AnsiConsoleRenderer
                 if (hallJoint is 3 or 4)
                     hallJoint = 0;
             }
-            else if (ch == FullBlockCodepoint)
-                DrawFullBlock(font, drawX, drawY, fontSize, spacing, drawColor, clip);
+            else if (healthBar || ch == FullBlockCodepoint)
+            {
+                float blockH = MeasureCellHeight(font, fontSize, spacing);
+                DrawFullBlock(drawX, drawY, glyphWidth, blockH, drawColor, clip);
+                if (healthBar && ch != FullBlockCodepoint
+                    && drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X)
+                    Raylib.DrawTextEx(font, glyph, new Vector2(drawX, drawY), fontSize, spacing, HealthBarInk);
+            }
             else if (ch == SmileyCodepoint)
                 DrawSmiley(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (ch == LockCodepoint)
@@ -638,17 +800,24 @@ internal static class AnsiConsoleRenderer
             stemY = top;
         else if (hallJoint == 2)
             stemY = top + span;
+        // Two inner rows. The jambs are two columns apart, the same mouth as a north/south door.
         else if (hallJoint == 3)
-            stemY = top + Math.Clamp(MathF.Round(1.5f * lineH - cellW), 0f, span);
+            stemY = top + Math.Clamp(MathF.Round(lineH - cellW), 0f, span);
         else if (hallJoint == 4)
-            stemY = top + Math.Clamp(MathF.Round(cellW - 0.5f * lineH), 0f, span);
+            stemY = top + Math.Clamp(MathF.Round(cellW), 0f, span);
 
         if (ch == '│')
         {
             float y0 = top;
             float h = bottom - top;
-            // A hallway stroke is one column long, same as a horizontal corridor. A wall still fills its row.
-            if (second is not null)
+            // A full-row corridor is one column long. A half-row corridor also covers the wall
+            // stroke on each side: a shorter overlap rounds away while the row is sliding.
+            if (second is not null && barHeight > 0f)
+            {
+                y0 = top - thickness;
+                h = (bottom - top) + 2f * thickness;
+            }
+            else if (second is not null)
             {
                 h = MathF.Max(thickness, cellW);
                 y0 = MathF.Round(top + (bottom - top - h) / 2f);

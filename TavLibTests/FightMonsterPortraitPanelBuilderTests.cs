@@ -37,18 +37,18 @@ public class FightMonsterPortraitPanelBuilderTests(ITestOutputHelper outputHelpe
 
         panel[0].ShouldBe(@"┌────────────────┐");
         panel[1].ShouldBe(@"│                │");
-        panel[2].ShouldBe(@"│     5/6 HP     │");
-        terminal.StripAnsi(panel[3]).ShouldBe(@"│  ████████████  │");
+        terminal.StripAnsi(panel[2]).ShouldBe(@"│  ██HP: 5/6███  │");
         // Art rows carry embedded SGR from .ans when ANSI is on; compare visible glyphs only.
-        terminal.StripAnsi(panel[4]).ShouldBe(@"│     .-----.    │");
-        terminal.StripAnsi(panel[5]).ShouldBe(@"│     o    o     │");
-        terminal.StripAnsi(panel[6]).ShouldBe(@"│     \  ^  /    │");
-        terminal.StripAnsi(panel[7]).ShouldBe(@"│      [===]     │");
-        terminal.StripAnsi(panel[8]).ShouldBe(@"│    /      \s   │");
-        panel[9].ShouldBe(@"│                │");
-        panel[10].ShouldContain("Bone Gnawer");
-        panel[11].ShouldContain("Threat 3");
-        panel[11].ShouldNotContain("/5");
+        terminal.StripAnsi(panel[3]).ShouldBe(@"│     .-----.    │");
+        terminal.StripAnsi(panel[4]).ShouldBe(@"│     o    o     │");
+        terminal.StripAnsi(panel[5]).ShouldBe(@"│     \  ^  /    │");
+        terminal.StripAnsi(panel[6]).ShouldBe(@"│      [===]     │");
+        terminal.StripAnsi(panel[7]).ShouldBe(@"│    /      \s   │");
+        panel[8].ShouldBe(@"│                │");
+        panel[9].ShouldContain("Bone Gnawer");
+        panel[10].ShouldContain("Threat 3");
+        panel[10].ShouldNotContain("/5");
+        panel[11].ShouldBe(@"│                │");
         panel[12].ShouldBe(@"│                │");
         panel[13].ShouldBe(@"└────────────────┘");
     }

@@ -8,7 +8,7 @@ public static class AdventureLayout
 {
     public const int Gap = 2;
     public const int LeftColumnWidth = 46;
-    // Room panel spec (see README): 16 chars wide, 5 chars tall.
+    // Room panel: 16 chars wide. The box is 4 rows so the name fills it.
     public const int MapPanelOuterWidth = 16;
 
     /// <summary>Monster/item portrait frame: two columns wider than the room/map panel.</summary>
@@ -144,7 +144,7 @@ public static class AdventureLayout
         return lines;
     }
 
-    /// <summary>Screen title on the left; health bar, HP, gold, level, XP, and armor on the same top line.</summary>
+    /// <summary>Screen title on the left; health bar (HP inside it), gold, level, XP, and armor on the same top line.</summary>
     public static string BuildTitleBarFirstRow(
         ITerminal t,
         string screenTitle,
@@ -197,8 +197,7 @@ public static class AdventureLayout
 
     private static string BuildTitleBarStatsContent(ITerminal t, GameState state, int equippedArmorRating)
     {
-        string stats = t.HpStatus(state.HitPoints, state.MaxHitPoints)
-                       + t.Muted("  Gold: ")
+        string stats = t.Muted("Gold: ")
                        + t.Gold(state.Gold.ToString())
                        + PlayerLeveling.BuildXpTitleFragment(t, state);
         if (equippedArmorRating > 0)
@@ -206,23 +205,49 @@ public static class AdventureLayout
         return stats;
     }
 
+    /// <summary>Cells of a health bar paint a block behind the glyph, so the HP text sits in the bar.</summary>
+    public const string HealthBarMark = "\x1b[220m";
+
     public static string BuildHealthBar(ITerminal t, int currentHp, int maxHp, int barWidth = HealthBarWidth)
     {
         if (maxHp <= 0)
             return "";
 
         int shown = Math.Max(0, currentHp);
-        int filled = (int)Math.Round((double)shown / maxHp * barWidth);
-        filled = Math.Clamp(filled, 0, barWidth);
-        int empty = barWidth - filled;
-        string filledGlyphs = new string('█', filled);
-        string emptyGlyphs = new string('█', empty);
+        string label = $"HP: {shown}/{maxHp}";
+        int width = Math.Max(barWidth, label.Length);
+        int filled = (int)Math.Round((double)shown / maxHp * width);
+        filled = Math.Clamp(filled, 0, width);
+        int labelAt = (width - label.Length) / 2;
+        var cells = new char[width];
+        for (int i = 0; i < width; i++)
+            cells[i] = i >= labelAt && i < labelAt + label.Length ? label[i - labelAt] : '█';
+
         if (!t.UseAnsi)
-            return filledGlyphs + emptyGlyphs;
+            return new string(cells);
 
         double ratio = (double)shown / maxHp;
         string fillOpen = ratio <= 0.25 ? "\x1b[91m" : ratio <= 0.5 ? "\x1b[93m" : "\x1b[92m";
-        return fillOpen + filledGlyphs + t.Reset + t.Muted(emptyGlyphs);
+        string emptyOpen = "\x1b[2m\x1b[37m";
+        var bar = new StringBuilder();
+        bool? filling = null;
+        for (int i = 0; i < width; i++)
+        {
+            bool fill = i < filled;
+            if (filling != fill)
+            {
+                if (filling is not null)
+                    bar.Append(t.Reset);
+                bar.Append(HealthBarMark);
+                bar.Append(fill ? fillOpen : emptyOpen);
+                filling = fill;
+            }
+
+            bar.Append(cells[i]);
+        }
+
+        bar.Append(t.Reset);
+        return bar.ToString();
     }
 
     public static List<string> BuildLeftColumnLines(ITerminal t, GameState state, int leftColWidth)
@@ -412,23 +437,20 @@ public static class AdventureLayout
         return $"\x1b[210;0;1;-500;1m{mark}\x1b[211m";
     }
 
-    /// <summary>Inner rows: │ walls; west <c>┘/┐</c>, east <c>└/┌</c> jambs with an open middle row (see README).</summary>
+    /// <summary>Inner rows: │ walls. An open side is two jambs, one per row, with the doorway between them.</summary>
     private static string BuildSideWallLine(
         ITerminal t,
         string paddedBody,
-        int inner,
         bool openWest,
         bool openEast,
-        int innerRowIndex,
-        bool uniformHalls)
+        int innerRowIndex)
     {
-        int joint = !uniformHalls ? 0 : innerRowIndex == 0 ? 3 : innerRowIndex == 2 ? 4 : 0;
+        int joint = innerRowIndex == 0 ? 3 : innerRowIndex == 1 ? 4 : 0;
         string left = openWest
             ? innerRowIndex switch
             {
                 0 => HallJoint(t, '┘', joint),
-                1 => " ",
-                2 => HallJoint(t, '┐', joint),
+                1 => HallJoint(t, '┐', joint),
                 _ => "│",
             }
             : "│";
@@ -436,8 +458,7 @@ public static class AdventureLayout
             ? innerRowIndex switch
             {
                 0 => HallJoint(t, '└', joint),
-                1 => " ",
-                2 => HallJoint(t, '┌', joint),
+                1 => HallJoint(t, '┌', joint),
                 _ => "│",
             }
             : "│";
@@ -447,9 +468,9 @@ public static class AdventureLayout
     /// <summary>
     /// Pads <paramref name="label"/> to <paramref name="inner"/> columns.
     /// When ANSI is on, a marker asks the pixel host to center the ink in that box.
-    /// A two-line name also shifts up half a row: three text rows cannot hold two lines on center.
+    /// <paramref name="dyMilli"/> shifts the ink by that many thousandths of a row.
     /// </summary>
-    private static string CenteredLabel(ITerminal t, string label, int inner, bool raisePair)
+    private static string CenteredLabel(ITerminal t, string label, int inner, int dyMilli)
     {
         if (label.Length > inner)
             label = label[..inner];
@@ -458,10 +479,7 @@ public static class AdventureLayout
         int left = pad / 2;
         string text = label;
         if (t.UseAnsi)
-        {
-            int dyMilli = raisePair ? -500 : 0;
             text = $"\x1b[210;{left};{inner};{dyMilli};{label.Length}m{label}\x1b[211m";
-        }
 
         return new string(' ', left) + text + new string(' ', pad - left);
     }
@@ -515,11 +533,12 @@ public static class AdventureLayout
         bool s = HasExit(room, 's');
         bool w = HasExit(room, 'w');
 
+        const int innerRowCount = 2;
         var titleLines = WrapText(room.Name, Math.Max(1, inner));
-        if (titleLines.Count > 3)
+        if (titleLines.Count > innerRowCount)
         {
-            titleLines = titleLines.Take(3).ToList();
-            titleLines[2] = Truncate(titleLines[2], Math.Max(1, inner));
+            titleLines = titleLines.Take(innerRowCount).ToList();
+            titleLines[^1] = WithEllipsis(titleLines[^1], Math.Max(1, inner));
         }
 
         for (int i = 0; i < titleLines.Count; i++)
@@ -530,29 +549,24 @@ public static class AdventureLayout
         string bottom = BuildHorizontalWall(t, '└', '┘', inner, hasNorthSouthDoor: s, uniformHalls: uniformHalls);
 
         string blankInner = new string(' ', inner);
-        var innerRows = new List<string>(capacity: 3);
+        var innerRows = new List<string>(capacity: innerRowCount);
 
-        int titleCount = Math.Clamp(titleLines.Count, 1, 3);
-        int startRow = (3 - titleCount + 1) / 2;
+        int titleCount = Math.Clamp(titleLines.Count, 1, innerRowCount);
+        // One line sits between the two rows. Two lines fill them.
+        int dyMilli = titleCount == 1 ? 500 : 0;
         int titleLineIndex = 0;
-        for (int r = 0; r < 3; r++)
+        for (int r = 0; r < innerRowCount; r++)
         {
-            bool isTitleRow = r >= startRow && r < startRow + titleCount;
-            string body = isTitleRow
-                ? CenteredLabel(t, titleLines[titleLineIndex++], inner, titleCount == 2)
+            string body = r < titleCount
+                ? CenteredLabel(t, titleLines[titleLineIndex++], inner, dyMilli)
                 : blankInner;
 
-            innerRows.Add(BuildSideWallLine(t, body, inner, w, e, innerRowIndex: r, uniformHalls));
+            innerRows.Add(BuildSideWallLine(t, body, w, e, r));
         }
 
-        var plain = new[]
-        {
-            top,
-            innerRows[0],
-            innerRows[1],
-            innerRows[2],
-            bottom,
-        };
+        var plain = new List<string>(capacity: innerRowCount + 2) { top };
+        plain.AddRange(innerRows);
+        plain.Add(bottom);
 
         int tier = EncounterDifficulty.Of(room);
         return plain.Select(line => t.RoomThreat(line, tier, isCurrentRoom)).ToArray();
@@ -570,7 +584,7 @@ public static class AdventureLayout
     /// <summary>Right-column rows after this mark stay on the text grid. Keeps the mini-map on the bottom row.</summary>
     public const string GridSnapMark = "\x1b[215m";
 
-    /// <summary>Draw this right-column row one line higher, as a block, so the compass stays put while halls scroll by.</summary>
+    /// <summary>Draw this right-column row half a line higher, so the compass stays put and leaves a small gap under the room.</summary>
     public const string LiftRowMark = "\x1b[217m";
 
     /// <summary>
@@ -712,8 +726,9 @@ public static class AdventureLayout
         (int slide, double fraction) = SplitCell(slideF);
         int step = eastward ? slide : steps - slide;
         string[] frame = BuildRoomTravelFrame(from, to, direction, step, outerWidth);
+        // A zero offset draws the card one line at a time. Swapping that with the room image makes the map jump.
         if (fraction <= 0)
-            return new RoomTravelMotion { Lines = frame };
+            fraction = RoomImageHold;
 
         string[] west = eastward ? from : to;
         string[] east = eastward ? to : from;
@@ -741,14 +756,14 @@ public static class AdventureLayout
         int steps,
         int outerWidth)
     {
-        double posF = direction == 'n' ? steps - traveled : traveled;
+        string[] strip = NorthSouthStrip(from, to, direction);
+        // Halls are half a row tall. Equal time per row makes the map surge, then drag, which reads as a wobble.
+        double posF = PixelPosition(strip, direction, traveled, steps);
         (int pos, double fraction) = SplitCell(posF);
         int step = direction == 'n' ? steps - pos : pos;
         string[] frame = BuildRoomTravelFrame(from, to, direction, step, outerWidth);
         if (fraction <= 0)
-            return new RoomTravelMotion { Lines = frame };
-
-        string[] strip = NorthSouthStrip(from, to, direction);
+            fraction = RoomImageHold;
         int overflowAt = pos + frame.Length;
         string row = overflowAt >= 0 && overflowAt < strip.Length ? strip[overflowAt] ?? "" : "";
         return new RoomTravelMotion
@@ -758,6 +773,41 @@ public static class AdventureLayout
             OverflowRow = row,
         };
     }
+
+    /// <summary>Keeps a mid-walk frame on the room image when the cell fraction is exactly zero.</summary>
+    private const double RoomImageHold = 0.0001;
+
+    /// <summary>
+    /// Strip position for a walk, measured so each row takes time proportional to its height.
+    /// North runs from the end of the strip back to the start.
+    /// </summary>
+    private static double PixelPosition(string[] strip, char direction, double traveled, int steps)
+    {
+        int n = Math.Min(steps, strip.Length);
+        double total = 0;
+        for (int i = 0; i < n; i++)
+            total += RowWeight(strip[i]);
+
+        if (n <= 0 || total <= 0)
+            return direction == 'n' ? steps - traveled : traveled;
+
+        double progress = traveled / steps;
+        double target = direction == 'n' ? (1 - progress) * total : progress * total;
+        double acc = 0;
+        for (int i = 0; i < n; i++)
+        {
+            double h = RowWeight(strip[i]);
+            if (acc + h >= target - 1e-9)
+                return i + (h > 0 ? (target - acc) / h : 0);
+
+            acc += h;
+        }
+
+        return n;
+    }
+
+    private static double RowWeight(string? line) =>
+        line != null && line.Contains(HalfRowMark, StringComparison.Ordinal) ? 0.5 : 1;
 
     private static (int whole, double fraction) SplitCell(double cells)
     {
@@ -1047,7 +1097,7 @@ public static class AdventureLayout
     }
 
     /// <summary>Lines in <see cref="BuildRoomPanel"/>.</summary>
-    public const int RoomPanelRows = 5;
+    public const int RoomPanelRows = 4;
 
     /// <summary>Lines in <see cref="BuildCompassPanel"/>.</summary>
     public const int CompassRows = 5;

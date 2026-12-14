@@ -21,9 +21,9 @@ public static class FightMonsterPortraitPanelBuilder
         string[] fitted = AdventureLayout.FitPortraitCardInnerLines(terminal, raw, inner);
         string[] cells = AdventureLayout.BuildPortraitPanelCells(terminal, fitted, inner);
         int artLineCount = monsterImages.Lines(monster.Id).Count();
-        int contentLines = 5 + artLineCount;
+        int contentLines = 4 + artLineCount;
         int topPad = Math.Max(0, (AdventureLayout.PortraitCardInnerLineCount - contentLines) / 2);
-        int artStartInCells = topPad + 2;
+        int artStartInCells = topPad + 1;
         if (deathCrossPortraitArtRows > 0 && cells.Length > artStartInCells)
             ApplyDeathCrossOverlay(terminal, cells, artStartInCells, deathCrossPortraitArtRows, inner);
         return AdventureLayout.WrapThinBoxAroundInnerRows(terminal, cells, outer);
@@ -38,12 +38,11 @@ public static class FightMonsterPortraitPanelBuilder
         int innerWidth)
     {
         int shown = Math.Max(0, currentHp);
-        string hpLine = AdventureLayout.CenterVisual(terminal, terminal.Combat($"{shown}/{monster.HitPoints} HP"), innerWidth);
         string barLine = AdventureLayout.CenterVisual(
             terminal,
             AdventureLayout.BuildHealthBar(terminal, shown, monster.HitPoints),
             innerWidth);
-        var lines = new List<string> { hpLine, barLine };
+        var lines = new List<string> { barLine };
         lines.AddRange(monsterImages.Lines(monster.Id).Select(line => StyleMonsterPortraitLine(terminal, line, silhouetteArt)));
         lines.Add("");
         lines.Add(AdventureLayout.CenterVisual(terminal, terminal.Combat(monster.Name), innerWidth));

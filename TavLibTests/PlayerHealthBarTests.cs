@@ -14,7 +14,7 @@ public class PlayerHealthBarTests
 
         string bar = AdventureLayout.BuildHealthBar(terminal, 5, 6);
 
-        terminal.StripAnsi(bar).ShouldBe("████████████");
+        terminal.StripAnsi(bar).ShouldBe("██HP: 5/6███");
     }
 
     [Fact]
@@ -32,7 +32,8 @@ public class PlayerHealthBarTests
         string plain = terminal.StripAnsi(row);
 
         plain.ShouldStartWith("== Adventure Game ==");
-        plain.ShouldContain("████████████ HP: 5/6");
+        plain.ShouldContain("██HP: 5/6███");
+        plain.ShouldNotContain("███ HP:");
         plain.ShouldContain("Gold:");
         plain.TrimEnd().ShouldEndWith("Armor 3");
         plain.IndexOf("== Adventure Game ==", StringComparison.Ordinal)
