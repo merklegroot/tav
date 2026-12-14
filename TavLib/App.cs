@@ -421,15 +421,8 @@ public class App(
 
         int panelX = AdventureLayout.RightPanelStartX;
         int screenTop = AdventureLayout.AdventureBodyStartRow;
-        string restore = "";
-        if (motion.OffsetRows > 0 && motion.OverflowRow.Length > 0)
-        {
-            string overflow = motion.OverflowRow;
-            if (restoreOverflowLine.Contains(AdventureLayout.LiftRowMark, StringComparison.Ordinal))
-                overflow = AdventureLayout.LiftRowMark + overflow;
-            buffer.DrawText(panelX, screenTop + panelRows, overflow);
-            restore = restoreOverflowLine;
-        }
+        string overflow = motion.OffsetRows > 0 ? motion.OverflowRow : "";
+        string restore = motion.OffsetRows > 0 ? restoreOverflowLine : "";
 
         if (motion.OffsetColumns > 0)
         {
@@ -450,7 +443,8 @@ public class App(
             panelX,
             AdventureLayout.MapPanelOuterWidth,
             motion.OffsetColumns,
-            restore);
+            restore,
+            overflow);
     }
 
     private void ClearSmoothScroll()

@@ -276,7 +276,12 @@ public static class MiniMap
         if (onLink && linkRoom is not null)
             return t.RoomHere(HereMark.ToString(), EncounterDifficulty.Of(linkRoom));
 
-        return t.Muted(glyph.ToString());
+        plot.Cells.TryGetValue((x0, y0), out Room? fromRoom);
+        plot.Cells.TryGetValue((x1, y1), out Room? toRoom);
+        if (fromRoom is null || toRoom is null)
+            return " ";
+
+        return AdventureLayout.SplitHallGlyph(t, glyph, EncounterDifficulty.Of(fromRoom), EncounterDifficulty.Of(toRoom));
     }
 
     /// <summary>True when the room at <paramref name="x0"/>,<paramref name="y0"/> exits <paramref name="forward"/> into its neighbor, or the neighbor exits <paramref name="back"/>.</summary>

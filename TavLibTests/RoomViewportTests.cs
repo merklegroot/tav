@@ -36,9 +36,9 @@ public class RoomViewportTests
         Assert.Contains("\x1b[210;2;12;-500;8mEntrance\x1b[211m", lines[5], StringComparison.Ordinal);
         Assert.Contains("\x1b[32m", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("\x1b[1m", lines[0], StringComparison.Ordinal);
-        Assert.StartsWith("\x1b[36m┐", lines[2], StringComparison.Ordinal);
+        Assert.StartsWith("\x1b[36m\x1b[219;1m┐", lines[2], StringComparison.Ordinal);
         Assert.Contains("\x1b[1m\x1b[32m", lines[2], StringComparison.Ordinal);
-        Assert.EndsWith("\x1b[32m┌\x1b[0m", lines[2], StringComparison.Ordinal);
+        Assert.EndsWith("\x1b[32m\x1b[219;1m┌\x1b[0m", lines[2], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -97,6 +97,8 @@ public class RoomViewportTests
 
         Assert.Contains("┐ ┌", terminal.StripAnsi(open[0]), StringComparison.Ordinal);
         Assert.Contains("┘ └", terminal.StripAnsi(open[2]), StringComparison.Ordinal);
+        Assert.Contains("\x1b[91m\x1b[218m\x1b[93m│", open[1], StringComparison.Ordinal);
+        Assert.Contains("\x1b[93m\x1b[218m\x1b[32m│", open[7], StringComparison.Ordinal);
         Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', open)));
 
         Assert.Contains("┐ ┌", terminal.StripAnsi(barred[0]), StringComparison.Ordinal);

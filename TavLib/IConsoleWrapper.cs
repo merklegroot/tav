@@ -65,7 +65,8 @@ public interface IConsoleWrapper
         int firstColumn,
         int columnCount,
         double offsetColumns,
-        string? restoreOverflowLine = null)
+        string? restoreOverflowLine = null,
+        string? overflowLine = null)
     {
     }
 

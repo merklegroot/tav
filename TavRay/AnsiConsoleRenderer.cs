@@ -24,6 +24,9 @@ public struct SmoothScrollRegion
     /// <summary>Redraw this text on the overflow row after the shift clears it. Keeps the compass letter under a scrolling room.</summary>
     public string RestoreOverflowLine { get; init; }
 
+    /// <summary>Next room-card row, drawn under the compass letter instead of replacing it.</summary>
+    public string OverflowLine { get; init; }
+
     public readonly bool IsActive => RowCount > 0 && ColumnCount > 0 && (OffsetRows > 0f || OffsetColumns > 0f);
 }
 
@@ -101,8 +104,18 @@ internal static class AnsiConsoleRenderer
                 runningSlack += 0.5f;
         }
 
-        bool Hits(SmoothScrollRegion region, int li) =>
-            region.IsActive && li >= region.FirstRow && li <= region.FirstRow + region.RowCount;
+        bool Hits(SmoothScrollRegion region, int li)
+        {
+            if (!region.IsActive || li < region.FirstRow)
+                return false;
+
+            // The extra row is the mini-map frame sliding under its border. A compass letter on that
+            // row stays put; its incoming room text is drawn separately.
+            int last = region.FirstRow + region.RowCount - 1;
+            if (region.OffsetRows > 0f && string.IsNullOrEmpty(region.RestoreOverflowLine))
+                last++;
+            return li <= last;
+        }
 
         bool RegionPacked(SmoothScrollRegion region)
         {
@@ -121,6 +134,14 @@ internal static class AnsiConsoleRenderer
 
         float SlotOf(int li) =>
             li >= 0 && li < lines.Length && halfRow[li] ? lineHeight * 0.5f : lineHeight;
+
+        float ShiftY(SmoothScrollRegion region, int overflow, bool packedRegion)
+        {
+            if (!string.IsNullOrEmpty(region.OverflowLine)
+                && region.OverflowLine.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal))
+                return region.OffsetRows * lineHeight * 0.5f;
+            return region.OffsetRows * (packedRegion ? SlotOf(overflow) : lineHeight);
+        }
 
         for (int li = startLine; li < lines.Length; li++)
         {
@@ -162,7 +183,7 @@ internal static class AnsiConsoleRenderer
             int colEnd = colStart + region.ColumnCount + (pinFrame ? 0 : 1);
             bool packedRegion = RegionPacked(region);
             int overflow = region.FirstRow + region.RowCount;
-            float shiftY = region.OffsetRows * (packedRegion ? SlotOf(overflow) : lineHeight);
+            float shiftY = ShiftY(region, overflow, packedRegion);
             float shiftX = region.OffsetColumns * cellWidth;
             float regionLeft = contentArea.X + colStart * cellWidth;
             float drawY = packedRegion ? TopOf(li) : y;
@@ -227,26 +248,40 @@ internal static class AnsiConsoleRenderer
                 }
             }
 
-            if (regionLast >= startLine && regionLast < lines.Length)
+            if (region.OffsetRows > 0f && regionLast >= startLine && regionLast < lines.Length)
             {
                 float y = RowY(regionLast);
                 if (y + lineHeight <= bottom && pinFrame)
                     DrawPinnedFrameBottom(font, contentArea, colStart, region.ColumnCount, y, fontSize, spacing, cellWidth, lineHeight);
-                else if (y + lineHeight <= bottom)
+                else if (y + lineHeight <= bottom && string.IsNullOrEmpty(region.RestoreOverflowLine))
                 {
                     bool packed = RegionPacked(region);
                     float clearY = packed ? TopOf(regionLast) : y;
                     float clearH = packed ? SlotOf(regionLast) : lineHeight;
                     Raylib.DrawRectangleRec(new Rectangle(regionLeft, clearY, regionWidth + cellWidth, clearH), Background);
-                    if (!string.IsNullOrEmpty(region.RestoreOverflowLine))
+                }
+                else if (y + lineHeight <= bottom && !string.IsNullOrEmpty(region.OverflowLine))
+                {
+                    bool packed = RegionPacked(region);
+                    float clearY = packed ? TopOf(regionLast) : y;
+                    float shift = ShiftY(region, regionLast, packed);
+                    if (shift > 0.5f)
                     {
+                        bool half = region.OverflowLine.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal);
+                        int clipX = (int)MathF.Floor(regionLeft);
+                        int clipY = (int)MathF.Floor(clearY - shift);
+                        int clipW = Math.Max(1, (int)MathF.Ceiling(regionWidth));
+                        int clipH = Math.Max(1, (int)MathF.Ceiling(clearY) - clipY);
+                        Raylib.BeginScissorMode(clipX, clipY, clipW, clipH);
                         DrawLine(
                             font,
-                            region.RestoreOverflowLine,
-                            new Vector2(regionLeft, clearY),
+                            region.OverflowLine,
+                            new Vector2(regionLeft, clearY - shift),
                             fontSize,
                             spacing,
-                            contentArea);
+                            contentArea,
+                            half ? lineHeight * 0.5f : 0f);
+                        Raylib.EndScissorMode();
                     }
                 }
             }
@@ -465,6 +500,9 @@ internal static class AnsiConsoleRenderer
         float labelDx = 0f;
         float labelDy = 0f;
         int labelLeft = 0;
+        bool splitHall = false;
+        Color splitFrom = default;
+        int hallJoint = 0;
         int i = 0;
         while (i < line.Length)
         {
@@ -484,8 +522,26 @@ internal static class AnsiConsoleRenderer
                     continue;
                 }
 
+                if (final == 'm' && paramSpan.SequenceEqual("218".AsSpan()))
+                {
+                    splitHall = true;
+                    splitFrom = fg;
+                    continue;
+                }
+
+                if (final == 'm' && paramSpan.StartsWith("219;".AsSpan()) && paramSpan.Length >= 5
+                    && paramSpan[4] is >= '1' and <= '4')
+                {
+                    hallJoint = paramSpan[4] - '0';
+                    continue;
+                }
+
                 if (final == 'm')
+                {
+                    if (paramSpan.Length == 0 || paramSpan.SequenceEqual("0".AsSpan()))
+                        hallJoint = 0;
                     ApplySgr(paramSpan, ref fg, ref dim, ref fadeMilli);
+                }
 
                 continue;
             }
@@ -497,14 +553,28 @@ internal static class AnsiConsoleRenderer
             float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
             float drawX = x + (labelLeft > 0 ? labelDx : 0f);
             float drawY = y + (labelLeft > 0 ? labelDy : 0f);
-            if (barHeight > 0f && ch == '│')
+            if (IsRoomBorder(ch))
             {
-                float barW = MathF.Max(1f, MathF.Round(glyphWidth / 8f));
-                float left = drawX + (glyphWidth - barW) / 2f;
-                float top = MathF.Max(drawY, clip.Y);
-                float barBottom = MathF.Min(drawY + barHeight, clip.Y + clip.Height);
-                if (barBottom > top && left + barW > clip.X && left < clip.X + clip.Width)
-                    Raylib.DrawRectangleRec(new Rectangle(left, top, barW, barBottom - top), drawColor);
+                bool split = splitHall && ch is '│' or '─';
+                Color start = split
+                    ? FadeTowardBackground(dim ? DimColor(splitFrom) : splitFrom, fadeMilli)
+                    : drawColor;
+                DrawRoomBorder(
+                    font,
+                    ch,
+                    drawX,
+                    drawY,
+                    glyphWidth,
+                    fontSize,
+                    spacing,
+                    barHeight,
+                    start,
+                    split ? drawColor : null,
+                    hallJoint,
+                    clip);
+                splitHall = false;
+                if (hallJoint is 3 or 4)
+                    hallJoint = 0;
             }
             else if (ch == FullBlockCodepoint)
                 DrawFullBlock(font, drawX, drawY, fontSize, spacing, drawColor, clip);
@@ -518,9 +588,142 @@ internal static class AnsiConsoleRenderer
             if (labelLeft > 0)
                 labelLeft--;
 
+            splitHall = false;
+            if (!IsRoomBorder(ch) && hallJoint is 3 or 4)
+                hallJoint = 0;
             x += glyphWidth;
             i += adv;
         }
+    }
+
+    /// <summary>Light box edges of a room. Drawn as strokes so a hallway continues the door jamb instead of the font's stem.</summary>
+    private static bool IsRoomBorder(int ch) =>
+        ch is '─' or '│' or '┌' or '┐' or '└' or '┘';
+
+    /// <summary>
+    /// Room walls and the corridor between them share one pixel-snapped stem.
+    /// Anonymous Pro draws that stem a pixel left of the cell center, which jogged the hallway.
+    /// A vertical bar splits top then bottom when <paramref name="second"/> is set; a horizontal bar splits left then right.
+    /// </summary>
+    private static void DrawRoomBorder(
+        Font font,
+        int ch,
+        float drawX,
+        float drawY,
+        float cellW,
+        float fontSize,
+        float spacing,
+        float barHeight,
+        Color first,
+        Color? second,
+        int hallJoint,
+        Rectangle clip)
+    {
+        float lineH = MeasureCellHeight(font, fontSize, spacing);
+        float slotH = barHeight > 0f ? barHeight : lineH;
+        float thickness = MathF.Max(1f, MathF.Round(cellW / 8f));
+        float left = MathF.Round(drawX);
+        float right = MathF.Round(drawX + cellW);
+        float top = MathF.Round(drawY);
+        float bottom = MathF.Round(drawY + slotH);
+        if (right <= left)
+            right = left + thickness;
+        if (bottom <= top)
+            bottom = top + thickness;
+
+        float stemX = left + MathF.Floor((right - left - thickness) / 2f);
+        float stemY = top + MathF.Floor((bottom - top - thickness) / 2f);
+        float span = Math.Max(0f, bottom - top - thickness);
+        if (hallJoint == 1)
+            stemY = top;
+        else if (hallJoint == 2)
+            stemY = top + span;
+        else if (hallJoint == 3)
+            stemY = top + Math.Clamp(MathF.Round(1.5f * lineH - cellW), 0f, span);
+        else if (hallJoint == 4)
+            stemY = top + Math.Clamp(MathF.Round(cellW - 0.5f * lineH), 0f, span);
+
+        if (ch == '│')
+        {
+            float y0 = top;
+            float h = bottom - top;
+            // A hallway stroke is one column long, same as a horizontal corridor. A wall still fills its row.
+            if (second is not null)
+            {
+                h = MathF.Max(thickness, cellW);
+                y0 = MathF.Round(top + (bottom - top - h) / 2f);
+            }
+
+            FillStem(stemX, y0, thickness, h, first, second, verticalSplit: true, clip);
+            return;
+        }
+
+        if (ch == '─')
+        {
+            FillStem(left, stemY, right - left, thickness, first, second, verticalSplit: false, clip);
+            return;
+        }
+
+        bool north = ch is '└' or '┘';
+        bool south = ch is '┌' or '┐';
+        bool west = ch is '┐' or '┘';
+        bool east = ch is '┌' or '└';
+        if (north)
+            FillStem(stemX, top, thickness, stemY + thickness - top, first, null, verticalSplit: false, clip);
+        if (south)
+            FillStem(stemX, stemY, thickness, bottom - stemY, first, null, verticalSplit: false, clip);
+        if (west)
+            FillStem(left, stemY, stemX + thickness - left, thickness, first, null, verticalSplit: false, clip);
+        if (east)
+            FillStem(stemX, stemY, right - stemX, thickness, first, null, verticalSplit: false, clip);
+    }
+
+    /// <summary>One stroke. When <paramref name="second"/> is set, the stroke changes color at its midpoint.</summary>
+    private static void FillStem(
+        float x,
+        float y,
+        float w,
+        float h,
+        Color first,
+        Color? second,
+        bool verticalSplit,
+        Rectangle clip)
+    {
+        if (w <= 0f || h <= 0f)
+            return;
+
+        if (second is not Color other)
+        {
+            FillClipped(x, y, w, h, first, clip);
+            return;
+        }
+
+        if (verticalSplit)
+        {
+            float mid = y + MathF.Floor(h / 2f);
+            FillClipped(x, y, w, mid - y, first, clip);
+            FillClipped(x, mid, w, y + h - mid, other, clip);
+            return;
+        }
+
+        float midX = x + MathF.Floor(w / 2f);
+        FillClipped(x, y, midX - x, h, first, clip);
+        FillClipped(midX, y, x + w - midX, h, other, clip);
+    }
+
+    private static void FillClipped(float x, float y, float w, float h, Color color, Rectangle clip)
+    {
+        if (w <= 0f || h <= 0f)
+            return;
+
+        float x0 = MathF.Max(x, clip.X);
+        float y0 = MathF.Max(y, clip.Y);
+        float x1 = MathF.Min(x + w, clip.X + clip.Width);
+        float y1 = MathF.Min(y + h, clip.Y + clip.Height);
+        if (x1 <= x0 || y1 <= y0)
+            return;
+
+        Raylib.DrawRectangleRec(new Rectangle(x0, y0, x1 - x0, y1 - y0), color);
     }
 
     /// <summary>

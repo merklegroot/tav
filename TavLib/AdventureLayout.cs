@@ -358,22 +358,45 @@ public static class AdventureLayout
         char rightCorner,
         int innerWidth,
         bool hasNorthSouthDoor,
-        bool locked = false)
+        bool locked = false,
+        bool uniformHalls = false)
     {
+        string wall;
         if (!hasNorthSouthDoor || innerWidth < 3)
-            return leftCorner + new string('─', innerWidth) + rightCorner;
+            wall = leftCorner + new string('─', innerWidth) + rightCorner;
+        else
+        {
+            int dashTotal = innerWidth - 3;
+            int leftDashes = dashTotal / 2;
+            int rightDashes = dashTotal - leftDashes;
+            bool northDoor = leftCorner == '┌' && rightCorner == '┐';
+            string opening = locked ? LockMark(t) : " ";
+            string gap = northDoor ? $"┘{opening}└" : $"┐{opening}┌";
+            wall = leftCorner
+                   + new string('─', leftDashes)
+                   + gap
+                   + new string('─', rightDashes)
+                   + rightCorner;
+        }
 
-        int dashTotal = innerWidth - 3;
-        int leftDashes = dashTotal / 2;
-        int rightDashes = dashTotal - leftDashes;
-        bool northDoor = leftCorner == '┌' && rightCorner == '┐';
-        string opening = locked ? LockMark(t) : " ";
-        string gap = northDoor ? $"┘{opening}└" : $"┐{opening}┌";
-        return leftCorner
-               + new string('─', leftDashes)
-               + gap
-               + new string('─', rightDashes)
-               + rightCorner;
+        // The whole wall sits on the outer edge, so the corridor beyond it is one column long.
+        if (!uniformHalls || !t.UseAnsi)
+            return wall;
+
+        int joint = leftCorner == '┌' ? 1 : 2;
+        return $"\x1b[219;{joint}m" + wall;
+    }
+
+    /// <summary>
+    /// Asks the pixel host to place this door joint so every hallway matches.
+    /// 1 top edge, 2 bottom edge, 3 side jamb above the opening, 4 side jamb below it.
+    /// </summary>
+    private static string HallJoint(ITerminal t, char ch, int joint)
+    {
+        if (!t.UseAnsi || joint == 0)
+            return ch.ToString();
+
+        return $"\x1b[219;{joint}m{ch}";
     }
 
     /// <summary>
@@ -391,30 +414,33 @@ public static class AdventureLayout
 
     /// <summary>Inner rows: │ walls; west <c>┘/┐</c>, east <c>└/┌</c> jambs with an open middle row (see README).</summary>
     private static string BuildSideWallLine(
+        ITerminal t,
         string paddedBody,
         int inner,
         bool openWest,
         bool openEast,
-        int innerRowIndex)
+        int innerRowIndex,
+        bool uniformHalls)
     {
-        char left = openWest
+        int joint = !uniformHalls ? 0 : innerRowIndex == 0 ? 3 : innerRowIndex == 2 ? 4 : 0;
+        string left = openWest
             ? innerRowIndex switch
             {
-                0 => '┘',
-                1 => ' ',
-                2 => '┐',
-                _ => '│',
+                0 => HallJoint(t, '┘', joint),
+                1 => " ",
+                2 => HallJoint(t, '┐', joint),
+                _ => "│",
             }
-            : '│';
-        char right = openEast
+            : "│";
+        string right = openEast
             ? innerRowIndex switch
             {
-                0 => '└',
-                1 => ' ',
-                2 => '┌',
-                _ => '│',
+                0 => HallJoint(t, '└', joint),
+                1 => " ",
+                2 => HallJoint(t, '┌', joint),
+                _ => "│",
             }
-            : '│';
+            : "│";
         return left + paddedBody + right;
     }
 
@@ -440,6 +466,28 @@ public static class AdventureLayout
         return new string(' ', left) + text + new string(' ', pad - left);
     }
 
+    /// <summary>
+    /// One hall glyph. The half toward the first room uses <paramref name="fromTier"/>; the other half uses <paramref name="toTier"/>.
+    /// A vertical bar splits top then bottom. A horizontal bar splits left then right.
+    /// </summary>
+    public static string SplitHallGlyph(ITerminal t, char glyph, int fromTier, int toTier)
+    {
+        if (!t.UseAnsi)
+            return glyph.ToString();
+
+        return ThreatOpen(t, fromTier) + HallSplitMark + ThreatOpen(t, toTier) + glyph + t.Reset;
+    }
+
+    private static string ThreatOpen(ITerminal t, int tier)
+    {
+        string wrapped = t.RoomThreat("│", tier, emphasize: false);
+        int at = wrapped.IndexOf('│');
+        if (at <= 0)
+            return "";
+
+        return wrapped[..at];
+    }
+
     /// <summary>One horizontal row of an N–S corridor between stacked room panels (full <paramref name="outerWidth"/>); walls <c>│</c> sit beside the center with one space between.</summary>
     public static string BuildHallwayConnectorRow(ITerminal t, int outerWidth)
     {
@@ -457,7 +505,8 @@ public static class AdventureLayout
         Room room,
         int outerWidth,
         bool isCurrentRoom = false,
-        bool throneRoomOpen = true)
+        bool throneRoomOpen = true,
+        bool uniformHalls = false)
     {
         int inner = outerWidth - 2;
 
@@ -476,8 +525,9 @@ public static class AdventureLayout
         for (int i = 0; i < titleLines.Count; i++)
             titleLines[i] = Truncate(titleLines[i], Math.Max(1, inner));
 
-        string top = BuildHorizontalWall(t, '┌', '┐', inner, hasNorthSouthDoor: n, locked: ThroneDoor.Blocks(room, 'n', throneRoomOpen));
-        string bottom = BuildHorizontalWall(t, '└', '┘', inner, hasNorthSouthDoor: s);
+        string top = BuildHorizontalWall(
+            t, '┌', '┐', inner, hasNorthSouthDoor: n, locked: ThroneDoor.Blocks(room, 'n', throneRoomOpen), uniformHalls: uniformHalls);
+        string bottom = BuildHorizontalWall(t, '└', '┘', inner, hasNorthSouthDoor: s, uniformHalls: uniformHalls);
 
         string blankInner = new string(' ', inner);
         var innerRows = new List<string>(capacity: 3);
@@ -492,7 +542,7 @@ public static class AdventureLayout
                 ? CenteredLabel(t, titleLines[titleLineIndex++], inner, titleCount == 2)
                 : blankInner;
 
-            innerRows.Add(BuildSideWallLine(body, inner, w, e, innerRowIndex: r));
+            innerRows.Add(BuildSideWallLine(t, body, inner, w, e, innerRowIndex: r, uniformHalls));
         }
 
         var plain = new[]
@@ -523,6 +573,12 @@ public static class AdventureLayout
     /// <summary>Draw this right-column row one line higher, as a block, so the compass stays put while halls scroll by.</summary>
     public const string LiftRowMark = "\x1b[217m";
 
+    /// <summary>
+    /// The next hall glyph is two colors. The color already in effect is the end toward the first room
+    /// (top of a vertical bar, left of a horizontal bar). The color that follows is the other end.
+    /// </summary>
+    public const string HallSplitMark = "\x1b[218m";
+
     /// <summary>Room card, a hall, and a peek row above and below.</summary>
     public const int MainViewRoomViewportRows = RoomPanelRows + (RoomNeighborPeekRows + RoomHallRows) * 2;
 
@@ -542,7 +598,8 @@ public static class AdventureLayout
 
         int cardWidth = outerWidth - 2;
         int margin = 1;
-        string[] card = BuildRoomPanel(t, room, cardWidth, isCurrentRoom: true, throneRoomOpen: throneRoomOpen);
+        string[] card = BuildRoomPanel(
+            t, room, cardWidth, isCurrentRoom: true, throneRoomOpen: throneRoomOpen, uniformHalls: true);
         Room? northRoom = ExitRoom(room, allRooms, 'n');
         Room? southRoom = ExitRoom(room, allRooms, 's');
         Room? westRoom = ExitRoom(room, allRooms, 'w');
@@ -552,14 +609,19 @@ public static class AdventureLayout
         string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen);
         string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen);
 
-        string Hall(bool open)
+        string Hall(Room? other, bool otherIsAbove)
         {
             string row;
-            if (!open)
+            if (other is null)
                 row = new string(' ', outerWidth);
             else
             {
-                string centered = CenterVisual(t, t.Muted("│ │"), cardWidth);
+                int here = EncounterDifficulty.Of(room);
+                int there = EncounterDifficulty.Of(other);
+                int fromTier = otherIsAbove ? there : here;
+                int toTier = otherIsAbove ? here : there;
+                string pipe = SplitHallGlyph(t, '│', fromTier, toTier);
+                string centered = CenterVisual(t, pipe + " " + pipe, cardWidth);
                 row = PadRightVisual(t, new string(' ', margin) + centered, outerWidth);
             }
 
@@ -572,7 +634,7 @@ public static class AdventureLayout
         int top = RoomNeighborPeekRows + RoomHallRows;
         var lines = new string[card.Length + top + RoomHallRows + RoomNeighborPeekRows];
         lines[0] = NorthSouthPeek(t, north, north is null ? -1 : north.Length - 1, margin, outerWidth);
-        lines[1] = Hall(northRoom is not null);
+        lines[1] = Hall(northRoom, otherIsAbove: true);
         for (int row = 0; row < card.Length; row++)
         {
             string westEdge = FacingEdge(t, westRoom, west, row, takeLastColumn: true);
@@ -580,7 +642,7 @@ public static class AdventureLayout
             lines[top + row] = PadRightVisual(t, westEdge + card[row] + eastEdge, outerWidth);
         }
 
-        lines[top + card.Length] = Hall(southRoom is not null);
+        lines[top + card.Length] = Hall(southRoom, otherIsAbove: false);
         lines[^1] = NorthSouthPeek(t, south, 0, margin, outerWidth);
         return lines;
     }
@@ -867,7 +929,8 @@ public static class AdventureLayout
         if (neighbor is null)
             return null;
 
-        return BuildRoomPanel(t, neighbor, cardWidth, isCurrentRoom: false, throneRoomOpen: throneRoomOpen);
+        return BuildRoomPanel(
+            t, neighbor, cardWidth, isCurrentRoom: false, throneRoomOpen: throneRoomOpen, uniformHalls: true);
     }
 
     private static string NorthSouthPeek(ITerminal t, string[]? panel, int row, int margin, int outerWidth)
@@ -883,12 +946,52 @@ public static class AdventureLayout
         if (neighbor is null || panel is null || row < 0 || row >= panel.Length)
             return " ";
 
-        string plain = t.StripAnsi(panel[row]);
-        if (plain.Length == 0)
+        string piece = EdgeColumn(panel[row], takeLastColumn);
+        if (piece.Length == 0)
             return " ";
 
-        char glyph = takeLastColumn ? plain[^1] : plain[0];
-        return t.RoomThreat(glyph.ToString(), EncounterDifficulty.Of(neighbor), emphasize: false);
+        return t.RoomThreat(piece, EncounterDifficulty.Of(neighbor), emphasize: false);
+    }
+
+    /// <summary>First or last visible column, keeping a hallway-joint mark that sits on that glyph.</summary>
+    private static string EdgeColumn(string line, bool fromEnd)
+    {
+        string last = "";
+        string sticky = "";
+        string pending = "";
+        for (int i = 0; i < line.Length;)
+        {
+            if (line[i] == '\x1b' && i + 1 < line.Length && line[i + 1] == '[')
+            {
+                int start = i;
+                i += 2;
+                while (i < line.Length && line[i] != 'm')
+                    i++;
+                if (i >= line.Length)
+                    break;
+
+                i++;
+                string seq = line[start..i];
+                if (seq is "\x1b[219;1m" or "\x1b[219;2m")
+                    sticky = seq;
+                else if (seq.StartsWith("\x1b[219;", StringComparison.Ordinal))
+                    pending = seq;
+                else if (seq is "\x1b[0m" or "\x1b[m")
+                    sticky = "";
+                continue;
+            }
+
+            int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
+            string mark = pending.Length > 0 ? pending : sticky;
+            last = mark + line.Substring(i, adv);
+            if (!fromEnd)
+                return last;
+
+            pending = "";
+            i += adv;
+        }
+
+        return fromEnd ? last : "";
     }
 
     private static Room? ExitRoom(Room room, IReadOnlyList<Room> allRooms, char dir)

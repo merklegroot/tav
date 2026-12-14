@@ -53,7 +53,9 @@ public class MiniMapTests
         Assert.Equal(1, CountOf(row, "\x1b[38;5;115m☺"));
         Assert.Contains("\x1b[32mo", row, StringComparison.Ordinal);
         Assert.Contains("\x1b[36mo", row, StringComparison.Ordinal);
-        Assert.Contains("\x1b[2m\x1b[37m─", row, StringComparison.Ordinal);
+        Assert.Contains("\x1b[36m\x1b[218m\x1b[32m─", row, StringComparison.Ordinal);
+        Assert.Contains("\x1b[32m\x1b[218m\x1b[32m─", row, StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[2m\x1b[37m─", row, StringComparison.Ordinal);
     }
 
     [Fact]
