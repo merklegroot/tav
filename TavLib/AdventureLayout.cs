@@ -506,6 +506,35 @@ public static class AdventureLayout
         return wrapped[..at];
     }
 
+    /// <summary>
+    /// North–south corridor on the full map, the same <c>│ │</c> as the room card, split by the two rooms' colors.
+    /// <see cref="MapHallMark"/> asks the pixel host to run those strokes into the walls.
+    /// </summary>
+    public static string BuildMapNorthSouthHall(ITerminal t, Room above, Room below, int outerWidth)
+    {
+        string pipe = SplitHallGlyph(t, '│', EncounterDifficulty.Of(above), EncounterDifficulty.Of(below));
+        string row = CenterVisual(t, pipe + " " + pipe, outerWidth);
+        if (!t.UseAnsi)
+            return row;
+
+        return MapHallMark + row;
+    }
+
+    /// <summary>
+    /// One row of an east–west corridor on the full map. Two dashes, the west room's color then the east room's.
+    /// <paramref name="joint"/> is 3 on the upper mouth and 4 on the lower, so the stroke lines up with the door.
+    /// </summary>
+    public static string BuildMapSideHall(ITerminal t, Room west, Room east, int joint)
+    {
+        return MapHallDash(t, west, joint) + MapHallDash(t, east, joint);
+    }
+
+    private static string MapHallDash(ITerminal t, Room room, int joint)
+    {
+        string glyph = t.UseAnsi ? $"\x1b[219;{joint}m─" : "─";
+        return t.RoomThreat(glyph, EncounterDifficulty.Of(room), emphasize: false);
+    }
+
     /// <summary>One horizontal row of an N–S corridor between stacked room panels (full <paramref name="outerWidth"/>); walls <c>│</c> sit beside the center with one space between.</summary>
     public static string BuildHallwayConnectorRow(ITerminal t, int outerWidth)
     {
@@ -580,6 +609,12 @@ public static class AdventureLayout
 
     /// <summary>Marks a right-column row the pixel host draws at half a line, then pulls later rows up to match.</summary>
     public const string HalfRowMark = "\x1b[214m";
+
+    /// <summary>
+    /// A full-map corridor row. The pixel host draws its hall strokes across the whole line so they meet the walls.
+    /// Later rows stay put; this is not the right-column half-row pack.
+    /// </summary>
+    public const string MapHallMark = "\x1b[216m";
 
     /// <summary>Right-column rows after this mark stay on the text grid. Keeps the mini-map on the bottom row.</summary>
     public const string GridSnapMark = "\x1b[215m";

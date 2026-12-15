@@ -166,8 +166,19 @@ internal static class AnsiConsoleRenderer
             }
 
             bool packedLine = halfRow[li] || slack[li] != 0f;
+            // Full-map halls fill the gap row and meet the walls. They do not pull the rows below them up.
+            bool fillHall = lines[li].Contains(Tav.AdventureLayout.MapHallMark, StringComparison.Ordinal);
+            float bar = halfRow[li] ? lineHeight * 0.5f : 0f;
+            if (fillHall)
+                bar = lineHeight;
             if (!hit)
             {
+                if (fillHall)
+                {
+                    DrawLine(font, lines[li], new Vector2(contentArea.X, y), fontSize, spacing, contentArea, bar);
+                    continue;
+                }
+
                 if (!packedLine)
                 {
                     DrawLine(font, lines[li], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
@@ -178,7 +189,6 @@ internal static class AnsiConsoleRenderer
                 string[] parts = SplitColumns(lines[li], panelX, panelX + Tav.AdventureLayout.MapPanelOuterWidth);
                 DrawLine(font, parts[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
                 float rightY = TopOf(li);
-                float bar = halfRow[li] ? lineHeight * 0.5f : 0f;
                 DrawLine(font, parts[1], new Vector2(contentArea.X + panelX * cellWidth, rightY), fontSize, spacing, contentArea, bar);
                 DrawLine(font, parts[2], new Vector2(contentArea.X + (panelX + Tav.AdventureLayout.MapPanelOuterWidth) * cellWidth, rightY), fontSize, spacing, contentArea);
                 continue;
@@ -220,7 +230,7 @@ internal static class AnsiConsoleRenderer
                 fontSize,
                 spacing,
                 contentArea,
-                halfRow[li] ? lineHeight * 0.5f : 0f);
+                bar);
             if (clipScroll)
                 Raylib.EndScissorMode();
         }

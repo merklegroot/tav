@@ -2013,7 +2013,12 @@ public class App(
                 return panelCache[cell] = BlankPanel();
             bool isCurrent = room.Id.Equals(state.CurrentRoom.Id, StringComparison.OrdinalIgnoreCase);
             return panelCache[cell] = AdventureLayout.BuildRoomPanel(
-                terminal, room, outerW, isCurrentRoom: isCurrent, throneRoomOpen: state.ThroneRoomOpen);
+                terminal,
+                room,
+                outerW,
+                isCurrentRoom: isCurrent,
+                throneRoomOpen: state.ThroneRoomOpen,
+                uniformHalls: true);
         }
 
         void DrawMapFrame(double cx, double cy)
@@ -2083,9 +2088,63 @@ public class App(
                 }
             }
 
+            // Corridors in the gaps, the same doorway halls as the room card.
+            foreach (var (cell, room) in placed)
+            {
+                int screenX = indent + cell.x * cellPitchX - baseCol;
+                int screenY = mapTop + cell.y * cellPitchY - baseRow;
+                if (placed.TryGetValue((cell.x + 1, cell.y), out Room? east) && RoomsJoin(room, east, 'e', 'w'))
+                {
+                    DrawMapText(screenX + outerW, screenY + 1, AdventureLayout.BuildMapSideHall(terminal, room, east, 3), gap);
+                    DrawMapText(screenX + outerW, screenY + 2, AdventureLayout.BuildMapSideHall(terminal, room, east, 4), gap);
+                }
+
+                if (placed.TryGetValue((cell.x, cell.y + 1), out Room? south) && RoomsJoin(room, south, 's', 'n'))
+                {
+                    DrawMapText(
+                        screenX,
+                        screenY + outerH,
+                        AdventureLayout.BuildMapNorthSouthHall(terminal, room, south, outerW),
+                        outerW);
+                }
+            }
+
             buffer.DrawText(0, footerY, terminal.EscBackHint());
             console.SetSmoothScrollRegion(mapTop, viewH, rowFraction, indent, viewW, colFraction);
             buffer.RenderToConsole();
+
+            void DrawMapText(int x, int y, string text, int width)
+            {
+                if (y < mapTop || y >= clipBottom || width <= 0)
+                    return;
+
+                int drawX = x;
+                int skip = 0;
+                if (drawX < indent)
+                {
+                    skip = indent - drawX;
+                    drawX = indent;
+                }
+
+                int maxW = Math.Min(width - skip, clipRight - drawX);
+                if (maxW <= 0)
+                    return;
+                if (skip > 0 || terminal.VisibleLength(text) > maxW)
+                    text = SliceVisible(text, skip, maxW);
+
+                buffer.DrawText(drawX, y, text);
+            }
+        }
+
+        static bool RoomsJoin(Room from, Room to, char forward, char back) =>
+            Leads(from, forward, to) || Leads(to, back, from);
+
+        static bool Leads(Room room, char dir, Room dest)
+        {
+            if (room.Exits is null || !room.Exits.TryGetValue(dir.ToString(), out string? id))
+                return false;
+
+            return id.Equals(dest.Id, StringComparison.OrdinalIgnoreCase);
         }
 
         (int whole, double fraction) SplitCameraCell(double cells)

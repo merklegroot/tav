@@ -278,6 +278,35 @@ public class RoomViewportTests
         Assert.Equal(terminal.StripAnsi(from[2]), terminal.StripAnsi(to[7]));
     }
 
+    [Fact]
+    public void Map_halls_line_up_with_the_room_card_doors()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        Room cobble = rooms.Single(r => r.Id == "cobble_approach");
+        Room inn = rooms.Single(r => r.Id == "inn");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        int width = AdventureLayout.MapPanelOuterWidth;
+
+        string[] box = AdventureLayout.BuildRoomPanel(
+            terminal, entrance, width, uniformHalls: true);
+        string top = terminal.StripAnsi(box[0]);
+        string hall = terminal.StripAnsi(AdventureLayout.BuildMapNorthSouthHall(terminal, cobble, entrance, width));
+        int jamb = top.IndexOf('┘');
+        Assert.True(jamb >= 0);
+        Assert.Equal(jamb, hall.IndexOf('│'));
+        Assert.Equal(jamb + 2, hall.LastIndexOf('│'));
+
+        string colored = AdventureLayout.BuildMapNorthSouthHall(terminal, cobble, entrance, width);
+        Assert.StartsWith(AdventureLayout.MapHallMark, colored, StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.HallSplitMark, colored, StringComparison.Ordinal);
+
+        string side = AdventureLayout.BuildMapSideHall(terminal, inn, entrance, 3);
+        Assert.Equal("──", terminal.StripAnsi(side));
+        Assert.Contains("\x1b[36m\x1b[219;3m─", side, StringComparison.Ordinal);
+        Assert.Contains("\x1b[32m\x1b[219;3m─", side, StringComparison.Ordinal);
+    }
+
     private sealed class AlwaysAnsiConsole : IConsoleWrapper
     {
         public bool IsOutputRedirected => false;
