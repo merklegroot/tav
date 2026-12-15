@@ -647,7 +647,7 @@ public static class AdventureLayout
 
         int top = RoomNeighborPeekRows + RoomHallRows;
         var lines = new string[card.Length + top + RoomHallRows + RoomNeighborPeekRows];
-        lines[0] = NorthSouthPeek(t, north, north is null ? -1 : north.Length - 1, margin, outerWidth);
+        lines[0] = NorthSouthPeek(t, north, northRoom, allRooms, north is null ? -1 : north.Length - 1, outerWidth, cardWidth, throneRoomOpen);
         lines[1] = Hall(northRoom, otherIsAbove: true);
         for (int row = 0; row < card.Length; row++)
         {
@@ -657,7 +657,7 @@ public static class AdventureLayout
         }
 
         lines[top + card.Length] = Hall(southRoom, otherIsAbove: false);
-        lines[^1] = NorthSouthPeek(t, south, 0, margin, outerWidth);
+        lines[^1] = NorthSouthPeek(t, south, southRoom, allRooms, 0, outerWidth, cardWidth, throneRoomOpen);
         return lines;
     }
 
@@ -983,12 +983,30 @@ public static class AdventureLayout
             t, neighbor, cardWidth, isCurrentRoom: false, throneRoomOpen: throneRoomOpen, uniformHalls: true);
     }
 
-    private static string NorthSouthPeek(ITerminal t, string[]? panel, int row, int margin, int outerWidth)
+    /// <summary>
+    /// One row of the room beyond a north or south door, with that room's own east and west edges.
+    /// A peek that omits those edges drops the bordering wall for a row, and the wall flickers back as the card scrolls.
+    /// </summary>
+    private static string NorthSouthPeek(
+        ITerminal t,
+        string[]? panel,
+        Room? peeked,
+        IReadOnlyList<Room> allRooms,
+        int row,
+        int outerWidth,
+        int cardWidth,
+        bool throneRoomOpen)
     {
-        if (panel is null || row < 0 || row >= panel.Length)
+        if (panel is null || peeked is null || row < 0 || row >= panel.Length)
             return new string(' ', outerWidth);
 
-        return PadRightVisual(t, new string(' ', margin) + panel[row], outerWidth);
+        Room? westRoom = ExitRoom(peeked, allRooms, 'w');
+        Room? eastRoom = ExitRoom(peeked, allRooms, 'e');
+        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen);
+        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen);
+        string westEdge = FacingEdge(t, westRoom, west, row, takeLastColumn: true);
+        string eastEdge = FacingEdge(t, eastRoom, east, row, takeLastColumn: false);
+        return PadRightVisual(t, westEdge + panel[row] + eastEdge, outerWidth);
     }
 
     private static string FacingEdge(ITerminal t, Room? neighbor, string[]? panel, int row, bool takeLastColumn)

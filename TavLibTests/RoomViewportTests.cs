@@ -52,7 +52,8 @@ public class RoomViewportTests
             rooms,
             AdventureLayout.MapPanelOuterWidth);
 
-        Assert.Equal(" └────┐ ┌─────┘ ", terminal.StripAnsi(lines[0]));
+        // The inn's east wall is the entrance, so that sliver stays on the peek while the card scrolls.
+        Assert.Equal(" └────┐ ┌─────┘└", terminal.StripAnsi(lines[0]));
         Assert.Contains("\x1b[36m", lines[0], StringComparison.Ordinal);
         Assert.Contains("│ │", terminal.StripAnsi(lines[1]), StringComparison.Ordinal);
         Assert.StartsWith(" ", lines[2], StringComparison.Ordinal);
@@ -273,6 +274,8 @@ public class RoomViewportTests
         Assert.Equal(terminal.StripAnsi(to[7]), terminal.StripAnsi(step[3]));
         Assert.Equal(terminal.StripAnsi(from[3]), terminal.StripAnsi(step[4]));
         Assert.Equal(terminal.StripAnsi(from[6]), terminal.StripAnsi(step[7]));
+        // The shared wall is the entrance's own top, including the inn and the courtyard.
+        Assert.Equal(terminal.StripAnsi(from[2]), terminal.StripAnsi(to[7]));
     }
 
     private sealed class AlwaysAnsiConsole : IConsoleWrapper
