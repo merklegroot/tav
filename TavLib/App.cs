@@ -341,11 +341,11 @@ public class App(
         }
 
         int rowCount = 1 + bodyStart + H;
-        const int frames = 22;
+        const int frames = 16;
         bool stair = leavingRoom.Level != afterNavigate.CurrentRoom.Level;
         bool goingDown = afterNavigate.CurrentRoom.Level < leavingRoom.Level;
         bool northSouth = direction is not 'e' and not 'w';
-        int frameDelayMs = stair ? 36 : northSouth ? 22 : 28;
+        int frameDelayMs = stair ? 22 : northSouth ? 14 : 18;
         int travelSteps = AdventureLayout.RoomTravelSteps(direction, panelOuter);
 
         for (int f = 0; f < frames; f++)
@@ -404,7 +404,8 @@ public class App(
             ApplyMiniMapScroll(buffer, travel, mapTop);
             ApplyRoomScroll(buffer, roomMotion, panelRows, compass.Length > 0 ? compass[0] : "");
             buffer.RenderToConsole();
-            Thread.Sleep(frameDelayMs);
+            if (f + 1 < frames)
+                Thread.Sleep(frameDelayMs);
         }
 
         ClearSmoothScroll();
