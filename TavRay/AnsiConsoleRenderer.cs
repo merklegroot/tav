@@ -216,8 +216,9 @@ internal static class AnsiConsoleRenderer
             string[] pieces = SplitColumns(lines[li], colStart, colEnd);
             DrawLine(font, pieces[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
             DrawLine(font, pieces[2], new Vector2(contentArea.X + colEnd * cellWidth, drawY), fontSize, spacing, contentArea);
-            // The room card is one image, clipped to the panel. Drawing it row by row made the
-            // neighbor's wall jump whenever a stroke crossed the clip.
+            // The room card and a fading mini-map are one image each, clipped to their panel.
+            if (region.Fade > 0.001f && region.FadeLines is { Length: > 0 })
+                continue;
             if (scroll2.IsActive && region.FirstRow == scroll2.FirstRow && region.FirstColumn == scroll2.FirstColumn)
                 continue;
 
@@ -248,7 +249,10 @@ internal static class AnsiConsoleRenderer
         if (!anyScroll)
             return ratio;
 
-        MaskScroll(scroll);
+        if (scroll.Fade > 0.001f && scroll.FadeLines is { Length: > 0 })
+            DrawRoomFade(scroll);
+        else
+            MaskScroll(scroll);
         if (scroll2.Fade > 0.001f && scroll2.FadeLines is { Length: > 0 })
             DrawRoomFade(scroll2);
         else if (scroll2.IsActive)

@@ -55,7 +55,10 @@ public interface IConsoleWrapper
         int firstColumn,
         int columnCount,
         double offsetColumns,
-        bool restoreOverflowRule = false);
+        bool restoreOverflowRule = false,
+        double fade = 0,
+        string[]? fadeLines = null,
+        bool fadeShrinks = false);
 
     /// <summary>A second region, same rules as <see cref="SetSmoothScrollRegion"/>. Used so the room card and mini-map can glide on one frame.</summary>
     void SetSecondarySmoothScrollRegion(

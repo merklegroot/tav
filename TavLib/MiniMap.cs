@@ -77,7 +77,15 @@ public static class MiniMap
         if (progress >= 1)
             return new MiniMapTravel { Lines = Build(t, rooms, to, outerWidth) };
         if (from.Level != to.Level)
-            return new MiniMapTravel { Lines = Build(t, rooms, from, outerWidth) };
+        {
+            return new MiniMapTravel
+            {
+                Lines = Build(t, rooms, from, outerWidth),
+                FadeLines = Build(t, rooms, to, outerWidth),
+                Fade = Math.Clamp(progress, 0, 1),
+                FadeShrinks = to.Level > from.Level,
+            };
+        }
 
         (int fromX, int fromY) = Find(plot, from);
         (int toX, int toY) = Find(plot, to);
@@ -559,11 +567,18 @@ public static class MiniMap
     }
 }
 
-/// <summary>One mini-map frame while the player is between rooms. <see cref="Lines"/> is the cell-aligned window; the offsets slide it the rest of the way.</summary>
+/// <summary>One mini-map frame while the player is between rooms. <see cref="Lines"/> is the cell-aligned window; the offsets slide it the rest of the way. On a stair, <see cref="Fade"/> dissolves one floor into the next.</summary>
 public class MiniMapTravel
 {
     public required string[] Lines { get; init; }
     public double OffsetRows { get; init; }
     public double OffsetColumns { get; init; }
     public string OverflowInner { get; init; } = "";
+
+    /// <summary>0 is the leaving floor. 1 is <see cref="FadeLines"/>.</summary>
+    public double Fade { get; init; }
+    public string[] FadeLines { get; init; } = [];
+
+    /// <summary>The leaving floor shrinks while it fades. Going down, it grows instead.</summary>
+    public bool FadeShrinks { get; init; }
 }

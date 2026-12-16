@@ -161,7 +161,10 @@ public class RayConsoleWrapper : IConsoleWrapper
         int firstColumn,
         int columnCount,
         double offsetColumns,
-        bool restoreOverflowRule = false)
+        bool restoreOverflowRule = false,
+        double fade = 0,
+        string[]? fadeLines = null,
+        bool fadeShrinks = false)
     {
         lock (_ioLock)
         {
@@ -174,6 +177,9 @@ public class RayConsoleWrapper : IConsoleWrapper
                 ColumnCount = columnCount,
                 OffsetColumns = (float)Math.Clamp(offsetColumns, 0, 1),
                 RestoreOverflowRule = restoreOverflowRule,
+                Fade = (float)Math.Clamp(fade, 0, 1),
+                FadeLines = fadeLines ?? [],
+                FadeShrinks = fadeShrinks,
             };
         }
     }

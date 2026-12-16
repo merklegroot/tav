@@ -410,7 +410,10 @@ public class RoomViewportTests
             int firstColumn,
             int columnCount,
             double offsetColumns,
-            bool restoreOverflowRule = false)
+            bool restoreOverflowRule = false,
+            double fade = 0,
+            string[]? fadeLines = null,
+            bool fadeShrinks = false)
         { }
         public void FlushOutput() { }
     }

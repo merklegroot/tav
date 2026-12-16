@@ -123,6 +123,38 @@ public class MiniMapTests
         Assert.NotEqual(to.Select(terminal.StripAnsi), late.Lines.Select(terminal.StripAnsi));
     }
 
+    [Fact]
+    public void Stair_travel_fades_the_minimap_instead_of_sliding_it()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room kitchen = rooms.Single(r => r.Id == "kitchen");
+        Room cellar = rooms.Single(r => r.Id == "cellar");
+        var terminal = new Terminal(new ConsoleWrapper());
+        int width = AdventureLayout.MapPanelOuterWidth;
+
+        MiniMapTravel down = MiniMap.BuildTravel(terminal, rooms, kitchen, cellar, 0.5, width);
+        Assert.Equal(0.5, down.Fade);
+        Assert.False(down.FadeShrinks);
+        Assert.Equal(0, down.OffsetRows);
+        Assert.Equal(0, down.OffsetColumns);
+        Assert.Equal(
+            MiniMap.Build(terminal, rooms, kitchen, width).Select(terminal.StripAnsi),
+            down.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(
+            MiniMap.Build(terminal, rooms, cellar, width).Select(terminal.StripAnsi),
+            down.FadeLines.Select(terminal.StripAnsi));
+
+        MiniMapTravel up = MiniMap.BuildTravel(terminal, rooms, cellar, kitchen, 0.4, width);
+        Assert.Equal(0.4, up.Fade);
+        Assert.True(up.FadeShrinks);
+        Assert.Equal(
+            MiniMap.Build(terminal, rooms, cellar, width).Select(terminal.StripAnsi),
+            up.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(
+            MiniMap.Build(terminal, rooms, kitchen, width).Select(terminal.StripAnsi),
+            up.FadeLines.Select(terminal.StripAnsi));
+    }
+
     private static readonly string[] MiniMapRows =
     [
         "┌──────────────┐",
@@ -186,7 +218,10 @@ public class MiniMapTests
             int firstColumn,
             int columnCount,
             double offsetColumns,
-            bool restoreOverflowRule = false)
+            bool restoreOverflowRule = false,
+            double fade = 0,
+            string[]? fadeLines = null,
+            bool fadeShrinks = false)
         { }
         public void FlushOutput() { }
     }

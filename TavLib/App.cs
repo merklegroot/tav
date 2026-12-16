@@ -462,9 +462,25 @@ public class App(
         console.SetSecondarySmoothScrollRegion(0, 0, 0, 0, 0, 0);
     }
 
-    /// <summary>Slides the mini-map inside its frame by the sub-cell remainder of the hall crossing.</summary>
+    /// <summary>Slides the mini-map inside its frame by the sub-cell remainder of the hall crossing. A stair fades the two floors instead.</summary>
     private void ApplyMiniMapScroll(ScreenBuffer buffer, MiniMapTravel travel, int mapTop)
     {
+        if (console.SupportsSubCellScroll && travel.Fade > 1e-8 && travel.FadeLines.Length > 0 && travel.Lines.Length > 0)
+        {
+            int screenTop = AdventureLayout.AdventureBodyStartRow + mapTop;
+            console.SetSmoothScrollRegion(
+                screenTop,
+                travel.Lines.Length,
+                0,
+                AdventureLayout.RightPanelStartX,
+                AdventureLayout.MapPanelOuterWidth,
+                0,
+                fade: travel.Fade,
+                fadeLines: MapFadeLines(travel.FadeLines, travel.Lines.Length),
+                fadeShrinks: travel.FadeShrinks);
+            return;
+        }
+
         if (!console.SupportsSubCellScroll || travel.OffsetRows <= 0)
         {
             console.SetSmoothScrollRegion(0, 0, 0, 0, 0, 0);
@@ -490,6 +506,30 @@ public class App(
             AdventureLayout.MapPanelOuterWidth - 2,
             0,
             restoreOverflowRule: true);
+    }
+
+    /// <summary>Puts the arriving map on the same rows as the one leaving, lined up at the bottom.</summary>
+    private static string[] MapFadeLines(string[] arriving, int rows)
+    {
+        if (arriving.Length == rows)
+            return arriving;
+
+        var fitted = new string[rows];
+        string blank = new string(' ', AdventureLayout.MapPanelOuterWidth);
+        if (arriving.Length > rows)
+        {
+            int skip = arriving.Length - rows;
+            for (int i = 0; i < rows; i++)
+                fitted[i] = arriving[skip + i];
+            return fitted;
+        }
+
+        int pad = rows - arriving.Length;
+        for (int i = 0; i < pad; i++)
+            fitted[i] = blank;
+        for (int i = 0; i < arriving.Length; i++)
+            fitted[pad + i] = arriving[i];
+        return fitted;
     }
 
     /// <summary>Full-width title line: screen title (left) and HP, gold, armor (right), matching the adventure view.</summary>
