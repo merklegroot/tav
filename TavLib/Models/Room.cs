@@ -22,4 +22,7 @@ public record Room
     public bool AllowShop { get; init; }
 
     public bool IsInitialRoom { get; init; }
+
+    /// <summary>Floor of this room. Zero is the ground floor. A lower number is further down.</summary>
+    public int Level { get; init; }
 }

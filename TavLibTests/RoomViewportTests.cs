@@ -308,6 +308,74 @@ public class RoomViewportTests
         Assert.Contains("\x1b[32m\x1b[219;3m─", side, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Kitchen_east_is_a_stair_down_to_the_cellar()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room kitchen = rooms.Single(r => r.Id == "kitchen");
+        Room cellar = rooms.Single(r => r.Id == "cellar");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        int width = AdventureLayout.MapPanelOuterWidth;
+
+        Assert.Equal(-1, cellar.Level);
+        Assert.Equal(-1, AdventureLayout.ExitStairDelta(kitchen, 'e', rooms));
+        Assert.Equal(1, AdventureLayout.ExitStairDelta(cellar, 'w', rooms));
+        Assert.Equal(0, AdventureLayout.ExitStairDelta(kitchen, 's', rooms));
+
+        string[] panel = AdventureLayout.BuildRoomPanel(
+            terminal, kitchen, width, isCurrentRoom: true, uniformHalls: true, rooms: rooms);
+        Assert.Equal('┐', terminal.StripAnsi(panel[1])[^1]);
+        Assert.Equal(' ', terminal.StripAnsi(panel[2])[^1]);
+        Assert.Contains(AdventureLayout.StairHighMark, panel[1], StringComparison.Ordinal);
+
+        string[] view = AdventureLayout.BuildMainViewRoomViewport(terminal, kitchen, rooms, width);
+        Assert.Contains(AdventureLayout.StairLowMark, view[4], StringComparison.Ordinal);
+        Assert.DoesNotContain("cellar", string.Join('\n', view.Select(terminal.StripAnsi)), StringComparison.OrdinalIgnoreCase);
+
+        string? gap = AdventureLayout.MapStairBeside(terminal, kitchen, 'e', upperRow: false, rooms);
+        Assert.NotNull(gap);
+        Assert.Equal("└ ", terminal.StripAnsi(gap));
+        Assert.Contains(AdventureLayout.StairLowMark, gap, StringComparison.Ordinal);
+
+        string[] down = MiniMap.Build(terminal, rooms, cellar, width).Select(terminal.StripAnsi).ToArray();
+        Assert.Contains(">", string.Join('\n', down), StringComparison.Ordinal);
+        Assert.DoesNotContain("Kitchen", string.Join('\n', down), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Stair_travel_reveals_the_next_floor_in_place()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room kitchen = rooms.Single(r => r.Id == "kitchen");
+        Room cellar = rooms.Single(r => r.Id == "cellar");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        int width = AdventureLayout.MapPanelOuterWidth;
+        string[] kitchenView = AdventureLayout.BuildMainViewRoomViewport(terminal, kitchen, rooms, width);
+        string[] cellarView = AdventureLayout.BuildMainViewRoomViewport(terminal, cellar, rooms, width);
+
+        RoomTravelMotion start = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 0);
+        Assert.Equal(kitchenView.Select(terminal.StripAnsi), start.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(0, start.Fade);
+
+        RoomTravelMotion end = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 1);
+        Assert.Equal(cellarView.Select(terminal.StripAnsi), end.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(0, end.Fade);
+
+        RoomTravelMotion mid = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 0.5);
+        Assert.Equal(0, mid.OffsetColumns);
+        Assert.Equal(0, mid.OffsetRows);
+        Assert.Equal(0.5, mid.Fade);
+        Assert.Equal(kitchenView.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(cellarView.Select(terminal.StripAnsi), mid.FadeLines.Select(terminal.StripAnsi));
+
+        RoomTravelMotion up = AdventureLayout.BuildStairTravelMotion(cellarView, kitchenView, 0.4);
+        Assert.Equal(0, up.OffsetColumns);
+        Assert.Equal(0, up.OffsetRows);
+        Assert.Equal(0.4, up.Fade);
+        Assert.Equal(cellarView.Select(terminal.StripAnsi), up.Lines.Select(terminal.StripAnsi));
+        Assert.Equal(kitchenView.Select(terminal.StripAnsi), up.FadeLines.Select(terminal.StripAnsi));
+    }
+
     private sealed class AlwaysAnsiConsole : IConsoleWrapper
     {
         public bool IsOutputRedirected => false;

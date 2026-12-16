@@ -342,8 +342,9 @@ public class App(
 
         int rowCount = 1 + bodyStart + H;
         const int frames = 22;
+        bool stair = leavingRoom.Level != afterNavigate.CurrentRoom.Level;
         bool northSouth = direction is not 'e' and not 'w';
-        int frameDelayMs = northSouth ? 22 : 28; // north/south ~20% shorter per frame than previous 28ms
+        int frameDelayMs = stair ? 36 : northSouth ? 22 : 28;
         int travelSteps = AdventureLayout.RoomTravelSteps(direction, panelOuter);
 
         for (int f = 0; f < frames; f++)
@@ -353,17 +354,19 @@ public class App(
                 rowCount, terminal, console, Math.Max(screenWidth, terminal.VisibleLength(titleBarFirst)));
             buffer.DrawText(0, 0, titleBarFirst);
 
-            RoomTravelMotion roomMotion = console.SupportsSubCellScroll
-                ? AdventureLayout.BuildRoomTravelMotion(oldPanel, newPanel, direction, t, panelOuter)
-                : new RoomTravelMotion
-                {
-                    Lines = AdventureLayout.BuildRoomTravelFrame(
-                        oldPanel,
-                        newPanel,
-                        direction,
-                        (int)Math.Round(t * travelSteps),
-                        panelOuter),
-                };
+            RoomTravelMotion roomMotion = stair
+                ? AdventureLayout.BuildStairTravelMotion(oldPanel, newPanel, t)
+                : console.SupportsSubCellScroll
+                    ? AdventureLayout.BuildRoomTravelMotion(oldPanel, newPanel, direction, t, panelOuter)
+                    : new RoomTravelMotion
+                    {
+                        Lines = AdventureLayout.BuildRoomTravelFrame(
+                            oldPanel,
+                            newPanel,
+                            direction,
+                            (int)Math.Round(t * travelSteps),
+                            panelOuter),
+                    };
             MiniMapTravel travel = MiniMap.BuildTravel(
                 terminal,
                 allRooms,
@@ -413,7 +416,8 @@ public class App(
         int panelRows,
         string restoreOverflowLine = "")
     {
-        if (!console.SupportsSubCellScroll || (motion.OffsetRows <= 0 && motion.OffsetColumns <= 0))
+        bool fading = motion.Fade > 1e-8 && motion.FadeLines.Length > 0;
+        if (!console.SupportsSubCellScroll || (motion.OffsetRows <= 0 && motion.OffsetColumns <= 0 && !fading))
         {
             console.SetSecondarySmoothScrollRegion(0, 0, 0, 0, 0, 0);
             return;
@@ -444,7 +448,9 @@ public class App(
             AdventureLayout.MapPanelOuterWidth,
             motion.OffsetColumns,
             restore,
-            overflow);
+            overflow,
+            motion.Fade,
+            fading ? motion.FadeLines : null);
     }
 
     private void ClearSmoothScroll()
@@ -1969,6 +1975,8 @@ public class App(
                 string destId = kv.Value.ToLowerInvariant();
                 if (!roomsById.TryGetValue(destId, out var dest))
                     continue;
+                if (dest.Level != room.Level)
+                    continue;
 
                 int nx = x + dx;
                 int ny = y + dy;
@@ -2018,7 +2026,8 @@ public class App(
                 outerW,
                 isCurrentRoom: isCurrent,
                 throneRoomOpen: state.ThroneRoomOpen,
-                uniformHalls: true);
+                uniformHalls: true,
+                rooms: allRooms);
         }
 
         void DrawMapFrame(double cx, double cy)
@@ -2107,11 +2116,25 @@ public class App(
                         AdventureLayout.BuildMapNorthSouthHall(terminal, room, south, outerW),
                         outerW);
                 }
+
+                DrawStairGap(room, 'e', screenX + outerW, screenY);
+                DrawStairGap(room, 'w', screenX - gap, screenY);
             }
 
             buffer.DrawText(0, footerY, terminal.EscBackHint());
             console.SetSmoothScrollRegion(mapTop, viewH, rowFraction, indent, viewW, colFraction);
             buffer.RenderToConsole();
+
+            void DrawStairGap(Room room, char direction, int x, int y)
+            {
+                string? upper = AdventureLayout.MapStairBeside(terminal, room, direction, upperRow: true, allRooms);
+                if (upper != null)
+                    DrawMapText(x, y + 1, upper, gap);
+
+                string? lower = AdventureLayout.MapStairBeside(terminal, room, direction, upperRow: false, allRooms);
+                if (lower != null)
+                    DrawMapText(x, y + 2, lower, gap);
+            }
 
             void DrawMapText(int x, int y, string text, int width)
             {

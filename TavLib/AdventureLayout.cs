@@ -443,32 +443,68 @@ public static class AdventureLayout
         return $"\x1b[210;0;1;-500;1m{mark}\x1b[211m";
     }
 
-    /// <summary>Inner rows: │ walls. An open side is two jambs, one per row, with the doorway between them.</summary>
+    /// <summary>Inner rows: │ walls. An open side is two jambs, one per row, with the doorway between them. A stair replaces that mouth with steps.</summary>
     private static string BuildSideWallLine(
         ITerminal t,
         string paddedBody,
         bool openWest,
         bool openEast,
+        int westStair,
+        int eastStair,
         int innerRowIndex)
     {
         int joint = innerRowIndex == 0 ? 3 : innerRowIndex == 1 ? 4 : 0;
-        string left = openWest
-            ? innerRowIndex switch
-            {
-                0 => HallJoint(t, '┘', joint),
-                1 => HallJoint(t, '┐', joint),
-                _ => "│",
-            }
-            : "│";
-        string right = openEast
-            ? innerRowIndex switch
-            {
-                0 => HallJoint(t, '└', joint),
-                1 => HallJoint(t, '┌', joint),
-                _ => "│",
-            }
-            : "│";
+        string left = westStair != 0
+            ? StairSide(t, 'w', westStair, innerRowIndex)
+            : openWest
+                ? innerRowIndex switch
+                {
+                    0 => HallJoint(t, '┘', joint),
+                    1 => HallJoint(t, '┐', joint),
+                    _ => "│",
+                }
+                : "│";
+        string right = eastStair != 0
+            ? StairSide(t, 'e', eastStair, innerRowIndex)
+            : openEast
+                ? innerRowIndex switch
+                {
+                    0 => HallJoint(t, '└', joint),
+                    1 => HallJoint(t, '┌', joint),
+                    _ => "│",
+                }
+                : "│";
         return left + paddedBody + right;
+    }
+
+    /// <summary>
+    /// The step that belongs on this room's own wall. The flight descends toward the east:
+    /// the high tread is the western cell, the low tread the eastern one.
+    /// </summary>
+    private static string StairSide(ITerminal t, char direction, int delta, int innerRow)
+    {
+        bool highOnDoor = StairHighOnDoor(direction, delta);
+        if (highOnDoor && innerRow == 0)
+            return StairGlyph(t, high: true);
+        if (!highOnDoor && innerRow == 1)
+            return StairGlyph(t, high: false);
+        return " ";
+    }
+
+    /// <summary>True when the high tread sits in the doorway and the low tread is the column outside the room.</summary>
+    private static bool StairHighOnDoor(char direction, int delta)
+    {
+        bool descendEast = direction == 'e' ? delta < 0 : delta > 0;
+        bool doorIsWestCell = direction == 'e';
+        return descendEast == doorIsWestCell;
+    }
+
+    private static string StairGlyph(ITerminal t, bool high)
+    {
+        if (!t.UseAnsi)
+            return high ? "┐" : "└";
+
+        return (high ? StairHighMark : StairLowMark) + (high ? "┐" : "└");
     }
 
     /// <summary>
@@ -559,7 +595,8 @@ public static class AdventureLayout
         int outerWidth,
         bool isCurrentRoom = false,
         bool throneRoomOpen = true,
-        bool uniformHalls = false)
+        bool uniformHalls = false,
+        IReadOnlyList<Room>? rooms = null)
     {
         int inner = outerWidth - 2;
 
@@ -567,6 +604,12 @@ public static class AdventureLayout
         bool e = HasExit(room, 'e');
         bool s = HasExit(room, 's');
         bool w = HasExit(room, 'w');
+        int westStair = rooms is null ? 0 : ExitStairDelta(room, 'w', rooms);
+        int eastStair = rooms is null ? 0 : ExitStairDelta(room, 'e', rooms);
+        if (westStair != 0)
+            w = false;
+        if (eastStair != 0)
+            e = false;
 
         const int innerRowCount = 2;
         var titleLines = WrapText(room.Name, Math.Max(1, inner));
@@ -596,7 +639,7 @@ public static class AdventureLayout
                 ? CenteredLabel(t, titleLines[titleLineIndex++], inner, dyMilli)
                 : blankInner;
 
-            innerRows.Add(BuildSideWallLine(t, body, w, e, r));
+            innerRows.Add(BuildSideWallLine(t, body, w, e, westStair, eastStair, r));
         }
 
         var plain = new List<string>(capacity: innerRowCount + 2) { top };
@@ -634,6 +677,15 @@ public static class AdventureLayout
     /// </summary>
     public const string HallSplitMark = "\x1b[218m";
 
+    /// <summary>One stair tread in this cell: the higher step, with its riser on the right.</summary>
+    public const string StairHighMark = "\x1b[222m";
+
+    /// <summary>One stair tread in this cell: the lower step, with its riser on the left.</summary>
+    public const string StairLowMark = "\x1b[223m";
+
+    /// <summary>Both treads of a stair, drawn inside one mini-map cell. The flight descends to the right.</summary>
+    public const string StairMiniMark = "\x1b[224m";
+
     /// <summary>Room card, a hall, and a peek row above and below.</summary>
     public const int MainViewRoomViewportRows = RoomPanelRows + (RoomNeighborPeekRows + RoomHallRows) * 2;
 
@@ -649,20 +701,21 @@ public static class AdventureLayout
         bool throneRoomOpen = true)
     {
         if (outerWidth < 5)
-            return BuildRoomPanel(t, room, Math.Max(1, outerWidth), isCurrentRoom: true, throneRoomOpen: throneRoomOpen);
+            return BuildRoomPanel(
+                t, room, Math.Max(1, outerWidth), isCurrentRoom: true, throneRoomOpen: throneRoomOpen, rooms: allRooms);
 
         int cardWidth = outerWidth - 2;
         int margin = 1;
         string[] card = BuildRoomPanel(
-            t, room, cardWidth, isCurrentRoom: true, throneRoomOpen: throneRoomOpen, uniformHalls: true);
-        Room? northRoom = ExitRoom(room, allRooms, 'n');
-        Room? southRoom = ExitRoom(room, allRooms, 's');
-        Room? westRoom = ExitRoom(room, allRooms, 'w');
-        Room? eastRoom = ExitRoom(room, allRooms, 'e');
-        string[]? north = PeekPanel(t, northRoom, cardWidth, throneRoomOpen);
-        string[]? south = PeekPanel(t, southRoom, cardWidth, throneRoomOpen);
-        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen);
-        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen);
+            t, room, cardWidth, isCurrentRoom: true, throneRoomOpen: throneRoomOpen, uniformHalls: true, rooms: allRooms);
+        Room? northRoom = SameFloorExit(room, allRooms, 'n');
+        Room? southRoom = SameFloorExit(room, allRooms, 's');
+        Room? westRoom = SameFloorExit(room, allRooms, 'w');
+        Room? eastRoom = SameFloorExit(room, allRooms, 'e');
+        string[]? north = PeekPanel(t, northRoom, cardWidth, throneRoomOpen, allRooms);
+        string[]? south = PeekPanel(t, southRoom, cardWidth, throneRoomOpen, allRooms);
+        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen, allRooms);
+        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen, allRooms);
 
         string Hall(Room? other, bool otherIsAbove)
         {
@@ -692,8 +745,8 @@ public static class AdventureLayout
         lines[1] = Hall(northRoom, otherIsAbove: true);
         for (int row = 0; row < card.Length; row++)
         {
-            string westEdge = FacingEdge(t, westRoom, west, row, takeLastColumn: true);
-            string eastEdge = FacingEdge(t, eastRoom, east, row, takeLastColumn: false);
+            string westEdge = StairOrFacingEdge(t, room, allRooms, 'w', westRoom, west, row);
+            string eastEdge = StairOrFacingEdge(t, room, allRooms, 'e', eastRoom, east, row);
             lines[top + row] = PadRightVisual(t, westEdge + card[row] + eastEdge, outerWidth);
         }
 
@@ -752,6 +805,24 @@ public static class AdventureLayout
             return EastWestMotion(from, to, direction, traveled, steps, outerWidth);
 
         return NorthSouthMotion(from, to, direction, traveled, steps, outerWidth);
+    }
+
+    /// <summary>
+    /// Changes floors in place. The leaving floor fades out and the arriving floor fades in. The card does not move.
+    /// </summary>
+    public static RoomTravelMotion BuildStairTravelMotion(string[] from, string[] to, double progress)
+    {
+        if (progress <= 0)
+            return new RoomTravelMotion { Lines = from };
+        if (progress >= 1)
+            return new RoomTravelMotion { Lines = to };
+
+        return new RoomTravelMotion
+        {
+            Lines = from,
+            FadeLines = to,
+            Fade = Math.Clamp(progress, 0, 1),
+        };
     }
 
     private static RoomTravelMotion EastWestMotion(
@@ -1015,13 +1086,24 @@ public static class AdventureLayout
         return slice.ToString();
     }
 
-    private static string[]? PeekPanel(ITerminal t, Room? neighbor, int cardWidth, bool throneRoomOpen)
+    private static string[]? PeekPanel(
+        ITerminal t,
+        Room? neighbor,
+        int cardWidth,
+        bool throneRoomOpen,
+        IReadOnlyList<Room> allRooms)
     {
         if (neighbor is null)
             return null;
 
         return BuildRoomPanel(
-            t, neighbor, cardWidth, isCurrentRoom: false, throneRoomOpen: throneRoomOpen, uniformHalls: true);
+            t,
+            neighbor,
+            cardWidth,
+            isCurrentRoom: false,
+            throneRoomOpen: throneRoomOpen,
+            uniformHalls: true,
+            rooms: allRooms);
     }
 
     /// <summary>
@@ -1041,10 +1123,10 @@ public static class AdventureLayout
         if (panel is null || peeked is null || row < 0 || row >= panel.Length)
             return new string(' ', outerWidth);
 
-        Room? westRoom = ExitRoom(peeked, allRooms, 'w');
-        Room? eastRoom = ExitRoom(peeked, allRooms, 'e');
-        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen);
-        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen);
+        Room? westRoom = SameFloorExit(peeked, allRooms, 'w');
+        Room? eastRoom = SameFloorExit(peeked, allRooms, 'e');
+        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen, allRooms);
+        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen, allRooms);
         string westEdge = FacingEdge(t, westRoom, west, row, takeLastColumn: true);
         string eastEdge = FacingEdge(t, eastRoom, east, row, takeLastColumn: false);
         return PadRightVisual(t, westEdge + panel[row] + eastEdge, outerWidth);
@@ -1101,6 +1183,81 @@ public static class AdventureLayout
         }
 
         return fromEnd ? last : "";
+    }
+
+    /// <summary>
+    /// How many floors <paramref name="direction"/> changes, negative when the stair goes down.
+    /// Zero when that way is a hallway or there is no exit.
+    /// </summary>
+    public static int ExitStairDelta(Room room, char direction, IReadOnlyList<Room> allRooms)
+    {
+        Room? dest = ExitRoom(room, allRooms, direction);
+        if (dest is null || dest.Level == room.Level)
+            return 0;
+
+        return dest.Level - room.Level;
+    }
+
+    /// <summary>The neighbor through a hallway. A stair is not on this floor, so it is not a neighbor.</summary>
+    private static Room? SameFloorExit(Room room, IReadOnlyList<Room> allRooms, char direction)
+    {
+        if (ExitStairDelta(room, direction, allRooms) != 0)
+            return null;
+
+        return ExitRoom(room, allRooms, direction);
+    }
+
+    /// <summary>
+    /// The column just outside a stair, or the facing wall of a same-floor neighbor.
+    /// Steps descend to the east, so the outside column holds whichever tread is not on the door.
+    /// </summary>
+    private static string StairOrFacingEdge(
+        ITerminal t,
+        Room room,
+        IReadOnlyList<Room> allRooms,
+        char direction,
+        Room? neighbor,
+        string[]? panel,
+        int cardRow)
+    {
+        int delta = ExitStairDelta(room, direction, allRooms);
+        if (delta == 0)
+            return FacingEdge(t, neighbor, panel, cardRow, direction == 'w');
+
+        int inner = cardRow - 1;
+        bool highOnDoor = StairHighOnDoor(direction, delta);
+        bool high = !highOnDoor && inner == 0;
+        bool low = highOnDoor && inner == 1;
+        if (!high && !low)
+            return " ";
+
+        return t.RoomThreat(StairGlyph(t, high), EncounterDifficulty.Of(room), emphasize: false);
+    }
+
+    /// <summary>
+    /// The stair step in the two-column gap beside a room on the full map.
+    /// Null when this row of the gap is the half the door itself already draws.
+    /// </summary>
+    public static string? MapStairBeside(
+        ITerminal t,
+        Room room,
+        char direction,
+        bool upperRow,
+        IReadOnlyList<Room> rooms)
+    {
+        int delta = ExitStairDelta(room, direction, rooms);
+        if (delta == 0)
+            return null;
+
+        bool highOnDoor = StairHighOnDoor(direction, delta);
+        bool stepIsHigh = upperRow && !highOnDoor;
+        bool stepIsLow = !upperRow && highOnDoor;
+        if (!stepIsHigh && !stepIsLow)
+            return null;
+
+        string step = t.RoomThreat(StairGlyph(t, stepIsHigh), EncounterDifficulty.Of(room), emphasize: false);
+        bool stepFirst = direction == 'e';
+        return stepFirst ? step + " " : " " + step;
     }
 
     private static Room? ExitRoom(Room room, IReadOnlyList<Room> allRooms, char dir)
@@ -1191,7 +1348,11 @@ public static class AdventureLayout
         string[] roomLines = BuildMainViewRoomViewport(t, room, allRooms, outerWidth, throneRoomOpen);
         string[] compassLines = showCompass ? BuildCompassPanel(t, room, outerWidth) : [];
         string[] mapLines = MiniMap.Build(t, allRooms, room, outerWidth);
-        int body = MainViewBodyHeight(leftLineCount, showCompass, mapLines.Length);
+        int mapSlot = mapLines.Length;
+        int charted = MiniMap.RowCount(allRooms);
+        if (charted > mapSlot)
+            mapSlot = charted;
+        int body = MainViewBodyHeight(leftLineCount, showCompass, mapSlot);
         string blank = new string(' ', Math.Max(0, outerWidth));
         var lines = new string[Math.Max(1, body)];
         for (int i = 0; i < lines.Length; i++)
@@ -1485,7 +1646,7 @@ public static class AdventureLayout
     }
 }
 
-/// <summary>One room-card frame while walking. <see cref="Lines"/> sits on a cell; the offsets glide it toward the next cell.</summary>
+/// <summary>One room-card frame while walking. Offsets glide a hallway. <see cref="Fade"/> dissolves one floor into the next.</summary>
 public class RoomTravelMotion
 {
     public required string[] Lines { get; init; }
@@ -1493,4 +1654,8 @@ public class RoomTravelMotion
     public double OffsetColumns { get; init; }
     public string OverflowRow { get; init; } = "";
     public string[] OverflowColumn { get; init; } = [];
+
+    /// <summary>0 is the leaving floor. 1 is <see cref="FadeLines"/>.</summary>
+    public double Fade { get; init; }
+    public string[] FadeLines { get; init; } = [];
 }

@@ -186,7 +186,9 @@ public class RayConsoleWrapper : IConsoleWrapper
         int columnCount,
         double offsetColumns,
         string? restoreOverflowLine = null,
-        string? overflowLine = null)
+        string? overflowLine = null,
+        double fade = 0,
+        string[]? fadeLines = null)
     {
         lock (_ioLock)
         {
@@ -200,6 +202,8 @@ public class RayConsoleWrapper : IConsoleWrapper
                 OffsetColumns = (float)Math.Clamp(offsetColumns, 0, 1),
                 RestoreOverflowLine = restoreOverflowLine ?? "",
                 OverflowLine = overflowLine ?? "",
+                Fade = (float)Math.Clamp(fade, 0, 1),
+                FadeLines = fadeLines ?? [],
             };
         }
     }

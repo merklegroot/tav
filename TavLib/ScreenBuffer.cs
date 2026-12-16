@@ -71,6 +71,7 @@ public sealed class ScreenBuffer
 
         int col = 0;
         string persistentOpen = "";
+        string oneShot = "";
         int i = 0;
         while (i < merged.Length)
         {
@@ -84,7 +85,12 @@ public sealed class ScreenBuffer
                     break;
                 string seq = merged.Substring(start, i - start + 1);
                 if (seq == _terminal.Reset)
+                {
                     persistentOpen = "";
+                    oneShot = "";
+                }
+                else if (seq is "\x1b[222m" or "\x1b[223m" or "\x1b[224m")
+                    oneShot += seq;
                 else
                     persistentOpen += seq;
                 i++;
@@ -97,7 +103,8 @@ public sealed class ScreenBuffer
             int gx = x + col;
             if (gx >= 0 && gx < _width && y >= 0 && y < _height)
             {
-                _cells[y, gx] = new Cell { Ch = merged[i], OpenAnsi = persistentOpen };
+                _cells[y, gx] = new Cell { Ch = merged[i], OpenAnsi = persistentOpen + oneShot };
+                oneShot = "";
                 if (_rowMaxDrawnX[y] < gx)
                     _rowMaxDrawnX[y] = gx;
             }

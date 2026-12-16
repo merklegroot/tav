@@ -66,7 +66,9 @@ public interface IConsoleWrapper
         int columnCount,
         double offsetColumns,
         string? restoreOverflowLine = null,
-        string? overflowLine = null)
+        string? overflowLine = null,
+        double fade = 0,
+        string[]? fadeLines = null)
     {
     }
 

@@ -102,10 +102,21 @@
   {
     "id": "kitchen",
     "name": "Kitchen",
-    "description": "Cold hearths and iron pots line the walls. Grease has blackened the stone, and the air still smells of old fat and smoke.",
+    "description": "Cold hearths and iron pots line the walls. Grease has blackened the stone, and the air still smells of old fat and smoke. A stair on the east drops into the dark.",
     "encounterMonsterIds": ["bone_gnawer", "rot_hound"],
     "exits": {
-      "s": "servants_passage"
+      "s": "servants_passage",
+      "e": "cellar"
+    }
+  },
+  {
+    "id": "cellar",
+    "name": "Cellar",
+    "description": "The steps end on wet flagstones. A slow drip marks the dark, and a pale scrape runs where something was dragged across the floor.",
+    "level": -1,
+    "encounterMonsterIds": ["cellar_rat", "bone_gnawer"],
+    "exits": {
+      "w": "kitchen"
     }
   },
   {

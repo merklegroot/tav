@@ -27,7 +27,14 @@ public struct SmoothScrollRegion
     /// <summary>Next room-card row, drawn under the compass letter instead of replacing it.</summary>
     public string OverflowLine { get; init; }
 
-    public readonly bool IsActive => RowCount > 0 && ColumnCount > 0 && (OffsetRows > 0f || OffsetColumns > 0f);
+    /// <summary>How much of <see cref="FadeLines"/> covers the room card. The card stays put.</summary>
+    public float Fade { get; init; }
+
+    /// <summary>The floor fading in over the room card already on screen.</summary>
+    public string[] FadeLines { get; init; }
+
+    public readonly bool IsActive =>
+        RowCount > 0 && ColumnCount > 0 && (OffsetRows > 0f || OffsetColumns > 0f || Fade > 0f);
 }
 
 /// <summary>Parses common ANSI SGR sequences and draws text with the font supplied by <see cref="RayMonoFont"/>.</summary>
@@ -239,7 +246,9 @@ internal static class AnsiConsoleRenderer
             return ratio;
 
         MaskScroll(scroll);
-        if (scroll2.IsActive)
+        if (scroll2.Fade > 0.001f && scroll2.FadeLines is { Length: > 0 })
+            DrawRoomFade(scroll2);
+        else if (scroll2.IsActive)
             DrawRoomMap(scroll2);
         else
             MaskScroll(scroll2);
@@ -428,6 +437,88 @@ internal static class AnsiConsoleRenderer
                 Vector2.Zero,
                 0f,
                 new Color((byte)255, (byte)255, (byte)255, (byte)255));
+        }
+
+        // The leaving floor is already on screen. The arriving floor is drawn over it, in the same rectangle.
+        void DrawRoomFade(SmoothScrollRegion region)
+        {
+            int colStart = region.FirstColumn;
+            int colEnd = colStart + region.ColumnCount;
+            int first = region.FirstRow;
+            int count = region.RowCount;
+            if (first < 0 || count <= 0 || first >= lines.Length)
+                return;
+
+            int limit = Math.Min(lines.Length - 1, first + count - 1);
+            float viewTop = TopOf(first);
+            float viewLeft = contentArea.X + colStart * cellWidth;
+            float viewW = region.ColumnCount * cellWidth;
+            int compassRow = first + count;
+            float viewBottom = compassRow >= 0 && compassRow < lines.Length
+                ? TopOf(compassRow)
+                : TopOf(limit) + SlotOf(limit);
+            if (viewBottom <= viewTop)
+                viewBottom = TopOf(limit) + SlotOf(limit);
+
+            int sx = (int)MathF.Floor(viewLeft);
+            int sy = (int)MathF.Floor(viewTop);
+            int sw = (int)MathF.Ceiling(viewLeft + viewW) - sx;
+            int sh = (int)MathF.Floor(viewBottom) - sy;
+            if (sw < 1 || sh < 1)
+                return;
+
+            int gridX = sx & ~1;
+            int gridY = sy & ~1;
+            const int pad = 8;
+            int tw = pad + (int)MathF.Ceiling(viewLeft + viewW - gridX) + 4;
+            int th = pad + (int)MathF.Ceiling(viewBottom - gridY) + 4;
+            RenderTexture2D target = RoomMapTarget(tw, th);
+            if (!Raylib.IsRenderTextureReady(target))
+                return;
+
+            float originX = pad + (viewLeft - gridX);
+            float RowYInTexture(float screenY) => pad + (screenY - gridY);
+            var texClip = new Rectangle(0, 0, tw, th);
+
+            void Paint(bool incoming)
+            {
+                Raylib.BeginTextureMode(target);
+                Raylib.ClearBackground(Background);
+                int rows = incoming ? Math.Min(count, region.FadeLines.Length) : limit - first + 1;
+                for (int i = 0; i < rows; i++)
+                {
+                    int li = first + i;
+                    if (li < 0 || li >= lines.Length)
+                        break;
+                    string panel = incoming
+                        ? region.FadeLines[i]
+                        : SplitColumns(lines[li], colStart, colEnd)[1];
+                    float bar = halfRow[li] ? lineHeight * 0.5f : 0f;
+                    DrawLine(font, panel, new Vector2(originX, RowYInTexture(TopOf(li))), fontSize, spacing, texClip, bar);
+                }
+
+                Raylib.EndTextureMode();
+            }
+
+            void Blit(byte alpha)
+            {
+                int srcX = pad + (sx - gridX);
+                int srcY = pad + (sy - gridY);
+                float sourceY = th - srcY - sh;
+                Raylib.DrawTexturePro(
+                    target.Texture,
+                    new Rectangle(srcX, sourceY, sw, -sh),
+                    new Rectangle(sx, sy, sw, sh),
+                    Vector2.Zero,
+                    0f,
+                    new Color((byte)255, (byte)255, (byte)255, alpha));
+            }
+
+            Paint(incoming: false);
+            Blit(255);
+            Paint(incoming: true);
+            int fade = (int)MathF.Round(Math.Clamp(region.Fade, 0f, 1f) * 255f);
+            Blit((byte)fade);
         }
     }
 
@@ -660,6 +751,7 @@ internal static class AnsiConsoleRenderer
         bool splitHall = false;
         Color splitFrom = default;
         int hallJoint = 0;
+        int stairKind = 0;
         int i = 0;
         while (i < line.Length)
         {
@@ -699,12 +791,31 @@ internal static class AnsiConsoleRenderer
                     continue;
                 }
 
+                if (final == 'm' && paramSpan.SequenceEqual("222".AsSpan()))
+                {
+                    stairKind = 1;
+                    continue;
+                }
+
+                if (final == 'm' && paramSpan.SequenceEqual("223".AsSpan()))
+                {
+                    stairKind = 2;
+                    continue;
+                }
+
+                if (final == 'm' && paramSpan.SequenceEqual("224".AsSpan()))
+                {
+                    stairKind = 3;
+                    continue;
+                }
+
                 if (final == 'm')
                 {
                     if (paramSpan.Length == 0 || paramSpan.SequenceEqual("0".AsSpan()))
                     {
                         hallJoint = 0;
                         healthBar = false;
+                        stairKind = 0;
                     }
                     ApplySgr(paramSpan, ref fg, ref dim, ref fadeMilli);
                 }
@@ -719,7 +830,12 @@ internal static class AnsiConsoleRenderer
             float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
             float drawX = x + (labelLeft > 0 ? labelDx : 0f);
             float drawY = y + (labelLeft > 0 ? labelDy : 0f);
-            if (IsRoomBorder(ch))
+            if (stairKind != 0)
+            {
+                DrawStair(font, stairKind, drawX, drawY, glyphWidth, fontSize, spacing, drawColor, clip);
+                stairKind = 0;
+            }
+            else if (IsRoomBorder(ch))
             {
                 bool split = splitHall && ch is '│' or '─';
                 Color start = split
@@ -766,6 +882,61 @@ internal static class AnsiConsoleRenderer
                 hallJoint = 0;
             x += glyphWidth;
             i += adv;
+        }
+    }
+
+    /// <summary>
+    /// A solid staircase, high on the left and descending to the right.
+    /// Kind 3 fits in one cell. Kinds 1 and 2 are the same flight across the doorway:
+    /// kind 1 starts at this cell, kind 2 is the cell one column right and one row down.
+    /// </summary>
+    private static void DrawStair(
+        Font font,
+        int kind,
+        float drawX,
+        float drawY,
+        float cellW,
+        float fontSize,
+        float spacing,
+        Color color,
+        Rectangle clip)
+    {
+        float lineH = MeasureCellHeight(font, fontSize, spacing);
+        float left = MathF.Round(drawX);
+        float top = MathF.Round(drawY);
+        float w = MathF.Max(1f, MathF.Round(cellW));
+        float h = MathF.Max(1f, MathF.Round(lineH));
+        if (kind == 3)
+        {
+            DrawSolidStairs(left, top, w, h, 3, color, clip);
+            return;
+        }
+
+        float originX = kind == 2 ? left - w : left;
+        float originY = kind == 2 ? top - h : top;
+        DrawSolidStairs(originX, originY, w * 2f, h * 2f, 4, color, clip);
+    }
+
+    /// <summary>Filled steps. Each lower tread sticks further right, with a gap so the steps stay separate.</summary>
+    private static void DrawSolidStairs(
+        float left,
+        float top,
+        float flightW,
+        float flightH,
+        int steps,
+        Color color,
+        Rectangle clip)
+    {
+        if (steps < 1 || flightW <= 0f || flightH <= 0f)
+            return;
+
+        for (int s = 0; s < steps; s++)
+        {
+            float y0 = top + MathF.Floor(flightH * s / steps);
+            float y1 = top + MathF.Floor(flightH * (s + 1) / steps);
+            float x1 = left + MathF.Floor(flightW * (s + 1) / steps);
+            float treadH = Math.Max(1f, y1 - y0 - 1f);
+            FillClipped(left, y0, Math.Max(1f, x1 - left), treadH, color, clip);
         }
     }
 

@@ -40,12 +40,13 @@ public static class MiniMap
 
     public static string[] Build(ITerminal t, IReadOnlyList<Room> rooms, Room current, int outerWidth)
     {
-        Plot? plot = Place(rooms);
+        Plot? plot = Place(rooms, current.Level);
         if (plot is null || outerWidth <= 0)
             return [];
 
         int innerWidth = InnerWidth(outerWidth);
         (int originTx, int originTy, int viewW, int viewH) = Window(plot, current, innerWidth);
+        (originTx, viewW) = IncludeEdgeStairs(plot, originTx, originTy, viewW, viewH);
         return Frame(
             t,
             Render(t, plot, originTx, originTy, viewW, viewH, innerWidth, current, linkTx: -1, linkTy: -1, linkRoom: null),
@@ -67,7 +68,7 @@ public static class MiniMap
         double progress,
         int outerWidth)
     {
-        Plot? plot = Place(rooms);
+        Plot? plot = Place(rooms, from.Level);
         if (plot is null || outerWidth <= 0)
             return new MiniMapTravel { Lines = [] };
 
@@ -75,6 +76,8 @@ public static class MiniMap
             return new MiniMapTravel { Lines = Build(t, rooms, from, outerWidth) };
         if (progress >= 1)
             return new MiniMapTravel { Lines = Build(t, rooms, to, outerWidth) };
+        if (from.Level != to.Level)
+            return new MiniMapTravel { Lines = Build(t, rooms, from, outerWidth) };
 
         (int fromX, int fromY) = Find(plot, from);
         (int toX, int toY) = Find(plot, to);
@@ -87,6 +90,7 @@ public static class MiniMap
         int linkTy = HallText(fromY, toY, plot.MinY, progress);
         (originTx, fracX) = KeepLinkInView(originTx, fracX, linkTx, viewW);
         (originTy, fracY) = KeepLinkInView(originTy, fracY, linkTy, viewH);
+        (originTx, viewW) = IncludeEdgeStairs(plot, originTx, originTy, viewW, viewH);
         string[] inner = Render(
             t, plot, originTx, originTy, viewW, viewH, innerWidth, emphasizeRoom: null, linkTx, linkTy, linkRoom: from);
         string overflow = "";
@@ -210,8 +214,11 @@ public static class MiniMap
     {
         int textCols = (plot.MaxX - plot.MinX) * Stride + 1;
         int textRows = (plot.MaxY - plot.MinY) * Stride + 1;
-        if (tx < 0 || ty < 0 || tx >= textCols || ty >= textRows)
+        bool onLink = linkRoom is not null && tx == linkTx && ty == linkTy;
+        if (ty < 0 || ty >= textRows || tx < -1 || tx > textCols)
             return " ";
+        if (tx < 0 || tx == textCols)
+            return EdgeStair(t, plot, tx, ty, onLink, linkRoom);
 
         bool roomCol = tx % Stride == 0;
         bool roomRow = ty % Stride == 0;
@@ -220,14 +227,123 @@ public static class MiniMap
 
         int x = plot.MinX + tx / Stride;
         int y = plot.MinY + ty / Stride;
-        bool onLink = linkRoom is not null && tx == linkTx && ty == linkTy;
         if (roomCol && roomRow)
             return RoomCell(t, plot, x, y, emphasizeRoom);
 
         if (roomRow)
-            return LinkCell(t, plot, x, y, x + 1, y, EastWestExit, 'e', 'w', onLink, linkRoom);
+        {
+            if (Linked(plot, x, y, x + 1, y, 'e', 'w'))
+                return LinkCell(t, plot, x, y, x + 1, y, EastWestExit, 'e', 'w', onLink, linkRoom);
+
+            return StairCell(t, plot, x, y, x + 1, onLink, linkRoom);
+        }
 
         return LinkCell(t, plot, x, y, x, y + 1, NorthSouthExit, 's', 'n', onLink, linkRoom);
+    }
+
+    /// <summary>The hall cell just past the rooms on this floor, when that side is a stair.</summary>
+    private static string EdgeStair(
+        ITerminal t,
+        Plot plot,
+        int tx,
+        int ty,
+        bool onLink,
+        Room? linkRoom)
+    {
+        if (ty % Stride != 0)
+            return " ";
+
+        int y = plot.MinY + ty / Stride;
+        if (tx < 0)
+        {
+            if (!plot.Cells.TryGetValue((plot.MinX, y), out Room? room))
+                return " ";
+            if (AdventureLayout.ExitStairDelta(room, 'w', plot.Rooms) == 0)
+                return " ";
+            return StairMark(t, room, onLink, linkRoom);
+        }
+
+        if (!plot.Cells.TryGetValue((plot.MaxX, y), out Room? eastMost))
+            return " ";
+        if (AdventureLayout.ExitStairDelta(eastMost, 'e', plot.Rooms) == 0)
+            return " ";
+        return StairMark(t, eastMost, onLink, linkRoom);
+    }
+
+    /// <summary>A stair in the gap between two columns, when the rooms are on different floors and no hall is drawn.</summary>
+    private static string StairCell(
+        ITerminal t,
+        Plot plot,
+        int x,
+        int y,
+        int eastX,
+        bool onLink,
+        Room? linkRoom)
+    {
+        if (plot.Cells.TryGetValue((x, y), out Room? west)
+            && AdventureLayout.ExitStairDelta(west, 'e', plot.Rooms) != 0)
+            return StairMark(t, west, onLink, linkRoom);
+
+        if (plot.Cells.TryGetValue((eastX, y), out Room? east)
+            && AdventureLayout.ExitStairDelta(east, 'w', plot.Rooms) != 0)
+            return StairMark(t, east, onLink, linkRoom);
+
+        return " ";
+    }
+
+    private static string StairMark(ITerminal t, Room room, bool onLink, Room? linkRoom)
+    {
+        if (onLink && linkRoom is not null)
+            return t.RoomHere(HereMark.ToString(), EncounterDifficulty.Of(linkRoom));
+
+        string glyph = t.UseAnsi ? AdventureLayout.StairMiniMark + ">" : ">";
+        return t.RoomThreat(glyph, EncounterDifficulty.Of(room), emphasize: false);
+    }
+
+    /// <summary>Pulls a stair that hangs off the window into the frame. Same-floor halls are already inside the room bounds.</summary>
+    private static (int originTx, int viewW) IncludeEdgeStairs(
+        Plot plot,
+        int originTx,
+        int originTy,
+        int viewW,
+        int viewH)
+    {
+        bool growLeft = false;
+        bool growRight = false;
+        int lastTx = originTx + viewW - 1;
+        for (int ty = originTy; ty < originTy + viewH; ty++)
+        {
+            if (ty < 0 || ty % Stride != 0)
+                continue;
+
+            int y = plot.MinY + ty / Stride;
+            if (originTx % Stride == 0)
+            {
+                int x = plot.MinX + originTx / Stride;
+                if (plot.Cells.TryGetValue((x, y), out Room? west)
+                    && AdventureLayout.ExitStairDelta(west, 'w', plot.Rooms) != 0)
+                    growLeft = true;
+            }
+
+            if (lastTx % Stride == 0)
+            {
+                int x = plot.MinX + lastTx / Stride;
+                if (plot.Cells.TryGetValue((x, y), out Room? east)
+                    && AdventureLayout.ExitStairDelta(east, 'e', plot.Rooms) != 0)
+                    growRight = true;
+            }
+        }
+
+        if (growLeft)
+        {
+            originTx -= 1;
+            viewW += 1;
+        }
+
+        if (growRight)
+            viewW += 1;
+
+        return (originTx, viewW);
     }
 
     /// <summary>Text cell of the room, or of the hall cell the walker is on while <paramref name="progress"/> is between the rooms.</summary>
@@ -325,17 +441,36 @@ public static class MiniMap
 
     private static Plot? Place(IReadOnlyList<Room> rooms)
     {
-        if (rooms.Count == 0)
-            return null;
-
-        Room origin = rooms[0];
+        int level = 0;
         for (int i = 0; i < rooms.Count; i++)
         {
             if (!rooms[i].IsInitialRoom)
                 continue;
-            origin = rooms[i];
+            level = rooms[i].Level;
             break;
         }
+
+        return Place(rooms, level);
+    }
+
+    private static Plot? Place(IReadOnlyList<Room> rooms, int level)
+    {
+        if (rooms.Count == 0)
+            return null;
+
+        Room? origin = null;
+        for (int i = 0; i < rooms.Count; i++)
+        {
+            if (rooms[i].Level != level)
+                continue;
+            if (origin is null || rooms[i].IsInitialRoom)
+                origin = rooms[i];
+            if (rooms[i].IsInitialRoom)
+                break;
+        }
+
+        if (origin is null)
+            return null;
 
         var byId = new Dictionary<string, Room>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < rooms.Count; i++)
@@ -376,6 +511,8 @@ public static class MiniMap
                     continue;
                 if (!byId.TryGetValue(exit.Value, out Room? dest))
                     continue;
+                if (dest.Level != room.Level)
+                    continue;
                 if (seen.Add(dest.Id))
                     queue.Enqueue((dest, x + dx, y + dy));
             }
@@ -403,6 +540,7 @@ public static class MiniMap
         return new Plot
         {
             Cells = cells,
+            Rooms = rooms,
             MinX = minX,
             MaxX = maxX,
             MinY = minY,
@@ -413,6 +551,7 @@ public static class MiniMap
     private sealed class Plot
     {
         public required Dictionary<(int x, int y), Room> Cells { get; init; }
+        public required IReadOnlyList<Room> Rooms { get; init; }
         public int MinX { get; init; }
         public int MaxX { get; init; }
         public int MinY { get; init; }
