@@ -2020,7 +2020,8 @@ public class App(
                 isCurrentRoom: isCurrent,
                 throneRoomOpen: state.ThroneRoomOpen,
                 uniformHalls: true,
-                rooms: allRooms);
+                rooms: allRooms,
+                markPlayer: isCurrent);
         }
 
         void DrawMapFrame(double cx, double cy)

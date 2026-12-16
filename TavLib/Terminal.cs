@@ -36,8 +36,8 @@ public interface ITerminal
     /// </summary>
     string RoomThreat(string text, int tier, bool emphasize);
 
-    /// <summary>Same threat hue as <see cref="RoomThreat"/>, a step lighter. Mini-map mark for the room you stand in.</summary>
-    string RoomHere(string text, int tier);
+    /// <summary>Amber mark for the player on the mini-map and the full map.</summary>
+    string RoomHere(string text);
 
     string Combat(string text);
 
@@ -77,6 +77,9 @@ public interface ITerminal
 /// <summary>ANSI SGR helpers and string measurements; full-screen layout should compose via <see cref="ScreenBuffer"/>.</summary>
 public class Terminal(IConsoleWrapper console) : ITerminal
 {
+    /// <summary>xterm 214, #ffaf00. The player smiley on both maps.</summary>
+    public const string PlayerAmber = "\x1b[38;5;214m";
+
     public bool UseAnsi => !console.IsOutputRedirected;
 
     public string Reset => "\x1b[0m";
@@ -111,17 +114,7 @@ public class Terminal(IConsoleWrapper console) : ITerminal
         return Wrap(text, open);
     }
 
-    public string RoomHere(string text, int tier)
-    {
-        string open = tier switch
-        {
-            <= 0 => "\x1b[38;5;152m",
-            <= 2 => "\x1b[38;5;115m",
-            3 => "\x1b[38;5;222m",
-            _ => "\x1b[38;5;210m",
-        };
-        return Wrap(text, open);
-    }
+    public string RoomHere(string text) => Wrap(text, PlayerAmber);
 
     public string Combat(string text) => Wrap(text, "\x1b[91m");
 

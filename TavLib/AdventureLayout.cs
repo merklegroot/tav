@@ -256,9 +256,16 @@ public static class AdventureLayout
         return bar.ToString();
     }
 
+    /// <summary>Which floor the player is standing on. Zero is the ground floor.</summary>
+    public static string FloorLine(ITerminal t, int level)
+    {
+        string where = level == 0 ? "Ground" : level.ToString();
+        return t.Muted("Floor: ") + t.Accent(where);
+    }
+
     public static List<string> BuildLeftColumnLines(ITerminal t, GameState state, int leftColWidth)
     {
-        var leftLines = new List<string>();
+        var leftLines = new List<string> { FloorLine(t, state.CurrentRoom.Level) };
         leftLines.AddRange(WrapText(ThroneDoor.RoomDescription(state), leftColWidth).Select(t.Muted));
         if (!string.IsNullOrEmpty(state.EntranceNotice))
         {
@@ -296,7 +303,7 @@ public static class AdventureLayout
         int leftColWidth,
         int noticeBrightnessMilli = 1000)
     {
-        var lines = new List<string>();
+        var lines = new List<string> { FloorLine(t, state.CurrentRoom.Level) };
         var tail = new List<string>();
         if (!string.IsNullOrEmpty(state.EntranceNotice))
         {
@@ -538,9 +545,9 @@ public static class AdventureLayout
         return ThreatOpen(t, fromTier) + HallSplitMark + ThreatOpen(t, toTier) + glyph + t.Reset;
     }
 
-    private static string ThreatOpen(ITerminal t, int tier)
+    private static string ThreatOpen(ITerminal t, int tier, bool emphasize = false)
     {
-        string wrapped = t.RoomThreat("│", tier, emphasize: false);
+        string wrapped = t.RoomThreat("│", tier, emphasize);
         int at = wrapped.IndexOf('│');
         if (at <= 0)
             return "";
@@ -596,7 +603,8 @@ public static class AdventureLayout
         bool isCurrentRoom = false,
         bool throneRoomOpen = true,
         bool uniformHalls = false,
-        IReadOnlyList<Room>? rooms = null)
+        IReadOnlyList<Room>? rooms = null,
+        bool markPlayer = false)
     {
         int inner = outerWidth - 2;
 
@@ -619,14 +627,15 @@ public static class AdventureLayout
             titleLines[^1] = WithEllipsis(titleLines[^1], Math.Max(1, inner));
         }
 
+        bool showPlayer = markPlayer && inner >= 2;
+        int nameCols = showPlayer ? inner - 1 : inner;
         for (int i = 0; i < titleLines.Count; i++)
-            titleLines[i] = Truncate(titleLines[i], Math.Max(1, inner));
+            titleLines[i] = Truncate(titleLines[i], Math.Max(1, nameCols));
 
         string top = BuildHorizontalWall(
             t, '┌', '┐', inner, hasNorthSouthDoor: n, locked: ThroneDoor.Blocks(room, 'n', throneRoomOpen), uniformHalls: uniformHalls);
         string bottom = BuildHorizontalWall(t, '└', '┘', inner, hasNorthSouthDoor: s, uniformHalls: uniformHalls);
 
-        string blankInner = new string(' ', inner);
         var innerRows = new List<string>(capacity: innerRowCount);
 
         int titleCount = Math.Clamp(titleLines.Count, 1, innerRowCount);
@@ -636,8 +645,10 @@ public static class AdventureLayout
         for (int r = 0; r < innerRowCount; r++)
         {
             string body = r < titleCount
-                ? CenteredLabel(t, titleLines[titleLineIndex++], inner, dyMilli)
-                : blankInner;
+                ? CenteredLabel(t, titleLines[titleLineIndex++], nameCols, dyMilli)
+                : new string(' ', nameCols);
+            if (showPlayer)
+                body = (r == 0 ? "☺" : " ") + body;
 
             innerRows.Add(BuildSideWallLine(t, body, w, e, westStair, eastStair, r));
         }
@@ -647,7 +658,22 @@ public static class AdventureLayout
         plain.Add(bottom);
 
         int tier = EncounterDifficulty.Of(room);
-        return plain.Select(line => t.RoomThreat(line, tier, isCurrentRoom)).ToArray();
+        string[] lines = plain.Select(line => t.RoomThreat(line, tier, isCurrentRoom)).ToArray();
+        if (!showPlayer || !t.UseAnsi)
+            return lines;
+
+        string reopen = ThreatOpen(t, tier, isCurrentRoom);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            int at = lines[i].IndexOf('☺');
+            if (at < 0)
+                continue;
+
+            lines[i] = lines[i][..at] + Terminal.PlayerAmber + "☺" + reopen + lines[i][(at + 1)..];
+            break;
+        }
+
+        return lines;
     }
 
     /// <summary>One text row of a neighboring room drawn around the main-view room card.</summary>

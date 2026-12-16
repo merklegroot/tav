@@ -302,7 +302,7 @@ public static class MiniMap
     private static string StairMark(ITerminal t, Room room, bool onLink, Room? linkRoom)
     {
         if (onLink && linkRoom is not null)
-            return t.RoomHere(HereMark.ToString(), EncounterDifficulty.Of(linkRoom));
+            return t.RoomHere(HereMark.ToString());
 
         string glyph = t.UseAnsi ? AdventureLayout.StairMiniMark + ">" : ">";
         return t.RoomThreat(glyph, EncounterDifficulty.Of(room), emphasize: false);
@@ -376,7 +376,7 @@ public static class MiniMap
             && room.Id.Equals(emphasizeRoom.Id, StringComparison.OrdinalIgnoreCase);
         int tier = EncounterDifficulty.Of(room);
         if (here)
-            return t.RoomHere(HereMark.ToString(), tier);
+            return t.RoomHere(HereMark.ToString());
 
         return t.RoomThreat(RoomMark.ToString(), tier, emphasize: false);
     }
@@ -398,7 +398,7 @@ public static class MiniMap
             return " ";
 
         if (onLink && linkRoom is not null)
-            return t.RoomHere(HereMark.ToString(), EncounterDifficulty.Of(linkRoom));
+            return t.RoomHere(HereMark.ToString());
 
         plot.Cells.TryGetValue((x0, y0), out Room? fromRoom);
         plot.Cells.TryGetValue((x1, y1), out Room? toRoom);

@@ -144,7 +144,8 @@ public class RoomViewportTests
             AdventureLayout.LeftColumnWidth).ToArray();
         string barredText = terminal.StripAnsi(string.Join('\n', barred));
         Assert.True(barred.Length <= AdventureLayout.MainViewBodyRows);
-        Assert.StartsWith("Timbers", terminal.StripAnsi(barred[0]), StringComparison.Ordinal);
+        Assert.Equal("Floor: Ground", terminal.StripAnsi(barred[0]));
+        Assert.Contains("Timbers", barredText, StringComparison.Ordinal);
         Assert.Contains("warden's key", barredText, StringComparison.Ordinal);
 
         Room crowded = hall with
@@ -318,6 +319,14 @@ public class RoomViewportTests
         int width = AdventureLayout.MapPanelOuterWidth;
 
         Assert.Equal(-1, cellar.Level);
+        Assert.Equal("Floor: -1", terminal.StripAnsi(AdventureLayout.FloorLine(terminal, cellar.Level)));
+        string[] here = AdventureLayout.BuildRoomPanel(
+            terminal, cellar, width, isCurrentRoom: true, uniformHalls: true, rooms: rooms, markPlayer: true);
+        Assert.Contains("☺", terminal.StripAnsi(here[1]), StringComparison.Ordinal);
+        Assert.Contains(Terminal.PlayerAmber + "☺", here[1], StringComparison.Ordinal);
+        string[] elsewhere = AdventureLayout.BuildRoomPanel(
+            terminal, kitchen, width, isCurrentRoom: false, uniformHalls: true, rooms: rooms, markPlayer: false);
+        Assert.DoesNotContain("☺", string.Join('\n', elsewhere.Select(terminal.StripAnsi)), StringComparison.Ordinal);
         Assert.Equal(-1, AdventureLayout.ExitStairDelta(kitchen, 'e', rooms));
         Assert.Equal(1, AdventureLayout.ExitStairDelta(cellar, 'w', rooms));
         Assert.Equal(0, AdventureLayout.ExitStairDelta(kitchen, 's', rooms));

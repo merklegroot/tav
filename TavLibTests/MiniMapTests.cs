@@ -49,8 +49,8 @@ public class MiniMapTests
 
         Assert.StartsWith("\x1b[90m┌", lines[0], StringComparison.Ordinal);
         string row = lines[3];
-        Assert.Contains("\x1b[38;5;115m☺", row, StringComparison.Ordinal);
-        Assert.Equal(1, CountOf(row, "\x1b[38;5;115m☺"));
+        Assert.Contains("\x1b[38;5;214m☺", row, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(row, "\x1b[38;5;214m☺"));
         Assert.Contains("\x1b[32mo", row, StringComparison.Ordinal);
         Assert.Contains("\x1b[36mo", row, StringComparison.Ordinal);
         Assert.Contains("\x1b[36m\x1b[218m\x1b[32m─", row, StringComparison.Ordinal);
@@ -112,13 +112,13 @@ public class MiniMapTests
         Assert.Equal(0, mid.OffsetRows, 3);
         Assert.NotEqual(from.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
         Assert.NotEqual(to.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
-        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', mid.Lines), StringComparison.Ordinal);
+        Assert.Contains("\x1b[38;5;214m☺", string.Join('\n', mid.Lines), StringComparison.Ordinal);
         MiniMapTravel early = MiniMap.BuildTravel(
             terminal, rooms, entrance, cobble, 0.15, AdventureLayout.MapPanelOuterWidth);
         MiniMapTravel late = MiniMap.BuildTravel(
             terminal, rooms, entrance, cobble, 0.9, AdventureLayout.MapPanelOuterWidth);
-        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', early.Lines), StringComparison.Ordinal);
-        Assert.Contains("\x1b[38;5;115m☺", string.Join('\n', late.Lines), StringComparison.Ordinal);
+        Assert.Contains("\x1b[38;5;214m☺", string.Join('\n', early.Lines), StringComparison.Ordinal);
+        Assert.Contains("\x1b[38;5;214m☺", string.Join('\n', late.Lines), StringComparison.Ordinal);
         Assert.NotEqual(early.Lines.Select(terminal.StripAnsi), late.Lines.Select(terminal.StripAnsi));
         Assert.NotEqual(to.Select(terminal.StripAnsi), late.Lines.Select(terminal.StripAnsi));
     }
@@ -169,7 +169,7 @@ public class MiniMapTests
     private static void AssertSmileyOnHall(Terminal terminal, string row, string stripped)
     {
         Assert.Equal(stripped, terminal.StripAnsi(row));
-        Assert.Contains("\x1b[38;5;115m☺", row, StringComparison.Ordinal);
+        Assert.Contains("\x1b[38;5;214m☺", row, StringComparison.Ordinal);
         Assert.DoesNotContain("\x1b[1m\x1b[32m─", row, StringComparison.Ordinal);
     }
 
