@@ -739,8 +739,9 @@ internal static class AnsiConsoleRenderer
                     hallJoint,
                     clip);
                 splitHall = false;
-                if (hallJoint is 3 or 4)
-                    hallJoint = 0;
+                // Joints 3 and 4 stay up for the next border. The screen buffer does not
+                // repeat an SGR that the wall just used, so the hall dash in that same color
+                // would otherwise sit on the centered stem, one pixel off the door.
             }
             else if (healthBar || ch == FullBlockCodepoint)
             {
