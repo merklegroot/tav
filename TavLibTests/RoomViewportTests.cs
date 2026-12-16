@@ -353,27 +353,29 @@ public class RoomViewportTests
         string[] kitchenView = AdventureLayout.BuildMainViewRoomViewport(terminal, kitchen, rooms, width);
         string[] cellarView = AdventureLayout.BuildMainViewRoomViewport(terminal, cellar, rooms, width);
 
-        RoomTravelMotion start = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 0);
+        RoomTravelMotion start = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 0, goingDown: true);
         Assert.Equal(kitchenView.Select(terminal.StripAnsi), start.Lines.Select(terminal.StripAnsi));
         Assert.Equal(0, start.Fade);
 
-        RoomTravelMotion end = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 1);
+        RoomTravelMotion end = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 1, goingDown: true);
         Assert.Equal(cellarView.Select(terminal.StripAnsi), end.Lines.Select(terminal.StripAnsi));
         Assert.Equal(0, end.Fade);
 
-        RoomTravelMotion mid = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 0.5);
+        RoomTravelMotion mid = AdventureLayout.BuildStairTravelMotion(kitchenView, cellarView, 0.5, goingDown: true);
         Assert.Equal(0, mid.OffsetColumns);
         Assert.Equal(0, mid.OffsetRows);
         Assert.Equal(0.5, mid.Fade);
         Assert.Equal(kitchenView.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
         Assert.Equal(cellarView.Select(terminal.StripAnsi), mid.FadeLines.Select(terminal.StripAnsi));
+        Assert.False(mid.FadeShrinks);
 
-        RoomTravelMotion up = AdventureLayout.BuildStairTravelMotion(cellarView, kitchenView, 0.4);
+        RoomTravelMotion up = AdventureLayout.BuildStairTravelMotion(cellarView, kitchenView, 0.4, goingDown: false);
         Assert.Equal(0, up.OffsetColumns);
         Assert.Equal(0, up.OffsetRows);
         Assert.Equal(0.4, up.Fade);
         Assert.Equal(cellarView.Select(terminal.StripAnsi), up.Lines.Select(terminal.StripAnsi));
         Assert.Equal(kitchenView.Select(terminal.StripAnsi), up.FadeLines.Select(terminal.StripAnsi));
+        Assert.True(up.FadeShrinks);
     }
 
     private sealed class AlwaysAnsiConsole : IConsoleWrapper

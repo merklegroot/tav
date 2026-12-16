@@ -68,7 +68,8 @@ public interface IConsoleWrapper
         string? restoreOverflowLine = null,
         string? overflowLine = null,
         double fade = 0,
-        string[]? fadeLines = null)
+        string[]? fadeLines = null,
+        bool fadeShrinks = false)
     {
     }
 

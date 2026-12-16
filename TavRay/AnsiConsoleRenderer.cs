@@ -33,6 +33,9 @@ public struct SmoothScrollRegion
     /// <summary>The floor fading in over the room card already on screen.</summary>
     public string[] FadeLines { get; init; }
 
+    /// <summary>The floor you are leaving shrinks as it fades. Otherwise it grows.</summary>
+    public bool FadeShrinks { get; init; }
+
     public readonly bool IsActive =>
         RowCount > 0 && ColumnCount > 0 && (OffsetRows > 0f || OffsetColumns > 0f || Fade > 0f);
 }
@@ -439,7 +442,7 @@ internal static class AnsiConsoleRenderer
                 new Color((byte)255, (byte)255, (byte)255, (byte)255));
         }
 
-        // The leaving floor is already on screen. The arriving floor is drawn over it, in the same rectangle.
+        // The floor you are leaving fades. Going down it grows; going up it shrinks. The next floor fades in at the same size.
         void DrawRoomFade(SmoothScrollRegion region)
         {
             int colStart = region.FirstColumn;
@@ -500,25 +503,33 @@ internal static class AnsiConsoleRenderer
                 Raylib.EndTextureMode();
             }
 
-            void Blit(byte alpha)
+            void Blit(byte alpha, float scale)
             {
                 int srcX = pad + (sx - gridX);
                 int srcY = pad + (sy - gridY);
                 float sourceY = th - srcY - sh;
+                float dw = sw * scale;
+                float dh = sh * scale;
+                float dx = sx - (dw - sw) * 0.5f;
+                float dy = sy - (dh - sh) * 0.5f;
                 Raylib.DrawTexturePro(
                     target.Texture,
                     new Rectangle(srcX, sourceY, sw, -sh),
-                    new Rectangle(sx, sy, sw, sh),
+                    new Rectangle(dx, dy, dw, dh),
                     Vector2.Zero,
                     0f,
                     new Color((byte)255, (byte)255, (byte)255, alpha));
             }
 
-            Paint(incoming: false);
-            Blit(255);
+            float t = Math.Clamp(region.Fade, 0f, 1f);
+            float leaveScale = region.FadeShrinks ? 1f - t * 0.6f : 1f + t * 0.6f;
             Paint(incoming: true);
-            int fade = (int)MathF.Round(Math.Clamp(region.Fade, 0f, 1f) * 255f);
-            Blit((byte)fade);
+            Blit((byte)MathF.Round(t * 255f), 1f);
+
+            Paint(incoming: false);
+            Raylib.BeginScissorMode(sx, sy, Math.Max(1, sw), Math.Max(1, sh));
+            Blit((byte)MathF.Round((1f - t) * 255f), leaveScale);
+            Raylib.EndScissorMode();
         }
     }
 

@@ -809,8 +809,9 @@ public static class AdventureLayout
 
     /// <summary>
     /// Changes floors in place. The leaving floor fades out and the arriving floor fades in. The card does not move.
+    /// Going down, the leaving floor grows. Going up, it shrinks.
     /// </summary>
-    public static RoomTravelMotion BuildStairTravelMotion(string[] from, string[] to, double progress)
+    public static RoomTravelMotion BuildStairTravelMotion(string[] from, string[] to, double progress, bool goingDown)
     {
         if (progress <= 0)
             return new RoomTravelMotion { Lines = from };
@@ -822,6 +823,7 @@ public static class AdventureLayout
             Lines = from,
             FadeLines = to,
             Fade = Math.Clamp(progress, 0, 1),
+            FadeShrinks = !goingDown,
         };
     }
 
@@ -1658,4 +1660,7 @@ public class RoomTravelMotion
     /// <summary>0 is the leaving floor. 1 is <see cref="FadeLines"/>.</summary>
     public double Fade { get; init; }
     public string[] FadeLines { get; init; } = [];
+
+    /// <summary>The leaving floor shrinks while it fades. Going down, it grows instead.</summary>
+    public bool FadeShrinks { get; init; }
 }

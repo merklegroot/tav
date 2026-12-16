@@ -343,6 +343,7 @@ public class App(
         int rowCount = 1 + bodyStart + H;
         const int frames = 22;
         bool stair = leavingRoom.Level != afterNavigate.CurrentRoom.Level;
+        bool goingDown = afterNavigate.CurrentRoom.Level < leavingRoom.Level;
         bool northSouth = direction is not 'e' and not 'w';
         int frameDelayMs = stair ? 36 : northSouth ? 22 : 28;
         int travelSteps = AdventureLayout.RoomTravelSteps(direction, panelOuter);
@@ -355,7 +356,7 @@ public class App(
             buffer.DrawText(0, 0, titleBarFirst);
 
             RoomTravelMotion roomMotion = stair
-                ? AdventureLayout.BuildStairTravelMotion(oldPanel, newPanel, t)
+                ? AdventureLayout.BuildStairTravelMotion(oldPanel, newPanel, t, goingDown)
                 : console.SupportsSubCellScroll
                     ? AdventureLayout.BuildRoomTravelMotion(oldPanel, newPanel, direction, t, panelOuter)
                     : new RoomTravelMotion
@@ -450,7 +451,8 @@ public class App(
             restore,
             overflow,
             motion.Fade,
-            fading ? motion.FadeLines : null);
+            fading ? motion.FadeLines : null,
+            motion.FadeShrinks);
     }
 
     private void ClearSmoothScroll()

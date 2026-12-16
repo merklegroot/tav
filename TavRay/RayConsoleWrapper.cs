@@ -188,7 +188,8 @@ public class RayConsoleWrapper : IConsoleWrapper
         string? restoreOverflowLine = null,
         string? overflowLine = null,
         double fade = 0,
-        string[]? fadeLines = null)
+        string[]? fadeLines = null,
+        bool fadeShrinks = false)
     {
         lock (_ioLock)
         {
@@ -204,6 +205,7 @@ public class RayConsoleWrapper : IConsoleWrapper
                 OverflowLine = overflowLine ?? "",
                 Fade = (float)Math.Clamp(fade, 0, 1),
                 FadeLines = fadeLines ?? [],
+                FadeShrinks = fadeShrinks,
             };
         }
     }

@@ -20,6 +20,13 @@ public class EncounterDifficultyTests
         Assert.Equal(3, EncounterDifficulty.Of(rooms["servants_passage"]));
         Assert.Equal(4, EncounterDifficulty.Of(rooms["kitchen"]));
         Assert.Equal(3, EncounterDifficulty.Of(rooms["cellar"]));
+        Assert.Equal(2, EncounterDifficulty.Of(rooms["wine_vault"]));
+        Assert.Equal(2, EncounterDifficulty.Of(rooms["cooperage"]));
+        Assert.Equal(3, EncounterDifficulty.Of(rooms["salt_stores"]));
+        Assert.Equal(3, EncounterDifficulty.Of(rooms["cistern"]));
+        Assert.Equal(4, EncounterDifficulty.Of(rooms["smoke_locker"]));
+        Assert.Equal(4, EncounterDifficulty.Of(rooms["ossuary"]));
+        Assert.Equal(4, EncounterDifficulty.Of(rooms["black_sluice"]));
         Assert.Equal(4, EncounterDifficulty.Of(rooms["collapsed_cell"]));
         Assert.Equal(4, EncounterDifficulty.Of(rooms["royal_chapel"]));
         Assert.Equal(4, EncounterDifficulty.Of(rooms["throne_room"]));
