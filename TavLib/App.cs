@@ -1088,68 +1088,18 @@ public class App(
     /// <returns><see langword="true"/> if an item was taken (caller should leave the Ground screen).</returns>
     private bool RunSelectedGroundItem(GameState state, int index)
     {
-        var ground = GameStateGroundOps.GetStacksInCurrentRoom(state);
-        if (index < 0 || index >= ground.Count)
-            return false;
-
-        GroundItemStack stack = ground[index];
-        ClearConsole();
-        WriteFullWidthTitleBar("== Ground ==", state);
-        console.WriteLine();
-        console.WriteLine(terminal.Accent($"Selected: {FormatGroundStackLine(stack)}"));
-        console.WriteLine();
-        terminal.WriteMenuLine("(T)ake", 't');
-        console.WriteLine();
-        console.WriteLine(terminal.EscBackHint());
-
-        var action = ReadSelectedGroundItemAction(console);
-        if (action == SelectedGroundItemAction.BackToList)
-            return false;
-
         var taken = GameStateGroundOps.PickUpGroundItemAt(state, index);
         if (taken is null)
             return false;
+
+        ClearConsole();
+        WriteFullWidthTitleBar("== Ground ==", state);
         console.WriteLine();
         console.WriteLine(
             terminal.Muted($"You pick up the {manipulativeDescriber.GetDisplayName(taken)}."));
+        console.WriteLine();
+        PauseForContinue();
         return true;
-    }
-
-    private enum SelectedGroundItemAction
-    {
-        BackToList,
-        Take,
-    }
-
-    private static SelectedGroundItemAction ReadSelectedGroundItemAction(IConsoleWrapper systemConsole)
-    {
-        if (systemConsole.IsInputRedirected)
-        {
-            while (true)
-            {
-                var line = systemConsole.ReadLine();
-                if (line is null)
-                    return SelectedGroundItemAction.BackToList;
-                if (string.IsNullOrWhiteSpace(line))
-                    continue;
-
-                string t = line.Trim().ToLowerInvariant();
-                if (t is "esc" or "escape")
-                    return SelectedGroundItemAction.BackToList;
-                if (t is "t" or "take")
-                    return SelectedGroundItemAction.Take;
-            }
-        }
-
-        while (true)
-        {
-            var key = systemConsole.ReadKey(intercept: true);
-            if (key.Key == ConsoleKey.Escape)
-                return SelectedGroundItemAction.BackToList;
-            char c = char.ToLowerInvariant(key.KeyChar);
-            if (c == 't')
-                return SelectedGroundItemAction.Take;
-        }
     }
 
     private void PrintCharacter(GameState state)
