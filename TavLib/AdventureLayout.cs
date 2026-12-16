@@ -161,16 +161,36 @@ public static class AdventureLayout
         return ComposeTitleBar(t, t.Title(screenTitle), state, screenWidth, equippedArmorRating);
     }
 
-    /// <summary>Room name on the left of the adventure view, in that room's threat color.</summary>
+    /// <summary>Room name on the left of the adventure view, in that room's threat color, with the floor beside it.</summary>
     public static string BuildAdventureTitleRow(
         ITerminal t,
         GameState state,
         int screenWidth,
         int equippedArmorRating)
     {
-        string name = Truncate(state.CurrentRoom.Name, LeftColumnWidth);
-        string left = t.RoomThreat(name, EncounterDifficulty.Of(state.CurrentRoom), emphasize: true);
-        return ComposeTitleBar(t, left, state, screenWidth, equippedArmorRating);
+        string floor = FloorLine(t, state.CurrentRoom.Level);
+        string right = BuildHealthBar(t, state.HitPoints, state.MaxHitPoints)
+                       + " "
+                       + BuildTitleBarStatsContent(t, state, equippedArmorRating);
+        int floorV = t.VisibleLength(floor);
+        int rightV = t.VisibleLength(right);
+        int sep = 2;
+        int gap = 2;
+        if (state.CurrentRoom.Name.Length + sep + floorV + gap + rightV > screenWidth)
+        {
+            sep = 1;
+            gap = 1;
+        }
+
+        int nameMax = Math.Max(1, screenWidth - sep - floorV - gap - rightV);
+        string name = Truncate(state.CurrentRoom.Name, nameMax);
+        string left = t.RoomThreat(name, EncounterDifficulty.Of(state.CurrentRoom), emphasize: true)
+                      + new string(' ', sep)
+                      + floor;
+        int extra = screenWidth - t.VisibleLength(left) - rightV;
+        if (extra > gap)
+            gap = extra;
+        return left + new string(' ', Math.Max(1, gap)) + right;
     }
 
     private static string ComposeTitleBar(
@@ -265,7 +285,7 @@ public static class AdventureLayout
 
     public static List<string> BuildLeftColumnLines(ITerminal t, GameState state, int leftColWidth)
     {
-        var leftLines = new List<string> { FloorLine(t, state.CurrentRoom.Level) };
+        var leftLines = new List<string> { "" };
         leftLines.AddRange(WrapText(ThroneDoor.RoomDescription(state), leftColWidth).Select(t.Muted));
         if (!string.IsNullOrEmpty(state.EntranceNotice))
         {
@@ -303,7 +323,7 @@ public static class AdventureLayout
         int leftColWidth,
         int noticeBrightnessMilli = 1000)
     {
-        var lines = new List<string> { FloorLine(t, state.CurrentRoom.Level) };
+        var lines = new List<string> { "" };
         var tail = new List<string>();
         if (!string.IsNullOrEmpty(state.EntranceNotice))
         {
@@ -694,7 +714,7 @@ public static class AdventureLayout
     /// <summary>Right-column rows after this mark stay on the text grid. Keeps the mini-map on the bottom row.</summary>
     public const string GridSnapMark = "\x1b[215m";
 
-    /// <summary>Draw this right-column row half a line higher, so the compass stays put and leaves a small gap under the room.</summary>
+    /// <summary>Draw this row half a line higher than the packed rows above it.</summary>
     public const string LiftRowMark = "\x1b[217m";
 
     /// <summary>
@@ -1322,13 +1342,6 @@ public static class AdventureLayout
             DirLetter(w, 'A') + t.Muted(" -   - ") + DirLetter(e, 'D'),
             outerWidth);
         string pipe = CenterVisual(t, t.Muted("│"), outerWidth);
-        if (t.UseAnsi)
-        {
-            rowN = LiftRowMark + rowN;
-            rowS = LiftRowMark + rowS;
-            rowWe = LiftRowMark + rowWe;
-            pipe = LiftRowMark + pipe;
-        }
 
         return
         [
@@ -1347,21 +1360,80 @@ public static class AdventureLayout
     public const int CompassRows = 5;
 
     /// <summary>
-    /// Body rows for the adventure view: room and compass at the top of the right column,
-    /// mini-map on the bottom row of that column, left text allowed to run longer.
+    /// Body rows for the adventure view. The room card stays at the top of the right column
+    /// and the mini-map on the last rows, which fill the screen. The compass sits beside that map.
     /// </summary>
-    public static int MainViewBodyHeight(int leftLineCount, bool showCompass, int mapRows)
+    public static int MainViewBodyHeight(int leftLineCount, int mapRows)
     {
         int right = MainViewRightColumnLeadRows + MainViewRoomViewportRows;
-        if (showCompass)
-            right += MainViewRightPanelTopOffset + CompassRows;
         if (mapRows > 0)
             right += mapRows;
-        return Math.Max(leftLineCount, right);
+        int screenBody = ScreenRows - AdventureBodyStartRow;
+        return Math.Max(screenBody, Math.Max(leftLineCount, right));
+    }
+
+    /// <summary>First body row of the compass, bottom-aligned with the mini-map and clear of the room card.</summary>
+    public static int CompassTopRow(int bodyRows, int mapRows, int compassRows)
+    {
+        int belowRoom = MainViewRightColumnLeadRows + MainViewRoomViewportRows;
+        int mapTop = mapRows > 0 ? bodyRows - mapRows : bodyRows;
+        if (mapTop < belowRoom)
+            mapTop = belowRoom;
+        int top = mapTop + Math.Max(0, mapRows) - compassRows;
+        if (top < belowRoom)
+            top = belowRoom;
+        return top;
     }
 
     /// <summary>
-    /// Right column for the adventure view. The room box and compass stay under the title gap.
+    /// Puts the compass on the right edge of the left column, on the mini-map's bottom rows.
+    /// A long line on those rows keeps only the columns left of the compass.
+    /// </summary>
+    public static string[] WithCompassLeftOfMap(
+        ITerminal t,
+        IReadOnlyList<string> leftLines,
+        IReadOnlyList<string> compassLines,
+        int bodyRows,
+        int mapRows,
+        int leftColWidth)
+    {
+        if (compassLines.Count == 0 || bodyRows <= 0)
+            return leftLines.ToArray();
+
+        int compassTop = CompassTopRow(bodyRows, mapRows, compassLines.Count);
+        var lines = new string[bodyRows];
+        for (int i = 0; i < bodyRows; i++)
+        {
+            string left = i < leftLines.Count ? leftLines[i] : "";
+            int ci = i - compassTop;
+            if (ci < 0 || ci >= compassLines.Count)
+            {
+                lines[i] = left;
+                continue;
+            }
+
+            string compass = compassLines[ci];
+            if (ci == 0 && t.UseAnsi && compassTop < bodyRows - mapRows)
+                compass = GridSnapMark + compass;
+            lines[i] = PlaceOnRight(t, left, compass, leftColWidth);
+        }
+
+        return lines;
+    }
+
+    private static string PlaceOnRight(ITerminal t, string left, string block, int width)
+    {
+        int blockWidth = t.VisibleLength(block);
+        if (blockWidth >= width)
+            return t.TruncateVisible(block, width);
+
+        int start = width - blockWidth;
+        string kept = t.TruncateVisible(left, start);
+        return PadRightVisual(t, kept, start) + block;
+    }
+
+    /// <summary>
+    /// Right column for the adventure view. The room box stays under the title gap.
     /// The mini-map is anchored to the last rows so it sits in the bottom-right of the screen.
     /// </summary>
     public static string[] BuildMainViewRightLines(
@@ -1370,32 +1442,25 @@ public static class AdventureLayout
         IReadOnlyList<Room> allRooms,
         int outerWidth,
         int leftLineCount,
-        bool showCompass,
         bool throneRoomOpen = true)
     {
         string[] roomLines = BuildMainViewRoomViewport(t, room, allRooms, outerWidth, throneRoomOpen);
-        string[] compassLines = showCompass ? BuildCompassPanel(t, room, outerWidth) : [];
         string[] mapLines = MiniMap.Build(t, allRooms, room, outerWidth);
         int mapSlot = mapLines.Length;
         int charted = MiniMap.RowCount(allRooms);
         if (charted > mapSlot)
             mapSlot = charted;
-        int body = MainViewBodyHeight(leftLineCount, showCompass, mapSlot);
+        int body = MainViewBodyHeight(leftLineCount, mapSlot);
         string blank = new string(' ', Math.Max(0, outerWidth));
         var lines = new string[Math.Max(1, body)];
         for (int i = 0; i < lines.Length; i++)
             lines[i] = blank;
 
         CopyLines(lines, MainViewRightColumnLeadRows, roomLines);
-        int belowRoom = MainViewRightColumnLeadRows + roomLines.Length;
-        if (showCompass)
-            CopyLines(lines, belowRoom + MainViewRightPanelTopOffset, compassLines);
         if (mapLines.Length > 0)
         {
             int mapTop = lines.Length - mapLines.Length;
-            int occupied = belowRoom;
-            if (showCompass)
-                occupied += MainViewRightPanelTopOffset + compassLines.Length;
+            int occupied = MainViewRightColumnLeadRows + roomLines.Length;
             if (mapTop < occupied)
                 mapTop = occupied;
             CopyLines(lines, mapTop, mapLines);
@@ -1639,15 +1704,24 @@ public static class AdventureLayout
         string titleBarFirst = BuildAdventureTitleRow(t, state, screenWidth, equippedArmorRating);
         var leftLines = BuildMainViewLeftPanelLines(t, state, menuItems, leftColWidth, noticeBrightnessMilli);
 
-        bool showCompass = menuItems.Count > 0;
         string[] right = BuildMainViewRightLines(
             t,
             state.CurrentRoom,
             allRooms,
             panelOuter,
             leftLines.Count,
-            showCompass,
             state.ThroneRoomOpen);
+        if (menuItems.Count > 0)
+        {
+            int mapRows = MiniMap.RowCount(allRooms);
+            leftLines = WithCompassLeftOfMap(
+                t,
+                leftLines,
+                BuildCompassPanel(t, state.CurrentRoom, panelOuter),
+                right.Length,
+                mapRows,
+                leftColWidth).ToList();
+        }
 
         buffer.DrawText(0, 0, titleBarFirst);
 

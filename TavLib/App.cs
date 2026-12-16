@@ -147,9 +147,8 @@ public class App(
         int equipped = EquippedArmorRating(state);
         int leftCol = AdventureLayout.LeftColumnWidth;
         var leftLines = AdventureLayout.BuildMainViewLeftPanelLines(terminal, state, menuItems, leftCol);
-        bool showCompass = menuItems.Count > 0;
         int mapRows = MiniMap.RowCount(rooms);
-        int body = AdventureLayout.MainViewBodyHeight(leftLines.Count, showCompass, mapRows);
+        int body = AdventureLayout.MainViewBodyHeight(leftLines.Count, mapRows);
 
         int rowCount;
         if (AdventureLayout.CanUseWideLayout(console, AdventureLayout.ScreenWidth))
@@ -278,7 +277,7 @@ public class App(
     }
 
     /// <summary>
-    /// Scrolls from the leaving room's viewport to the arriving room's. The destination compass stays fixed below it.
+    /// Scrolls from the leaving room's viewport to the arriving room's. The compass stays at the bottom, left of the mini-map.
     /// Neighbor slivers travel with the room they belong to. The first and last frames match the settled view.
     /// Left column uses description only (no menu), matching that layout.
     /// </summary>
@@ -304,13 +303,18 @@ public class App(
         var newLeft = AdventureLayout.BuildLeftColumnLines(terminal, afterNavigate, leftColWidth);
         int panelRows = oldPanel.Length;
         const int rightPanelTopOffset = AdventureLayout.MainViewRightColumnLeadRows;
-        int compassGapRows = AdventureLayout.MainViewRightPanelTopOffset;
         string[] compass = AdventureLayout.BuildCompassPanel(terminal, afterNavigate.CurrentRoom, panelOuter);
         int mapRows = MiniMap.RowCount(allRooms);
         string[] map = new string[mapRows];
-        int compassTop = panelRows + compassGapRows;
         int H = Math.Max(bodyHeight, newLeft.Count);
         int mapTop = H - mapRows;
+        string[] placedLeft = AdventureLayout.WithCompassLeftOfMap(
+            terminal,
+            newLeft,
+            compass,
+            H,
+            mapRows,
+            leftColWidth);
 
         string titleBarFirst = AdventureLayout.BuildAdventureTitleRow(
             terminal,
@@ -320,15 +324,8 @@ public class App(
         string blankRight = new string(' ', panelOuter);
         int bodyStart = AdventureLayout.AdventureBodyStartRow;
 
-        string RightCompassOr(int pi, string fallback) =>
-            pi >= compassTop && pi < compassTop + compass.Length ? compass[pi - compassTop] : fallback;
-
-        string RightWithMap(int r, int pi)
+        string RightWithMap(int r)
         {
-            string compassOrBlank = RightCompassOr(pi, blankRight);
-            if (pi >= compassTop && pi < compassTop + compass.Length)
-                return compassOrBlank;
-
             if (r >= mapTop && r < mapTop + map.Length)
             {
                 string line = map[r - mapTop];
@@ -379,12 +376,10 @@ public class App(
             string[] frame = roomMotion.Lines;
             for (int r = 0; r < H; r++)
             {
-                string left = r < newLeft.Count
-                    ? AdventureLayout.PadRightVisual(terminal, newLeft[r], leftColWidth)
-                    : new string(' ', leftColWidth);
+                string left = r < placedLeft.Length ? placedLeft[r] : "";
 
                 int pi = r - rightPanelTopOffset;
-                string right = RightWithMap(r, pi);
+                string right = RightWithMap(r);
                 if (pi >= 0 && pi < frame.Length)
                     right = frame[pi];
 
@@ -402,7 +397,7 @@ public class App(
 
             buffer.DrawText(0, bodyStart + H, new string(' ', screenWidth));
             ApplyMiniMapScroll(buffer, travel, mapTop);
-            ApplyRoomScroll(buffer, roomMotion, panelRows, compass.Length > 0 ? compass[0] : "");
+            ApplyRoomScroll(buffer, roomMotion, panelRows);
             buffer.RenderToConsole();
             if (f + 1 < frames)
                 Thread.Sleep(frameDelayMs);
@@ -2613,8 +2608,7 @@ public class App(
                 state,
                 menuAfterMove,
                 AdventureLayout.LeftColumnWidth).Count,
-            showCompass: true,
-            mapRows: MiniMap.RowCount(allRooms));
+            MiniMap.RowCount(allRooms));
         AnimateRoomSlide(
             oldRoomPanel,
             AdventureLayout.BuildMainViewRoomViewport(
