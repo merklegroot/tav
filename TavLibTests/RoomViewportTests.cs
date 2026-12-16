@@ -71,10 +71,11 @@ public class RoomViewportTests
             AdventureLayout.MapPanelOuterWidth,
             leftLineCount: 10,
             showCompass: true);
-        Assert.Equal(20, right.Length);
-        Assert.Contains("W", terminal.StripAnsi(right[8]), StringComparison.Ordinal);
-        Assert.Contains("│", terminal.StripAnsi(right[9]), StringComparison.Ordinal);
-        Assert.Contains("-", terminal.StripAnsi(right[10]), StringComparison.Ordinal);
+        Assert.Equal(21, right.Length);
+        Assert.Equal(new string(' ', AdventureLayout.MapPanelOuterWidth), terminal.StripAnsi(right[0]));
+        Assert.Contains("W", terminal.StripAnsi(right[9]), StringComparison.Ordinal);
+        Assert.Contains("│", terminal.StripAnsi(right[10]), StringComparison.Ordinal);
+        Assert.Contains("-", terminal.StripAnsi(right[11]), StringComparison.Ordinal);
     }
 
     [Fact]

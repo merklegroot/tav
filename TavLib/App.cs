@@ -303,7 +303,7 @@ public class App(
 
         var newLeft = AdventureLayout.BuildLeftColumnLines(terminal, afterNavigate, leftColWidth);
         int panelRows = oldPanel.Length;
-        const int rightPanelTopOffset = 0; // viewport row 0 is the north peek
+        const int rightPanelTopOffset = AdventureLayout.MainViewRightColumnLeadRows;
         int compassGapRows = AdventureLayout.MainViewRightPanelTopOffset;
         string[] compass = AdventureLayout.BuildCompassPanel(terminal, afterNavigate.CurrentRoom, panelOuter);
         int mapRows = MiniMap.RowCount(allRooms);
@@ -420,7 +420,7 @@ public class App(
         }
 
         int panelX = AdventureLayout.RightPanelStartX;
-        int screenTop = AdventureLayout.AdventureBodyStartRow;
+        int screenTop = AdventureLayout.AdventureBodyStartRow + AdventureLayout.MainViewRightColumnLeadRows;
         string overflow = motion.OffsetRows > 0 ? motion.OverflowRow : "";
         string restore = motion.OffsetRows > 0 ? restoreOverflowLine : "";
 

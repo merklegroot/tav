@@ -40,6 +40,12 @@ public static class AdventureLayout
     /// <summary>Blank buffer rows between the room viewport and the compass. The half-row halls already open that gap.</summary>
     public const int MainViewRightPanelTopOffset = 0;
 
+    /// <summary>
+    /// Blank rows above the room diagram. The status line runs across this column, and without
+    /// the gap the north wall sits on those glyphs. The mini-map uses the row this frees at the bottom.
+    /// </summary>
+    public const int MainViewRightColumnLeadRows = 1;
+
     public static bool CanUseWideLayout(IConsoleWrapper console, int minWidth)
     {
         if (console.IsOutputRedirected)
@@ -1161,7 +1167,7 @@ public static class AdventureLayout
     /// </summary>
     public static int MainViewBodyHeight(int leftLineCount, bool showCompass, int mapRows)
     {
-        int right = MainViewRoomViewportRows;
+        int right = MainViewRightColumnLeadRows + MainViewRoomViewportRows;
         if (showCompass)
             right += MainViewRightPanelTopOffset + CompassRows;
         if (mapRows > 0)
@@ -1191,8 +1197,8 @@ public static class AdventureLayout
         for (int i = 0; i < lines.Length; i++)
             lines[i] = blank;
 
-        CopyLines(lines, 0, roomLines);
-        int belowRoom = roomLines.Length;
+        CopyLines(lines, MainViewRightColumnLeadRows, roomLines);
+        int belowRoom = MainViewRightColumnLeadRows + roomLines.Length;
         if (showCompass)
             CopyLines(lines, belowRoom + MainViewRightPanelTopOffset, compassLines);
         if (mapLines.Length > 0)
