@@ -96,13 +96,13 @@
     "encounterMonsterIds": ["cellar_rat", "bone_gnawer"],
     "exits": {
       "w": "great_hall",
-      "n": "kitchen_cellar_stairs"
+      "n": "kitchen"
     }
   },
   {
-    "id": "kitchen_cellar_stairs",
-    "name": "Kitchen Cellar Stairs",
-    "description": "Steps spiral down into damp shadow. From below comes a slow drip of water and the faint scrape of something dragged across flagstones long ago.",
+    "id": "kitchen",
+    "name": "Kitchen",
+    "description": "Cold hearths and iron pots line the walls. Grease has blackened the stone, and the air still smells of old fat and smoke.",
     "encounterMonsterIds": ["bone_gnawer", "rot_hound"],
     "exits": {
       "s": "servants_passage"
