@@ -981,6 +981,18 @@ public class App(
         state.ShouldExit = true;
     }
 
+    private enum CharacterScreenAction
+    {
+        Back,
+        AutoEquip,
+    }
+
+    private class AutoEquipNotice
+    {
+        public bool Improved { get; init; }
+        public required IReadOnlyList<string> Lines { get; init; }
+    }
+
     private enum InventoryItemDetailAction
     {
         BackToList,
@@ -1140,9 +1152,45 @@ public class App(
 
     private void PrintCharacter(GameState state)
     {
-        ClearConsole();
-        WriteFullWidthTitleBar("== Character ==", state);
-        console.WriteLine();
+        IReadOnlyList<string> notice = [];
+        bool improved = false;
+        while (true)
+        {
+            ClearConsole();
+            WriteFullWidthTitleBar("== Character ==", state);
+            console.WriteLine();
+            WriteCharacterStats(state);
+            console.WriteLine();
+            WriteCharacterEquippedSection(state);
+            console.WriteLine();
+            for (int i = 0; i < notice.Count; i++)
+            {
+                console.WriteLine(improved ? terminal.Ok(notice[i]) : terminal.Muted(notice[i]));
+            }
+
+            if (notice.Count > 0)
+                console.WriteLine();
+            terminal.WriteMenuLine("(A)uto equip", 'a');
+            console.WriteLine();
+            console.WriteLine(terminal.EscBackHint());
+
+            if (ReadCharacterAction() == CharacterScreenAction.Back)
+                return;
+
+            AutoEquipNotice result = ApplyAutoEquip(state);
+            if (state.GameWon)
+            {
+                EndInVictory();
+                return;
+            }
+
+            notice = result.Lines;
+            improved = result.Improved;
+        }
+    }
+
+    private void WriteCharacterStats(GameState state)
+    {
         int level = PlayerLeveling.GetLevelFromTotalExperience(state.Experience);
         int xpInto = PlayerLeveling.ExperienceIntoCurrentLevel(state.Experience);
         int xpSpan = PlayerLeveling.ExperienceSpanForCurrentLevel(state.Experience);
@@ -1159,20 +1207,108 @@ public class App(
                 terminal.Muted(
                     $"  {xpInto} / {xpSpan} XP toward level {level + 1} ({state.Experience} total)."));
         }
+
         console.WriteLine(terminal.Accent($"STR: {state.Strength}"));
         console.WriteLine(terminal.Accent($"DEX: {state.Dexterity}"));
         console.WriteLine(
             terminal.Muted(
                 "Higher DEX helps you act first, dodge, and land cleaner hits in a fight."));
+        WriteCharacterArmorLine(state);
+    }
+
+    private void WriteCharacterArmorLine(GameState state)
+    {
         int combatArmor = EquippedArmorRating(state);
         console.WriteLine(
             terminal.Accent($"Armor: {combatArmor}")
             + terminal.Muted(
                 " — strips up to that much from each enemy hit (min. 1 damage per hit)."));
-        console.WriteLine();
-        WriteCharacterEquippedSection(state);
-        console.WriteLine();
-        PauseForContinue();
+    }
+
+    private AutoEquipNotice ApplyAutoEquip(GameState state)
+    {
+        AutoEquipLoadout chosen = AutoEquip.Choose(
+            state.Inventory,
+            new AutoEquipLoadout
+            {
+                WeaponId = state.EquippedWeaponId,
+                HelmetId = state.EquippedHelmetId,
+                BodyArmorId = state.EquippedBodyArmorId,
+            },
+            manipulativeStore.Get);
+
+        var lines = new List<string>();
+        if (!SameId(chosen.WeaponId, state.EquippedWeaponId))
+        {
+            state.EquippedWeaponId = chosen.WeaponId;
+            lines.Add($"You equip the {GearName(chosen.WeaponId)}.");
+        }
+
+        if (!SameId(chosen.HelmetId, state.EquippedHelmetId))
+        {
+            state.EquippedHelmetId = chosen.HelmetId;
+            lines.Add($"You put on the {GearName(chosen.HelmetId)}.");
+            if (ThroneDoor.CrownSeats(state))
+                state.GameWon = true;
+        }
+
+        if (!SameId(chosen.BodyArmorId, state.EquippedBodyArmorId))
+        {
+            state.EquippedBodyArmorId = chosen.BodyArmorId;
+            lines.Add($"You put on the {GearName(chosen.BodyArmorId)}.");
+        }
+
+        if (lines.Count == 0)
+        {
+            return new AutoEquipNotice
+            {
+                Improved = false,
+                Lines = ["Nothing you carry would improve what you have on."],
+            };
+        }
+
+        return new AutoEquipNotice { Improved = true, Lines = lines };
+    }
+
+    private string GearName(string? id)
+    {
+        if (id is null)
+            return "gear";
+
+        return (manipulativeStore.Get(id)?.Name ?? manipulativeDescriber.GetDisplayName(id)).ToLowerInvariant();
+    }
+
+    private static bool SameId(string? a, string? b) =>
+        string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private CharacterScreenAction ReadCharacterAction()
+    {
+        if (console.IsInputRedirected)
+        {
+            while (true)
+            {
+                string? line = console.ReadLine();
+                if (line is null)
+                    return CharacterScreenAction.Back;
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                string t = line.Trim().ToLowerInvariant();
+                if (t is "esc" or "escape")
+                    return CharacterScreenAction.Back;
+                if (t is "a" or "auto" or "autoequip")
+                    return CharacterScreenAction.AutoEquip;
+            }
+        }
+
+        while (true)
+        {
+            ConsoleKeyInfo key = console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Escape)
+                return CharacterScreenAction.Back;
+            if (key.Key == ConsoleKey.A || char.ToLowerInvariant(key.KeyChar) == 'a')
+                return CharacterScreenAction.AutoEquip;
+        }
     }
 
     private void WriteCharacterEquippedSection(GameState state)
