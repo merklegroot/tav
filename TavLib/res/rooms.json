@@ -114,7 +114,7 @@
     "name": "Cellar",
     "description": "The steps end on wet flagstones. A slow drip marks the dark, and a pale scrape runs south, where something was dragged across the floor.",
     "level": -1,
-    "encounterMonsterIds": ["cellar_rat", "bone_gnawer"],
+    "encounterMonsterIds": ["cellar_rat", "skeleton"],
     "exits": {
       "n": "wine_vault",
       "e": "salt_stores",
@@ -151,7 +151,7 @@
     "name": "Salt Stores",
     "description": "Sacks have gone hard as stone. A white crust covers the floor, and the air stings the back of the throat.",
     "level": -1,
-    "encounterMonsterIds": ["cellar_rat", "bone_gnawer"],
+    "encounterMonsterIds": ["cellar_rat", "skeleton"],
     "exits": {
       "w": "cellar",
       "e": "cistern",
@@ -177,7 +177,7 @@
     "name": "Smoke Locker",
     "description": "Hooks crowd the beams. What hangs from them was meat once. Soot feathers down whenever the draft shifts.",
     "level": -1,
-    "encounterMonsterIds": ["bone_gnawer", "rot_hound"],
+    "encounterMonsterIds": ["skeleton", "rot_hound"],
     "exits": {
       "n": "cellar",
       "e": "ossuary"
@@ -188,7 +188,7 @@
     "name": "Ossuary",
     "description": "Thigh bones are stacked like cordwood. The scrape from the cellar ends in a cleared patch, and the dust there is still unsettled.",
     "level": -1,
-    "encounterMonsterIds": ["rot_hound", "bone_gnawer"],
+    "encounterMonsterIds": ["skeleton", "rot_hound"],
     "exits": {
       "w": "smoke_locker",
       "n": "salt_stores",
@@ -200,7 +200,7 @@
     "name": "Black Sluice",
     "description": "The drain narrows to ankle-deep water. Teeth marks notch the iron grate, and something downstream answers the drip with a scrape of its own.",
     "level": -1,
-    "encounterMonsterIds": ["rot_hound"],
+    "encounterMonsterIds": ["skeleton", "rot_hound"],
     "exits": {
       "n": "cistern",
       "w": "ossuary"

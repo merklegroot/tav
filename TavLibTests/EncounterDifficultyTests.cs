@@ -30,5 +30,10 @@ public class EncounterDifficultyTests
         Assert.Equal(4, EncounterDifficulty.Of(rooms["collapsed_cell"]));
         Assert.Equal(4, EncounterDifficulty.Of(rooms["royal_chapel"]));
         Assert.Equal(4, EncounterDifficulty.Of(rooms["throne_room"]));
+
+        Assert.Contains("skeleton", rooms["cellar"].EncounterMonsterIds!);
+        Assert.Contains("skeleton", rooms["ossuary"].EncounterMonsterIds!);
+        Assert.Contains("skeleton", rooms["black_sluice"].EncounterMonsterIds!);
+        Assert.DoesNotContain("skeleton", rooms["castle_entrance"].EncounterMonsterIds!);
     }
 }

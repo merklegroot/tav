@@ -1,3 +1,4 @@
+using Tav.Models;
 using Tav.Store;
 using Xunit;
 
@@ -49,6 +50,21 @@ public class AutoEquipTests
         Assert.Equal("axe", chosen.WeaponId);
         Assert.Equal("helmet", chosen.HelmetId);
         Assert.Equal("chain_mail", chosen.BodyArmorId);
+    }
+
+    [Fact]
+    public void A_new_game_starts_wearing_the_best_carried_gear()
+    {
+        var initial = EmbeddedJsonResource.DeserializeObject<InitialStatePayload>(
+            "initial_state.json",
+            "res/initial_state.json");
+        Room start = new RoomStore().LoadAll().Single(r => r.IsInitialRoom);
+        var state = new GameState(start, initial.Inventory);
+        AutoEquip.Wear(state, new ManipulativeStore().Get);
+
+        Assert.Equal("axe", state.EquippedWeaponId);
+        Assert.Equal("helmet", state.EquippedHelmetId);
+        Assert.Equal("chain_mail", state.EquippedBodyArmorId);
     }
 
     [Fact]

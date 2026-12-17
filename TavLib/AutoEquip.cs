@@ -30,6 +30,23 @@ public static class AutoEquip
         };
     }
 
+    /// <summary>Wears the best piece in each slot from <paramref name="state"/>'s inventory.</summary>
+    public static void Wear(GameState state, Func<string, ManipulativeDefinition?> lookup)
+    {
+        AutoEquipLoadout chosen = Choose(
+            state.Inventory,
+            new AutoEquipLoadout
+            {
+                WeaponId = state.EquippedWeaponId,
+                HelmetId = state.EquippedHelmetId,
+                BodyArmorId = state.EquippedBodyArmorId,
+            },
+            lookup);
+        state.EquippedWeaponId = chosen.WeaponId;
+        state.EquippedHelmetId = chosen.HelmetId;
+        state.EquippedBodyArmorId = chosen.BodyArmorId;
+    }
+
     private static bool IsWeapon(ManipulativeDefinition def) => def.IsEquippableWeapon;
 
     private static bool IsHelmet(ManipulativeDefinition def) => def.IsEquippableHelmet;

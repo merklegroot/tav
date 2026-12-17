@@ -34,6 +34,7 @@ public static class GameRegistry
                     "res/initial_state.json");
                 var startingInventory = initial.Inventory ?? [];
                 var state = new GameState(initialRooms[0], startingInventory);
+                AutoEquip.Wear(state, sp.GetRequiredService<IManipulativeStore>().Get);
                 foreach (var room in rooms)
                 {
                     if (room.GroundItems is not { Count: > 0 })

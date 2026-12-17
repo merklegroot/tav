@@ -38,5 +38,15 @@
     "dexterity": 6,
     "attackBonus": 1,
     "difficultyRating": 2
+  },
+  {
+    "id": "skeleton",
+    "name": "Skeleton",
+    "blurb": "A sword is wired to the wrist. The jaw never quite closes.",
+    "hitPoints": 8,
+    "strength": 12,
+    "dexterity": 8,
+    "attackBonus": 2,
+    "difficultyRating": 3
   }
 ]
