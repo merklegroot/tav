@@ -1,0 +1,29 @@
+using Xunit;
+
+namespace Tav.Tests;
+
+public class BestiaryStripTests
+{
+    [Fact]
+    public void Six_creatures_keep_their_names_and_a_full_row_of_cards()
+    {
+        BestiaryStrip strip = AdventureLayout.FitBestiaryStrip(6);
+
+        Assert.Equal(3, strip.CardsPerRow);
+        Assert.Equal(1, strip.CardRows);
+        Assert.Equal(3, strip.Cards);
+        Assert.Equal(6, strip.ListLines);
+        int cardH = AdventureLayout.PortraitCardInnerLineCount + 2;
+        Assert.True(2 + strip.ListLines + strip.CardRows * cardH <= AdventureLayout.ScreenRows);
+    }
+
+    [Fact]
+    public void A_short_list_still_shows_every_card()
+    {
+        BestiaryStrip strip = AdventureLayout.FitBestiaryStrip(2);
+
+        Assert.Equal(2, strip.Cards);
+        Assert.Equal(2, strip.ListLines);
+        Assert.Equal(1, strip.CardRows);
+    }
+}

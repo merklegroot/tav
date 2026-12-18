@@ -20,6 +20,9 @@ public static class AdventureLayout
     /// <summary>Fixed inner row count for portrait cards (tall cells + room for 7-line art); one line taller than the prior 11-row card.</summary>
     public const int PortraitCardInnerLineCount = 12;
 
+    /// <summary>Columns between bestiary portrait cards along the bottom of the list.</summary>
+    public const int BestiaryCardGap = 2;
+
     public const int ScreenWidth = LeftColumnWidth + Gap + PortraitCardOuterWidth;
 
     /// <summary>Rows the pixel host sizes its font for. Longer screens keep this size; room descriptions are cut instead.</summary>
@@ -1543,6 +1546,47 @@ public static class AdventureLayout
     }
 
     /// <summary>
+    /// How many portrait cards fit under the bestiary list. The title and the back hint each take a row.
+    /// A card is never cut off; extra list lines are dropped before a card row is.
+    /// </summary>
+    public static BestiaryStrip FitBestiaryStrip(int monsterCount)
+    {
+        int cardW = PortraitCardOuterWidth;
+        int cardH = PortraitCardInnerLineCount + 2;
+        int perRow = 0;
+        while (perRow < monsterCount && (perRow + 1) * cardW + perRow * BestiaryCardGap <= ScreenWidth)
+            perRow++;
+
+        int listLines = Math.Min(Math.Max(monsterCount, 0), 9);
+        int cardRows = 0;
+        if (perRow > 0 && listLines > 0)
+            cardRows = (listLines + perRow - 1) / perRow;
+
+        const int chrome = 2;
+        while (cardRows > 1 && chrome + listLines + cardRows * cardH > ScreenRows)
+            cardRows--;
+        while (listLines > 0 && chrome + listLines + cardRows * cardH > ScreenRows)
+            listLines--;
+
+        if (listLines == 0 || perRow == 0)
+            cardRows = 0;
+        else
+            cardRows = Math.Min(cardRows, (listLines + perRow - 1) / perRow);
+
+        if (cardRows > 0 && chrome + listLines + cardRows * cardH > ScreenRows)
+            cardRows = 0;
+
+        int cards = cardRows == 0 ? 0 : Math.Min(listLines, perRow * cardRows);
+        return new BestiaryStrip
+        {
+            CardsPerRow = perRow,
+            CardRows = cardRows,
+            ListLines = listLines,
+            Cards = cards,
+        };
+    }
+
+    /// <summary>
     /// Pads or trims inner portrait rows to <see cref="PortraitCardInnerLineCount"/> (center vertical padding;
     /// if too tall, drops lines from the middle inward until it fits).
     /// </summary>
@@ -1746,6 +1790,15 @@ public static class AdventureLayout
         DrawStackedTwoColumnFallback(buffer, AdventureBodyStartRow, leftLines, right, rightPanelTopOffset: 0);
         buffer.DrawText(0, AdventureBodyStartRow + leftLines.Count + right.Length, "");
     }
+}
+
+/// <summary>Portrait cards shown under the bestiary list, and how many names still fit above them.</summary>
+public class BestiaryStrip
+{
+    public int CardsPerRow { get; init; }
+    public int CardRows { get; init; }
+    public int ListLines { get; init; }
+    public int Cards { get; init; }
 }
 
 /// <summary>One room-card frame while walking. Offsets glide a hallway. <see cref="Fade"/> dissolves one floor into the next.</summary>

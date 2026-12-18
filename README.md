@@ -2,7 +2,7 @@
 
 A small ASCII-styled adventure game rendered in a Raylib window.
 
-![screenshot](img/2026-04-10-14-34-49.png)
+![screenshot](img/2026-12-18-09-45-20.png)
 
 ## Run
 

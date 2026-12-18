@@ -1746,42 +1746,84 @@ public class App(
 
         while (true)
         {
-            ClearConsole();
-            WriteFullWidthTitleBar("== Bestiary ==", state);
-            console.WriteLine();
-            console.WriteLine(terminal.Muted("Creatures of the grounds."));
-            console.WriteLine();
-
             if (monsters.Count == 0)
             {
+                ClearConsole();
+                WriteFullWidthTitleBar("== Bestiary ==", state);
+                console.WriteLine();
                 console.WriteLine(terminal.Muted("  (no creatures recorded)"));
                 console.WriteLine();
                 PauseForContinue();
                 return;
             }
 
-            int shown = Math.Min(monsters.Count, 9);
-            int nameWidth = Math.Max("Name".Length, monsters.Take(shown).Max(m => m.Name.Length));
-            console.WriteLine(
-                terminal.Muted($"    {"Name".PadRight(nameWidth)}  Threat"));
-            for (int i = 0; i < shown; i++)
-            {
-                int num = i + 1;
-                char key = (char)('0' + num);
-                terminal.WriteMenuLine(
-                    $"({num}) {monsters[i].Name.PadRight(nameWidth)}  {FormatBestiaryThreatCell(monsters[i])}",
-                    key);
-            }
+            BestiaryStrip strip = AdventureLayout.FitBestiaryStrip(monsters.Count);
+            DrawBestiary(state, monsters, strip);
 
-            console.WriteLine();
-            console.WriteLine(terminal.EscBackHint());
-
-            int? selected = ReadInventoryItemIndex(shown);
+            int? selected = ReadInventoryItemIndex(strip.ListLines);
             if (selected is null)
                 return;
 
             ShowDebugBestiaryEntry(state, monsters[selected.Value]);
         }
+    }
+
+    private void DrawBestiary(GameState state, IReadOnlyList<Monster> monsters, BestiaryStrip strip)
+    {
+        int screenWidth = AdventureLayout.ScreenWidth;
+        string title = AdventureLayout.BuildTitleBarFirstRow(
+            terminal,
+            "== Bestiary ==",
+            state,
+            screenWidth,
+            EquippedArmorRating(state));
+        var buffer = ScreenBuffer.ForGameLayout(
+            AdventureLayout.ScreenRows,
+            terminal,
+            console,
+            Math.Max(screenWidth, terminal.VisibleLength(title)));
+        buffer.DrawText(0, 0, title);
+
+        int nameWidth = 0;
+        for (int i = 0; i < strip.ListLines; i++)
+            nameWidth = Math.Max(nameWidth, monsters[i].Name.Length);
+        nameWidth = Math.Max(nameWidth, "Name".Length);
+
+        for (int i = 0; i < strip.ListLines; i++)
+        {
+            int num = i + 1;
+            string line = AdventureLayout.FormatMenuLine(
+                terminal,
+                $"({num}) {monsters[i].Name.PadRight(nameWidth)}  {FormatBestiaryThreatCell(monsters[i])}",
+                (char)('0' + num),
+                screenWidth);
+            buffer.DrawText(0, 1 + i, line);
+        }
+
+        int cardH = AdventureLayout.PortraitCardInnerLineCount + 2;
+        int cardTop = AdventureLayout.ScreenRows - strip.CardRows * cardH;
+        int hintRow = strip.CardRows > 0 ? cardTop - 1 : 1 + strip.ListLines;
+        buffer.DrawText(0, hintRow, terminal.EscBackHint());
+
+        int cardW = AdventureLayout.PortraitCardOuterWidth;
+        int gap = AdventureLayout.BestiaryCardGap;
+        for (int i = 0; i < strip.Cards; i++)
+        {
+            int row = i / strip.CardsPerRow;
+            int col = i % strip.CardsPerRow;
+            int rowStart = row * strip.CardsPerRow;
+            int inRow = Math.Min(strip.CardsPerRow, strip.Cards - rowStart);
+            int rowWidth = inRow * cardW + (inRow - 1) * gap;
+            int x0 = (screenWidth - rowWidth) / 2;
+            string[] card = FightMonsterPortraitPanelBuilder.Build(
+                terminal,
+                monsterImageStore,
+                monsters[i].HitPoints,
+                monsters[i]);
+            buffer.DrawMultiLine(x0 + col * (cardW + gap), cardTop + row * cardH, card);
+        }
+
+        buffer.RenderToConsole();
     }
 
     private static string FormatBestiaryThreatCell(Monster monster)
