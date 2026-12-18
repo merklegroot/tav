@@ -20,7 +20,7 @@ public class EncounterDifficultyTests
         Assert.Equal(3, EncounterDifficulty.Of(rooms["servants_passage"]));
         Assert.Equal(4, EncounterDifficulty.Of(rooms["kitchen"]));
         Assert.Equal(3, EncounterDifficulty.Of(rooms["cellar"]));
-        Assert.Equal(2, EncounterDifficulty.Of(rooms["wine_vault"]));
+        Assert.Equal(3, EncounterDifficulty.Of(rooms["wine_vault"]));
         Assert.Equal(2, EncounterDifficulty.Of(rooms["cooperage"]));
         Assert.Equal(3, EncounterDifficulty.Of(rooms["salt_stores"]));
         Assert.Equal(3, EncounterDifficulty.Of(rooms["cistern"]));
@@ -33,7 +33,11 @@ public class EncounterDifficultyTests
 
         Assert.Contains("skeleton", rooms["cellar"].EncounterMonsterIds!);
         Assert.Contains("skeleton", rooms["ossuary"].EncounterMonsterIds!);
-        Assert.Contains("skeleton", rooms["black_sluice"].EncounterMonsterIds!);
+        Assert.Contains("skeleton", rooms["smoke_locker"].EncounterMonsterIds!);
         Assert.DoesNotContain("skeleton", rooms["castle_entrance"].EncounterMonsterIds!);
+        Assert.Contains("drowned", rooms["cistern"].EncounterMonsterIds!);
+        Assert.Contains("drowned", rooms["wine_vault"].EncounterMonsterIds!);
+        Assert.Contains("drowned", rooms["black_sluice"].EncounterMonsterIds!);
+        Assert.DoesNotContain("drowned", rooms["castle_entrance"].EncounterMonsterIds!);
     }
 }
