@@ -23,6 +23,18 @@ public static class AdventureLayout
     /// <summary>Columns between bestiary portrait cards along the bottom of the list.</summary>
     public const int BestiaryCardGap = 2;
 
+    /// <summary>
+    /// Debug bestiary cards are a picture of the fight portrait at this scale.
+    /// The list keeps the smaller cell box; the host scales the full card into it.
+    /// </summary>
+    public const double BestiaryCardScale = 0.5;
+
+    public static int BestiaryCardColumns { get; } =
+        Math.Max(1, (int)Math.Round(PortraitCardOuterWidth * BestiaryCardScale));
+
+    public static int BestiaryCardRows { get; } =
+        Math.Max(1, (int)Math.Round((PortraitCardInnerLineCount + 2) * BestiaryCardScale));
+
     public const int ScreenWidth = LeftColumnWidth + Gap + PortraitCardOuterWidth;
 
     /// <summary>Rows the pixel host sizes its font for. Longer screens keep this size; room descriptions are cut instead.</summary>
@@ -1551,8 +1563,8 @@ public static class AdventureLayout
     /// </summary>
     public static BestiaryStrip FitBestiaryStrip(int monsterCount)
     {
-        int cardW = PortraitCardOuterWidth;
-        int cardH = PortraitCardInnerLineCount + 2;
+        int cardW = BestiaryCardColumns;
+        int cardH = BestiaryCardRows;
         int perRow = 0;
         while (perRow < monsterCount && (perRow + 1) * cardW + perRow * BestiaryCardGap <= ScreenWidth)
             perRow++;
@@ -1799,6 +1811,19 @@ public class BestiaryStrip
     public int CardRows { get; init; }
     public int ListLines { get; init; }
     public int Cards { get; init; }
+}
+
+/// <summary>
+/// A block of text drawn as a picture, scaled into a cell rectangle.
+/// Text consoles ignore these. The debug bestiary uses them so a fight portrait can sit in a smaller box.
+/// </summary>
+public class ScaledPicture
+{
+    public int Column { get; init; }
+    public int Row { get; init; }
+    public int CellWidth { get; init; }
+    public int CellHeight { get; init; }
+    public string[] Lines { get; init; } = [];
 }
 
 /// <summary>One room-card frame while walking. Offsets glide a hallway. <see cref="Fade"/> dissolves one floor into the next.</summary>

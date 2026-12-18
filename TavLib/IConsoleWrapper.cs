@@ -76,6 +76,15 @@ public interface IConsoleWrapper
     {
     }
 
+    /// <summary>
+    /// Pictures scaled into cell rectangles on the next flushed frame. Text consoles ignore them.
+    /// A new frame (the home-and-clear sequence) drops pictures set for the previous one.
+    /// Pass them again after that clear, before the flush. They stay up while the frame waits for a key.
+    /// </summary>
+    void SetScaledPictures(IReadOnlyList<ScaledPicture> pictures)
+    {
+    }
+
     void FlushOutput();
 }
 

@@ -74,7 +74,8 @@ internal static class AnsiConsoleRenderer
         Font font,
         Rectangle contentArea,
         SmoothScrollRegion scroll = default,
-        SmoothScrollRegion scroll2 = default)
+        SmoothScrollRegion scroll2 = default,
+        IReadOnlyList<Tav.ScaledPicture>? pictures = null)
     {
         if (string.IsNullOrEmpty(surface))
             return 0f;
@@ -247,7 +248,10 @@ internal static class AnsiConsoleRenderer
         }
 
         if (!anyScroll)
+        {
+            DrawScaledPictures();
             return ratio;
+        }
 
         if (scroll.Fade > 0.001f && scroll.FadeLines is { Length: > 0 })
             DrawRoomFade(scroll);
@@ -259,6 +263,7 @@ internal static class AnsiConsoleRenderer
             DrawRoomMap(scroll2);
         else
             MaskScroll(scroll2);
+        DrawScaledPictures();
         return ratio;
 
         void MaskScroll(SmoothScrollRegion region)
@@ -350,6 +355,37 @@ internal static class AnsiConsoleRenderer
                 }
             }
 
+        }
+
+        // Half-size glyphs. The debug list scales the fight portrait instead of keeping it on the cell grid.
+        void DrawScaledPictures()
+        {
+            if (pictures is null || pictures.Count == 0)
+                return;
+
+            int srcCols = Tav.AdventureLayout.PortraitCardOuterWidth;
+            float fullW = srcCols * cellWidth;
+            if (fullW <= 0f)
+                return;
+
+            foreach (Tav.ScaledPicture picture in pictures)
+            {
+                string[] src = picture.Lines;
+                if (src.Length == 0 || picture.CellWidth < 1 || picture.CellHeight < 1)
+                    continue;
+
+                float originX = contentArea.X + picture.Column * cellWidth;
+                float originY = TopOf(picture.Row);
+                float scale = picture.CellWidth * cellWidth / fullW;
+                float step = lineHeight * scale;
+                var cardClip = new Rectangle(
+                    originX - 1f,
+                    originY - 1f,
+                    picture.CellWidth * cellWidth + 2f,
+                    picture.CellHeight * lineHeight + 2f);
+                for (int i = 0; i < src.Length; i++)
+                    DrawLine(font, src[i], new Vector2(originX, originY + i * step), fontSize * scale, spacing * scale, cardClip);
+            }
         }
 
         // The sliding room card, including the row or column just entering the panel.

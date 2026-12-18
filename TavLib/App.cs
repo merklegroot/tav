@@ -1800,13 +1800,14 @@ public class App(
             buffer.DrawText(0, 1 + i, line);
         }
 
-        int cardH = AdventureLayout.PortraitCardInnerLineCount + 2;
+        int cardH = AdventureLayout.BestiaryCardRows;
         int cardTop = AdventureLayout.ScreenRows - strip.CardRows * cardH;
         int hintRow = strip.CardRows > 0 ? cardTop - 1 : 1 + strip.ListLines;
         buffer.DrawText(0, hintRow, terminal.EscBackHint());
 
-        int cardW = AdventureLayout.PortraitCardOuterWidth;
+        int cardW = AdventureLayout.BestiaryCardColumns;
         int gap = AdventureLayout.BestiaryCardGap;
+        var pictures = new ScaledPicture[strip.Cards];
         for (int i = 0; i < strip.Cards; i++)
         {
             int row = i / strip.CardsPerRow;
@@ -1815,15 +1816,21 @@ public class App(
             int inRow = Math.Min(strip.CardsPerRow, strip.Cards - rowStart);
             int rowWidth = inRow * cardW + (inRow - 1) * gap;
             int x0 = (screenWidth - rowWidth) / 2;
-            string[] card = FightMonsterPortraitPanelBuilder.Build(
-                terminal,
-                monsterImageStore,
-                monsters[i].HitPoints,
-                monsters[i]);
-            buffer.DrawMultiLine(x0 + col * (cardW + gap), cardTop + row * cardH, card);
+            pictures[i] = new ScaledPicture
+            {
+                Column = x0 + col * (cardW + gap),
+                Row = cardTop + row * cardH,
+                CellWidth = cardW,
+                CellHeight = cardH,
+                Lines = FightMonsterPortraitPanelBuilder.Build(
+                    terminal,
+                    monsterImageStore,
+                    monsters[i].HitPoints,
+                    monsters[i]),
+            };
         }
 
-        buffer.RenderToConsole();
+        buffer.RenderToConsole(pictures);
     }
 
     private static string FormatBestiaryThreatCell(Monster monster)

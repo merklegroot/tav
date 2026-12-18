@@ -9,12 +9,13 @@ public class BestiaryStripTests
     {
         BestiaryStrip strip = AdventureLayout.FitBestiaryStrip(6);
 
-        Assert.Equal(3, strip.CardsPerRow);
+        Assert.Equal(6, strip.CardsPerRow);
         Assert.Equal(1, strip.CardRows);
-        Assert.Equal(3, strip.Cards);
+        Assert.Equal(6, strip.Cards);
         Assert.Equal(6, strip.ListLines);
-        int cardH = AdventureLayout.PortraitCardInnerLineCount + 2;
-        Assert.True(2 + strip.ListLines + strip.CardRows * cardH <= AdventureLayout.ScreenRows);
+        Assert.True(AdventureLayout.BestiaryCardColumns < AdventureLayout.PortraitCardOuterWidth);
+        Assert.True(AdventureLayout.BestiaryCardRows < AdventureLayout.PortraitCardInnerLineCount + 2);
+        Assert.True(2 + strip.ListLines + strip.CardRows * AdventureLayout.BestiaryCardRows <= AdventureLayout.ScreenRows);
     }
 
     [Fact]

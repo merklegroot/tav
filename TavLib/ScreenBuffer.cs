@@ -154,7 +154,7 @@ public sealed class ScreenBuffer
     }
 
     /// <summary>Clears the screen, homes the cursor, writes the buffer in one pass, hides the cursor (interactive terminals only).</summary>
-    public void RenderToConsole()
+    public void RenderToConsole(IReadOnlyList<ScaledPicture>? pictures = null)
     {
         if (_console.IsOutputRedirected)
         {
@@ -210,6 +210,8 @@ public sealed class ScreenBuffer
             _console.WriteLine(rowSb.ToString());
         }
 
+        if (pictures is not null)
+            _console.SetScaledPictures(pictures);
         _console.FlushOutput();
     }
 }
