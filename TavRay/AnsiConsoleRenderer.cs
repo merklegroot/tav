@@ -827,6 +827,14 @@ internal static class AnsiConsoleRenderer
         return 0f;
     }
 
+    /// <summary>Where a centered frame stem faces the inside of the card.</summary>
+    private static float BorderStemInner(float borderW, bool fromLeft)
+    {
+        float thickness = MathF.Max(1f, MathF.Round(borderW / 8f));
+        float stemLeft = MathF.Floor((borderW - thickness) / 2f);
+        return fromLeft ? stemLeft + thickness : stemLeft;
+    }
+
     private static void DrawLine(
         Font font,
         string line,
@@ -850,6 +858,7 @@ internal static class AnsiConsoleRenderer
         bool healthBarRun = false;
         bool hasPinnedCardLeft = false;
         float pinnedCardLeft = 0f;
+        float pinnedBorderW = 0f;
         bool splitHall = false;
         Color splitFrom = default;
         int hallJoint = 0;
@@ -943,19 +952,17 @@ internal static class AnsiConsoleRenderer
             float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
             float drawX = x + (labelLeft > 0 ? labelDx : 0f);
             float drawY = y + (labelLeft > 0 ? labelDy : 0f);
+            if (pinHealthBarRow && IsRoomBorder(ch) && !healthBarRun)
+            {
+                pinnedCardLeft = drawX;
+                pinnedBorderW = glyphWidth;
+                hasPinnedCardLeft = true;
+            }
+
             if (stairKind != 0)
             {
                 DrawStair(font, stairKind, drawX, drawY, glyphWidth, fontSize, spacing, drawColor, clip);
                 stairKind = 0;
-            }
-            else if (pinHealthBarRow && IsRoomBorder(ch))
-            {
-                // Remember the card's left edge. The bar paints this row's frame, not the text beside the card.
-                if (!healthBarRun)
-                {
-                    pinnedCardLeft = drawX;
-                    hasPinnedCardLeft = true;
-                }
             }
             else if (IsRoomBorder(ch))
             {
@@ -983,29 +990,37 @@ internal static class AnsiConsoleRenderer
             }
             else if (healthBar || ch == FullBlockCodepoint)
             {
-                float blockH = MeasureCellHeight(font, fontSize, spacing);
-                float barTop = drawY - (healthBar ? healthBarLift : 0f);
+                float lineH = MeasureCellHeight(font, fontSize, spacing);
+                bool pinned = healthBar && pinHealthBarRow;
+                float lift = pinned ? healthBarLift : 0f;
+                float barTop = drawY - lift;
+                float blockH = lineH + lift;
                 float blockLeft = drawX;
                 float blockW = glyphWidth;
-                if (healthBar && pinHealthBarRow)
+                if (pinned)
                 {
                     int after = i + adv;
                     if (!healthBarRun)
                     {
-                        float left = hasPinnedCardLeft ? pinnedCardLeft : drawX;
+                        float left = hasPinnedCardLeft
+                            ? pinnedCardLeft + BorderStemInner(pinnedBorderW, fromLeft: true)
+                            : drawX;
                         blockLeft = left;
                         blockW = drawX + glyphWidth - left;
                         healthBarRun = true;
                     }
 
                     if (!PinnedHealthBarContinues(line, after))
-                        blockW += TrailingBorderAdvance(line, after, font, fontSize, spacing);
+                        blockW += BorderStemInner(TrailingBorderAdvance(line, after, font, fontSize, spacing), fromLeft: false);
                 }
 
                 DrawFullBlock(blockLeft, barTop, blockW, blockH, drawColor, clip);
                 if (healthBar && ch != FullBlockCodepoint
                     && blockLeft <= clip.X + clip.Width && blockLeft + blockW >= clip.X)
-                    Raylib.DrawTextEx(font, glyph, new Vector2(drawX, barTop), fontSize, spacing, HealthBarInk);
+                {
+                    float textY = drawY - lift * 0.5f;
+                    Raylib.DrawTextEx(font, glyph, new Vector2(drawX, textY), fontSize, spacing, HealthBarInk);
+                }
             }
             else if (ch == SmileyCodepoint)
                 DrawSmiley(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
