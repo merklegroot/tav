@@ -18,15 +18,15 @@ public static class FightMonsterPortraitPanelBuilder
         int outer = AdventureLayout.PortraitCardOuterWidth;
         int inner = AdventureLayout.PortraitCardInnerWidth;
         var raw = BuildRawLines(terminal, monsterImages, currentHp, monster, silhouetteArt, inner);
-        string[] fitted = AdventureLayout.FitPortraitCardInnerLines(terminal, raw, inner);
+        string[] fitted = AdventureLayout.FitPortraitCardInnerLines(terminal, raw, inner, pinContentToTop: true);
         string[] cells = AdventureLayout.BuildPortraitPanelCells(terminal, fitted, inner);
-        int artLineCount = monsterImages.Lines(monster.Id).Count();
-        int contentLines = 4 + artLineCount;
-        int topPad = Math.Max(0, (AdventureLayout.PortraitCardInnerLineCount - contentLines) / 2);
-        int artStartInCells = topPad + 1;
+        int artStartInCells = 1;
         if (deathCrossPortraitArtRows > 0 && cells.Length > artStartInCells)
             ApplyDeathCrossOverlay(terminal, cells, artStartInCells, deathCrossPortraitArtRows, inner);
-        return AdventureLayout.WrapThinBoxAroundInnerRows(terminal, cells, outer);
+        string[] boxed = AdventureLayout.WrapThinBoxAroundInnerRows(terminal, cells, outer);
+        if (boxed.Length > 1)
+            boxed[1] = AdventureLayout.HealthBarPinMark + boxed[1];
+        return boxed;
     }
 
     private static List<string> BuildRawLines(
@@ -38,10 +38,12 @@ public static class FightMonsterPortraitPanelBuilder
         int innerWidth)
     {
         int shown = Math.Max(0, currentHp);
-        string barLine = AdventureLayout.CenterVisual(
+        string barLine = AdventureLayout.BuildHealthBar(
             terminal,
-            AdventureLayout.BuildHealthBar(terminal, shown, monster.HitPoints),
-            innerWidth);
+            shown,
+            monster.HitPoints,
+            innerWidth,
+            pinToCardTop: true);
         var lines = new List<string> { barLine };
         lines.AddRange(monsterImages.Lines(monster.Id).Select(line => StyleMonsterPortraitLine(terminal, line, silhouetteArt)));
         lines.Add("");

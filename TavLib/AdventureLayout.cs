@@ -249,7 +249,12 @@ public static class AdventureLayout
     /// <summary>Cells of a health bar paint a block behind the glyph, so the HP text sits in the bar.</summary>
     public const string HealthBarMark = "\x1b[220m";
 
-    public static string BuildHealthBar(ITerminal t, int currentHp, int maxHp, int barWidth = HealthBarWidth)
+    /// <summary>
+    /// The monster-card bar sits against the top edge of the frame instead of in the middle of its text row.
+    /// </summary>
+    public const string HealthBarPinMark = "\x1b[225m";
+
+    public static string BuildHealthBar(ITerminal t, int currentHp, int maxHp, int barWidth = HealthBarWidth, bool pinToCardTop = false)
     {
         if (maxHp <= 0)
             return "";
@@ -279,6 +284,8 @@ public static class AdventureLayout
             {
                 if (filling is not null)
                     bar.Append(t.Reset);
+                if (pinToCardTop)
+                    bar.Append(HealthBarPinMark);
                 bar.Append(HealthBarMark);
                 bar.Append(fill ? fillOpen : emptyOpen);
                 filling = fill;
@@ -1601,8 +1608,13 @@ public static class AdventureLayout
     /// <summary>
     /// Pads or trims inner portrait rows to <see cref="PortraitCardInnerLineCount"/> (center vertical padding;
     /// if too tall, drops lines from the middle inward until it fits).
+    /// <paramref name="pinContentToTop"/> keeps the first row at the top and pads below it.
     /// </summary>
-    public static string[] FitPortraitCardInnerLines(ITerminal t, IReadOnlyList<string> lines, int innerWidth)
+    public static string[] FitPortraitCardInnerLines(
+        ITerminal t,
+        IReadOnlyList<string> lines,
+        int innerWidth,
+        bool pinContentToTop = false)
     {
         int target = PortraitCardInnerLineCount;
         string blankRow = CenterVisual(t, "", innerWidth);
@@ -1612,7 +1624,7 @@ public static class AdventureLayout
         if (lines.Count < target)
         {
             int pad = target - lines.Count;
-            int topPad = pad / 2;
+            int topPad = pinContentToTop ? 0 : pad / 2;
             int bottomPad = pad - topPad;
             var padded = new List<string>(target);
             for (int i = 0; i < topPad; i++)

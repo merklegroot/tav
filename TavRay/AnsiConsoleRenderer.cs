@@ -781,6 +781,52 @@ internal static class AnsiConsoleRenderer
         Raylib.DrawRectangleRec(rect, color);
     }
 
+    /// <summary>True when another pinned-bar glyph follows, ignoring the color change between the filled and empty parts.</summary>
+    private static bool PinnedHealthBarContinues(string line, int index)
+    {
+        bool barOn = true;
+        int i = index;
+        while (i < line.Length)
+        {
+            if (TryConsumeCsi(line, ref i, out char final, out ReadOnlySpan<char> param))
+            {
+                if (final == 'm' && (param.Length == 0 || param.SequenceEqual("0".AsSpan())))
+                    barOn = false;
+                else if (final == 'm' && param.SequenceEqual("220".AsSpan()))
+                    barOn = true;
+                continue;
+            }
+
+            if (!barOn)
+                return false;
+
+            int ch = char.ConvertToUtf32(line, i);
+            return !IsRoomBorder(ch);
+        }
+
+        return false;
+    }
+
+    /// <summary>Width of the frame glyph that closes a pinned health bar, so the bar can paint that column.</summary>
+    private static float TrailingBorderAdvance(string line, int index, Font font, float fontSize, float spacing)
+    {
+        int i = index;
+        while (i < line.Length)
+        {
+            if (TryConsumeCsi(line, ref i, out _, out _))
+                continue;
+
+            int ch = char.ConvertToUtf32(line, i);
+            if (!IsRoomBorder(ch))
+                return 0f;
+
+            int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
+            return GlyphAdvance(font, ch, line.Substring(i, adv), fontSize, spacing);
+        }
+
+        return 0f;
+    }
+
     private static void DrawLine(
         Font font,
         string line,
@@ -799,6 +845,11 @@ internal static class AnsiConsoleRenderer
         float labelDy = 0f;
         int labelLeft = 0;
         bool healthBar = false;
+        float healthBarLift = 0f;
+        bool pinHealthBarRow = false;
+        bool healthBarRun = false;
+        bool hasPinnedCardLeft = false;
+        float pinnedCardLeft = 0f;
         bool splitHall = false;
         Color splitFrom = default;
         int hallJoint = 0;
@@ -825,6 +876,16 @@ internal static class AnsiConsoleRenderer
                 if (final == 'm' && paramSpan.SequenceEqual("220".AsSpan()))
                 {
                     healthBar = true;
+                    continue;
+                }
+
+                if (final == 'm' && paramSpan.SequenceEqual("225".AsSpan()))
+                {
+                    float lineH = MeasureCellHeight(font, fontSize, spacing);
+                    float cellW = MeasureGlyphWidth(font, "M", fontSize, spacing);
+                    float thickness = MathF.Max(1f, MathF.Round(cellW / 8f));
+                    healthBarLift = MathF.Max(0f, (lineH - thickness) * 0.5f);
+                    pinHealthBarRow = true;
                     continue;
                 }
 
@@ -866,6 +927,7 @@ internal static class AnsiConsoleRenderer
                     {
                         hallJoint = 0;
                         healthBar = false;
+                        healthBarLift = 0f;
                         stairKind = 0;
                     }
                     ApplySgr(paramSpan, ref fg, ref dim, ref fadeMilli);
@@ -885,6 +947,15 @@ internal static class AnsiConsoleRenderer
             {
                 DrawStair(font, stairKind, drawX, drawY, glyphWidth, fontSize, spacing, drawColor, clip);
                 stairKind = 0;
+            }
+            else if (pinHealthBarRow && IsRoomBorder(ch))
+            {
+                // Remember the card's left edge. The bar paints this row's frame, not the text beside the card.
+                if (!healthBarRun)
+                {
+                    pinnedCardLeft = drawX;
+                    hasPinnedCardLeft = true;
+                }
             }
             else if (IsRoomBorder(ch))
             {
@@ -913,10 +984,28 @@ internal static class AnsiConsoleRenderer
             else if (healthBar || ch == FullBlockCodepoint)
             {
                 float blockH = MeasureCellHeight(font, fontSize, spacing);
-                DrawFullBlock(drawX, drawY, glyphWidth, blockH, drawColor, clip);
+                float barTop = drawY - (healthBar ? healthBarLift : 0f);
+                float blockLeft = drawX;
+                float blockW = glyphWidth;
+                if (healthBar && pinHealthBarRow)
+                {
+                    int after = i + adv;
+                    if (!healthBarRun)
+                    {
+                        float left = hasPinnedCardLeft ? pinnedCardLeft : drawX;
+                        blockLeft = left;
+                        blockW = drawX + glyphWidth - left;
+                        healthBarRun = true;
+                    }
+
+                    if (!PinnedHealthBarContinues(line, after))
+                        blockW += TrailingBorderAdvance(line, after, font, fontSize, spacing);
+                }
+
+                DrawFullBlock(blockLeft, barTop, blockW, blockH, drawColor, clip);
                 if (healthBar && ch != FullBlockCodepoint
-                    && drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X)
-                    Raylib.DrawTextEx(font, glyph, new Vector2(drawX, drawY), fontSize, spacing, HealthBarInk);
+                    && blockLeft <= clip.X + clip.Width && blockLeft + blockW >= clip.X)
+                    Raylib.DrawTextEx(font, glyph, new Vector2(drawX, barTop), fontSize, spacing, HealthBarInk);
             }
             else if (ch == SmileyCodepoint)
                 DrawSmiley(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
