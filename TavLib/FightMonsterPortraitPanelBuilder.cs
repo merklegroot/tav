@@ -17,19 +17,28 @@ public static class FightMonsterPortraitPanelBuilder
     {
         int outer = AdventureLayout.PortraitCardOuterWidth;
         int inner = AdventureLayout.PortraitCardInnerWidth;
-        var raw = BuildRawLines(terminal, monsterImages, currentHp, monster, silhouetteArt, inner);
-        string[] fitted = AdventureLayout.FitPortraitCardInnerLines(terminal, raw, inner, pinContentToTop: true);
-        string[] cells = AdventureLayout.BuildPortraitPanelCells(terminal, fitted, inner);
-        int artStartInCells = 1;
-        if (deathCrossPortraitArtRows > 0 && cells.Length > artStartInCells)
-            ApplyDeathCrossOverlay(terminal, cells, artStartInCells, deathCrossPortraitArtRows, inner);
+        MonsterPortraitLayout laid = LayoutMonsterCard(
+            terminal,
+            monsterImages,
+            currentHp,
+            monster,
+            silhouetteArt,
+            inner);
+        string[] cells = AdventureLayout.BuildPortraitPanelCells(terminal, laid.Lines, inner);
+        int artRows = Math.Min(deathCrossPortraitArtRows, laid.ArtCount);
+        if (artRows > 0 && cells.Length > laid.ArtStart)
+            ApplyDeathCrossOverlay(terminal, cells, laid.ArtStart, artRows, inner);
         string[] boxed = AdventureLayout.WrapThinBoxAroundInnerRows(terminal, cells, outer);
         if (boxed.Length > 1)
             boxed[1] = AdventureLayout.HealthBarPinMark + boxed[1];
         return boxed;
     }
 
-    private static List<string> BuildRawLines(
+    /// <summary>
+    /// Health bar stays on the first row. The picture, name, and threat stay together and sit in the
+    /// middle of the space under the bar, with any extra room mostly above the picture.
+    /// </summary>
+    private static MonsterPortraitLayout LayoutMonsterCard(
         ITerminal terminal,
         IMonsterImageStore monsterImages,
         int currentHp,
@@ -37,6 +46,8 @@ public static class FightMonsterPortraitPanelBuilder
         bool silhouetteArt,
         int innerWidth)
     {
+        int target = AdventureLayout.PortraitCardInnerLineCount;
+        string blank = AdventureLayout.CenterVisual(terminal, "", innerWidth);
         int shown = Math.Max(0, currentHp);
         string barLine = AdventureLayout.BuildHealthBar(
             terminal,
@@ -44,12 +55,40 @@ public static class FightMonsterPortraitPanelBuilder
             monster.HitPoints,
             innerWidth,
             pinToCardTop: true);
-        var lines = new List<string> { barLine };
-        lines.AddRange(monsterImages.Lines(monster.Id).Select(line => StyleMonsterPortraitLine(terminal, line, silhouetteArt)));
-        lines.Add("");
+        var art = monsterImages.Lines(monster.Id)
+            .Select(line => StyleMonsterPortraitLine(terminal, line, silhouetteArt))
+            .ToList();
+        const int chrome = 4;
+        while (art.Count > target - chrome && art.Count > 0)
+            art.RemoveAt(art.Count / 2);
+
+        int pad = Math.Max(0, target - (chrome + art.Count));
+        int below = pad / 2;
+        int above = pad - below;
+        var lines = new List<string>(target) { barLine };
+        for (int i = 0; i < above; i++)
+            lines.Add(blank);
+        int artStart = lines.Count;
+        lines.AddRange(art);
+        lines.Add(blank);
         lines.Add(AdventureLayout.CenterVisual(terminal, terminal.Combat(monster.Name), innerWidth));
         lines.Add(AdventureLayout.CenterVisual(terminal, terminal.Muted($"Threat {monster.DifficultyRating}"), innerWidth));
-        return lines;
+        for (int i = 0; i < below; i++)
+            lines.Add(blank);
+
+        return new MonsterPortraitLayout
+        {
+            Lines = lines,
+            ArtStart = artStart,
+            ArtCount = art.Count,
+        };
+    }
+
+    private class MonsterPortraitLayout
+    {
+        public List<string> Lines { get; init; } = [];
+        public int ArtStart { get; init; }
+        public int ArtCount { get; init; }
     }
 
     /// <summary>Same convention as <see cref="InventoryManipulativePortraitPanelBuilder"/>: embedded SGR in <c>.ans</c> lines when ANSI is on; strip for plain output.</summary>
