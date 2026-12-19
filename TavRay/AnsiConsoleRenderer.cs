@@ -75,7 +75,8 @@ internal static class AnsiConsoleRenderer
         Rectangle contentArea,
         SmoothScrollRegion scroll = default,
         SmoothScrollRegion scroll2 = default,
-        IReadOnlyList<Tav.ScaledPicture>? pictures = null)
+        IReadOnlyList<Tav.ScaledPicture>? pictures = null,
+        Tav.PortraitNudge? nudge = null)
     {
         if (string.IsNullOrEmpty(surface))
             return 0f;
@@ -250,6 +251,7 @@ internal static class AnsiConsoleRenderer
         if (!anyScroll)
         {
             DrawScaledPictures();
+            DrawPortraitNudge();
             return ratio;
         }
 
@@ -264,6 +266,7 @@ internal static class AnsiConsoleRenderer
         else
             MaskScroll(scroll2);
         DrawScaledPictures();
+        DrawPortraitNudge();
         return ratio;
 
         void MaskScroll(SmoothScrollRegion region)
@@ -386,6 +389,42 @@ internal static class AnsiConsoleRenderer
                 for (int i = 0; i < src.Length; i++)
                     DrawLine(font, src[i], new Vector2(originX, originY + i * step), fontSize * scale, spacing * scale, cardClip);
             }
+        }
+
+        // The monster card shifts sideways for its attack. The rest of the screen stays put.
+        void DrawPortraitNudge()
+        {
+            if (nudge is null || nudge.RowCount <= 0 || nudge.ColumnCount <= 0)
+                return;
+            if (Math.Abs(nudge.OffsetColumns) < 0.001)
+                return;
+
+            int first = nudge.Row;
+            if (first < 0 || first >= lines.Length)
+                return;
+
+            int limit = Math.Min(lines.Length - 1, first + nudge.RowCount - 1);
+            float dx = (float)nudge.OffsetColumns * cellWidth;
+            float left = contentArea.X + nudge.Column * cellWidth;
+            float top = TopOf(first);
+            float width = nudge.ColumnCount * cellWidth;
+            float bottom = TopOf(limit) + SlotOf(limit);
+            float lift = lineHeight * 0.5f;
+            float padX = MathF.Abs(dx) + 2f;
+            int sx = (int)MathF.Floor(left - padX);
+            int sy = (int)MathF.Floor(top - lift);
+            int sw = Math.Max(1, (int)MathF.Ceiling(left + width + padX) - sx);
+            int sh = Math.Max(1, (int)MathF.Ceiling(bottom + 2f) - sy);
+            Raylib.DrawRectangle(sx, sy, sw, sh, Background);
+            Raylib.BeginScissorMode(sx, sy, sw, sh);
+            int colEnd = nudge.Column + nudge.ColumnCount;
+            for (int r = first; r <= limit; r++)
+            {
+                string piece = SplitColumns(lines[r], nudge.Column, colEnd)[1];
+                DrawLine(font, piece, new Vector2(left + dx, TopOf(r)), fontSize, spacing, contentArea);
+            }
+
+            Raylib.EndScissorMode();
         }
 
         // The sliding room card, including the row or column just entering the panel.

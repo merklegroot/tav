@@ -86,7 +86,8 @@ public class App(
         IReadOnlyList<string> portraitLines,
         int rightPanelTopOffset,
         int blankLinesAfterTitle,
-        bool trailingBlankLine)
+        bool trailingBlankLine,
+        double portraitShiftColumns = 0)
     {
         int panelOuter = AdventureLayout.PortraitCardOuterWidth;
         string[] panel = portraitLines.Count > 0
@@ -139,7 +140,20 @@ public class App(
         if (trailingBlankLine)
             buffer.DrawText(0, bodyY + bodyRows, "");
 
-        buffer.RenderToConsole();
+        PortraitNudge? nudge = null;
+        if (wide && panel.Length > 0 && Math.Abs(portraitShiftColumns) > 0.001)
+        {
+            nudge = new PortraitNudge
+            {
+                Row = bodyY + rightPanelTopOffset,
+                RowCount = panel.Length,
+                Column = AdventureLayout.RightPanelStartX,
+                ColumnCount = panelOuter,
+                OffsetColumns = portraitShiftColumns,
+            };
+        }
+
+        buffer.RenderToConsole(nudge: nudge);
     }
 
     private void PrintScreen(GameState state, IReadOnlyList<MenuItem> menuItems, IReadOnlyList<Room> rooms)
@@ -1861,35 +1875,45 @@ public class App(
         left.Add(terminal.Muted(monster.FormatThreatSummary()));
         left.Add(terminal.Muted($"XP {monster.GetExperienceReward()}"));
         left.Add("");
+        left.Add(AdventureLayout.FormatMenuLine(terminal, "(A)ttack", 'a', w));
+        left.Add("");
         left.Add(terminal.EscBackHint());
 
-        PresentTitleAndTwoColumnPanel(
-            "== Bestiary ==",
-            state,
-            left,
-            FightMonsterPortraitPanelBuilder.Build(terminal, monsterImageStore, monster.HitPoints, monster),
-            rightPanelTopOffset: 0,
-            blankLinesAfterTitle: 1,
-            trailingBlankLine: false);
+        string[] portrait = FightMonsterPortraitPanelBuilder.Build(
+            terminal,
+            monsterImageStore,
+            monster.HitPoints,
+            monster);
 
-        if (console.IsInputRedirected)
+        while (true)
         {
-            while (true)
+            PresentTitleAndTwoColumnPanel(
+                "== Bestiary ==",
+                state,
+                left,
+                portrait,
+                rightPanelTopOffset: 0,
+                blankLinesAfterTitle: 1,
+                trailingBlankLine: false);
+
+            if (console.IsInputRedirected)
             {
                 var line = console.ReadLine();
                 if (line is null)
                     return;
                 string t = line.Trim().ToLowerInvariant();
-                if (t.Length == 0 || t is "esc" or "escape")
+                if (t is "esc" or "escape")
                     return;
+                if (t is "a" or "attack")
+                    ShakeMonsterPortrait("== Bestiary ==", state, left, portrait);
+                continue;
             }
-        }
 
-        while (true)
-        {
             var key = console.ReadKey(intercept: true);
             if (key.Key == ConsoleKey.Escape)
                 return;
+            if (char.ToLowerInvariant(key.KeyChar) == 'a')
+                ShakeMonsterPortrait("== Bestiary ==", state, left, portrait);
         }
     }
 
@@ -2988,6 +3012,35 @@ public class App(
         Frame(silhouetteArt: false);
     }
 
+    /// <summary>
+    /// The portrait rattles left and right, then settles. Same motion as a classic battle sprite's attack.
+    /// </summary>
+    private void ShakeMonsterPortrait(
+        string title,
+        GameState state,
+        IReadOnlyList<string> left,
+        IReadOnlyList<string> portrait)
+    {
+        if (!console.SupportsSubCellScroll || console.IsOutputRedirected || portrait.Count == 0)
+            return;
+
+        ReadOnlySpan<double> steps = [0.22, -0.22, 0.4, -0.4, 0.22, -0.22, 0];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            PresentTitleAndTwoColumnPanel(
+                title,
+                state,
+                left,
+                portrait,
+                rightPanelTopOffset: 0,
+                blankLinesAfterTitle: 1,
+                trailingBlankLine: false,
+                portraitShiftColumns: steps[i]);
+            if (i + 1 < steps.Length)
+                Thread.Sleep(40);
+        }
+    }
+
     /// <summary>Player attacks; returns true if the fight ended (victory).</summary>
     private bool TryCompletePlayerAttack(
         GameState state,
@@ -3083,6 +3136,22 @@ public class App(
         int monsterHp,
         List<string> battleLog)
     {
+        if (console.SupportsSubCellScroll && !console.IsOutputRedirected)
+        {
+            var posing = BuildFightLeftColumn(
+                monster,
+                state,
+                battleLog,
+                showIntro: false,
+                EquippedArmorRating(state),
+                EquippedHelmetSlotAttackBonus(state));
+            ShakeMonsterPortrait(
+                "== Fight ==",
+                state,
+                posing,
+                FightMonsterPortraitPanelBuilder.Build(terminal, monsterImageStore, monsterHp, monster));
+        }
+
         AttackResolution res = CombatMath.ResolveAttack(
             _random,
             monster.Strength,

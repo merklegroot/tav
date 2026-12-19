@@ -1838,6 +1838,19 @@ public class ScaledPicture
     public string[] Lines { get; init; } = [];
 }
 
+/// <summary>
+/// Slides a rectangle of the screen sideways by a fraction of a column.
+/// Used for the monster's attack shake. Text consoles ignore it.
+/// </summary>
+public class PortraitNudge
+{
+    public int Row { get; init; }
+    public int RowCount { get; init; }
+    public int Column { get; init; }
+    public int ColumnCount { get; init; }
+    public double OffsetColumns { get; init; }
+}
+
 /// <summary>One room-card frame while walking. Offsets glide a hallway. <see cref="Fade"/> dissolves one floor into the next.</summary>
 public class RoomTravelMotion
 {

@@ -85,6 +85,14 @@ public interface IConsoleWrapper
     {
     }
 
+    /// <summary>
+    /// Shifts a portrait rectangle on the next flushed frame. Pass null to draw it in place.
+    /// Text consoles ignore it. A frame that does not set a nudge draws the portrait still.
+    /// </summary>
+    void SetPortraitNudge(PortraitNudge? nudge)
+    {
+    }
+
     void FlushOutput();
 }
 

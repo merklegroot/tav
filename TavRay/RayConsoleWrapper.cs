@@ -56,6 +56,8 @@ public class RayConsoleWrapper : IConsoleWrapper
     private SmoothScrollRegion _presentedScroll2;
     private ScaledPicture[] _pendingPictures = [];
     private ScaledPicture[] _presentedPictures = [];
+    private PortraitNudge? _pendingNudge;
+    private PortraitNudge? _presentedNudge;
 
     public bool IsOutputRedirected => false;
 
@@ -228,6 +230,12 @@ public class RayConsoleWrapper : IConsoleWrapper
             _pendingPictures = copy;
     }
 
+    public void SetPortraitNudge(PortraitNudge? nudge)
+    {
+        lock (_ioLock)
+            _pendingNudge = nudge;
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)
@@ -240,6 +248,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         _presentedScroll = _pendingScroll;
         _presentedScroll2 = _pendingScroll2;
         _presentedPictures = _pendingPictures;
+        _presentedNudge = _pendingNudge;
     }
 
     /// <summary>Last flushed screen text (ANSI), for CI snapshot dumps.</summary>
@@ -280,15 +289,17 @@ public class RayConsoleWrapper : IConsoleWrapper
         SmoothScrollRegion scroll;
         SmoothScrollRegion scroll2;
         ScaledPicture[] pictures;
+        PortraitNudge? nudge;
         lock (_ioLock)
         {
             surface = _presented;
             scroll = _presentedScroll;
             scroll2 = _presentedScroll2;
             pictures = _presentedPictures;
+            nudge = _presentedNudge;
         }
 
-        float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll, scroll2, pictures);
+        float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll, scroll2, pictures, nudge);
         if (ratio > 0f)
             Volatile.Write(ref _cellHeightToWidthRatio, ratio);
     }
