@@ -48,15 +48,5 @@
     "dexterity": 8,
     "attackBonus": 2,
     "difficultyRating": 3
-  },
-  {
-    "id": "drowned",
-    "name": "Drowned",
-    "blurb": "The belly drags a trail of black water. It still tries to breathe.",
-    "hitPoints": 11,
-    "strength": 13,
-    "dexterity": 6,
-    "attackBonus": 1,
-    "difficultyRating": 3
   }
 ]

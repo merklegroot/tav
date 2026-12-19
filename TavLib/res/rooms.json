@@ -127,7 +127,7 @@
     "name": "Wine Vault",
     "description": "Racks lean in the dark, most of the bottles burst and sticky. One row is still corked. The glass is warm, as if a hand set it down a moment ago.",
     "level": -1,
-    "encounterMonsterIds": ["cellar_rat", "drowned"],
+    "encounterMonsterIds": ["cellar_rat"],
     "exits": {
       "s": "cellar",
       "w": "cooperage"
@@ -163,7 +163,7 @@
     "name": "Cistern",
     "description": "A round shaft drops to black water. Ripples ring a ladder rung where a helm has caught and held.",
     "level": -1,
-    "encounterMonsterIds": ["slime", "drowned"],
+    "encounterMonsterIds": ["slime", "bone_gnawer"],
     "exits": {
       "w": "salt_stores",
       "s": "black_sluice"
@@ -200,7 +200,7 @@
     "name": "Black Sluice",
     "description": "The drain narrows to ankle-deep water. Teeth marks notch the iron grate, and something downstream answers the drip with a scrape of its own.",
     "level": -1,
-    "encounterMonsterIds": ["drowned", "rot_hound"],
+    "encounterMonsterIds": ["skeleton", "rot_hound"],
     "exits": {
       "n": "cistern",
       "w": "ossuary"
