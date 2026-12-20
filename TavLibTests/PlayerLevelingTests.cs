@@ -59,8 +59,12 @@ public class PlayerLevelingTests
         Assert.Equal(dex0 + 1, state.Dexterity);
         Assert.Equal(max0 + 2, state.MaxHitPoints);
         Assert.Equal(Math.Min(hp0 + 2, state.MaxHitPoints), state.HitPoints);
-        Assert.Single(lines);
+        Assert.Equal(4, lines.Count);
         Assert.Contains("level 2", lines[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("+1 STR", lines[1], StringComparison.Ordinal);
+        Assert.Contains("+1 DEX", lines[2], StringComparison.Ordinal);
+        Assert.Contains("+2 maximum HP", lines[3], StringComparison.Ordinal);
+        Assert.DoesNotContain("current HP", string.Join('\n', lines), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -73,7 +77,7 @@ public class PlayerLevelingTests
 
         Assert.Equal(240, state.Experience);
         Assert.Equal(3, PlayerLeveling.GetLevelFromTotalExperience(state.Experience));
-        Assert.Equal(2, lines.Count);
+        Assert.Equal(7, lines.Count);
     }
 
     [Fact]
@@ -83,10 +87,14 @@ public class PlayerLevelingTests
         state.Experience = 199;
         int dexBefore = state.Dexterity;
 
-        PlayerLeveling.GainExperience(state, 1, TestTerminal);
+        var lines = PlayerLeveling.GainExperience(state, 1, TestTerminal);
 
         Assert.Equal(200, state.Experience);
         Assert.Equal(3, PlayerLeveling.GetLevelFromTotalExperience(state.Experience));
         Assert.Equal(dexBefore, state.Dexterity);
+        Assert.Equal(3, lines.Count);
+        Assert.Contains("+1 STR", lines[1], StringComparison.Ordinal);
+        Assert.Contains("+2 maximum HP", lines[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("DEX", string.Join('\n', lines), StringComparison.Ordinal);
     }
 }
