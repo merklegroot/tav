@@ -37,5 +37,8 @@ public class EncounterDifficultyTests
         Assert.Contains("skeleton", rooms["black_sluice"].EncounterMonsterIds!);
         Assert.DoesNotContain("skeleton", rooms["castle_entrance"].EncounterMonsterIds!);
         Assert.Contains("bone_gnawer", rooms["cistern"].EncounterMonsterIds!);
+        Assert.Contains("leech", rooms["cistern"].EncounterMonsterIds!);
+        Assert.Contains("leech", rooms["black_sluice"].EncounterMonsterIds!);
+        Assert.DoesNotContain("leech", rooms["castle_entrance"].EncounterMonsterIds!);
     }
 }

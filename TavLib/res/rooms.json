@@ -163,7 +163,7 @@
     "name": "Cistern",
     "description": "A round shaft drops to black water. Ripples ring a ladder rung where a helm has caught and held.",
     "level": -1,
-    "encounterMonsterIds": ["slime", "bone_gnawer"],
+    "encounterMonsterIds": ["slime", "bone_gnawer", "leech"],
     "exits": {
       "w": "salt_stores",
       "s": "black_sluice"
@@ -200,7 +200,7 @@
     "name": "Black Sluice",
     "description": "The drain narrows to ankle-deep water. Teeth marks notch the iron grate, and something downstream answers the drip with a scrape of its own.",
     "level": -1,
-    "encounterMonsterIds": ["skeleton", "rot_hound"],
+    "encounterMonsterIds": ["skeleton", "rot_hound", "leech"],
     "exits": {
       "n": "cistern",
       "w": "ossuary"

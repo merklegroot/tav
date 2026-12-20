@@ -48,5 +48,15 @@
     "dexterity": 8,
     "attackBonus": 2,
     "difficultyRating": 3
+  },
+  {
+    "id": "leech",
+    "name": "Leech",
+    "blurb": "A pale rope of muscle. It fattens as it drinks.",
+    "hitPoints": 7,
+    "strength": 9,
+    "dexterity": 6,
+    "attackBonus": 1,
+    "difficultyRating": 2
   }
 ]
