@@ -61,6 +61,8 @@ public class App(
                 continue;
 
             menuItems.FirstOrDefault(m => m.Key == normalized)?.Action.Invoke();
+            if (state.GameWon)
+                EndInVictory();
         }
     }
 
@@ -234,12 +236,12 @@ public class App(
     {
         var left = new List<string>
         {
-            terminal.Ok("The crown fits cold and sure."),
+            terminal.Ok("The Ash King falls, and the crown rings on the marble."),
             terminal.Ok(
-                "Banners you never hung stir in a wind that has waited ages for an heir."),
+                "The candles along the walls go out one by one, as if the hall had been holding its breath."),
             "",
             terminal.Muted(
-                "The tower exhales. Somewhere below, a door you did not open swings shut."),
+                "Whatever kept this castle standing has let go. The story ends here."),
         };
 
         int ar = EquippedArmorRating(state);
@@ -262,13 +264,21 @@ public class App(
         left.Add("");
         left.Add(
             terminal.Muted(
-                $"You stand crowned. Level {PlayerLeveling.GetLevelFromTotalExperience(state.Experience)}, HP {state.HitPoints}/{state.MaxHitPoints}, gold {state.Gold}, XP {state.Experience}. The story ends here."));
+                $"Level {PlayerLeveling.GetLevelFromTotalExperience(state.Experience)}, HP {state.HitPoints}/{state.MaxHitPoints}, gold {state.Gold}, XP {state.Experience}."));
 
-        string? helmetId = state.EquippedHelmetId;
-        var def = helmetId is not null ? manipulativeStore.Get(helmetId) : null;
+        Monster? king = monsterStore.LoadAll()
+            .FirstOrDefault(m => ThroneDoor.IsAshKing(m));
         List<string> portrait = [];
-        if (def?.Image is { Length: > 0 } stem)
-            portrait.AddRange(manipulativeImageStore.Lines(stem).Select(terminal.PortraitArt));
+        if (king is not null)
+        {
+            int artRows = monsterImageStore.Lines(king.Id).Count();
+            portrait.AddRange(FightMonsterPortraitPanelBuilder.Build(
+                terminal,
+                monsterImageStore,
+                0,
+                king,
+                deathCrossPortraitArtRows: artRows));
+        }
 
         PresentTitleAndTwoColumnPanel(
             "== Victory ==",
@@ -856,11 +866,6 @@ public class App(
             if (def.IsEquippableBodyArmor)
                 state.EquippedBodyArmorId = def.Id;
 
-            bool crownEquipped = def.IsEquippableHelmet
-                && string.Equals(def.Id, KnownManipulativeIds.Crown, StringComparison.OrdinalIgnoreCase);
-            if (crownEquipped && ThroneDoor.CrownSeats(state))
-                state.GameWon = true;
-
             bool putOn = (def.IsEquippableHelmet || def.IsEquippableBodyArmor) && !def.IsEquippableWeapon;
             var lines = new List<string>
             {
@@ -868,8 +873,6 @@ public class App(
                     ? $"You put on the {def.Name.ToLowerInvariant()}."
                     : $"You equip the {def.Name.ToLowerInvariant()}.",
             };
-            if (crownEquipped && !state.GameWon)
-                lines.Add("The crown sits cold. It will not take until you stand in the throne room.");
             if ((def.IsEquippableHelmet || def.IsEquippableBodyArmor) && (def.Armor ?? 0) > 0)
             {
                 int ar = EquippedArmorRating(state);
@@ -1262,8 +1265,6 @@ public class App(
         {
             state.EquippedHelmetId = chosen.HelmetId;
             lines.Add($"You put on the {GearName(chosen.HelmetId)}.");
-            if (ThroneDoor.CrownSeats(state))
-                state.GameWon = true;
         }
 
         if (!SameId(chosen.BodyArmorId, state.EquippedBodyArmorId))
@@ -1757,6 +1758,7 @@ public class App(
         var monsters = monsterStore.LoadAll()
             .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        int cardPage = 0;
 
         while (true)
         {
@@ -1772,17 +1774,38 @@ public class App(
             }
 
             BestiaryStrip strip = AdventureLayout.FitBestiaryStrip(monsters.Count);
-            DrawBestiary(state, monsters, strip);
+            int pageCount = strip.Cards <= 0
+                ? 1
+                : (monsters.Count + strip.Cards - 1) / strip.Cards;
+            if (cardPage >= pageCount)
+                cardPage = pageCount - 1;
 
-            int? selected = ReadInventoryItemIndex(strip.ListLines);
-            if (selected is null)
+            DrawBestiary(state, monsters, strip, cardPage, pageCount);
+
+            BestiaryChoice choice = ReadBestiaryChoice(Math.Min(strip.ListLines, monsters.Count), pageCount > 1);
+            if (choice.Back)
                 return;
-
-            ShowDebugBestiaryEntry(state, monsters[selected.Value]);
+            if (choice.NextPage)
+            {
+                cardPage = (cardPage + 1) % pageCount;
+                continue;
+            }
+            if (choice.PrevPage)
+            {
+                cardPage = (cardPage + pageCount - 1) % pageCount;
+                continue;
+            }
+            if (choice.Selected is int selected)
+                ShowDebugBestiaryEntry(state, monsters[selected]);
         }
     }
 
-    private void DrawBestiary(GameState state, IReadOnlyList<Monster> monsters, BestiaryStrip strip)
+    private void DrawBestiary(
+        GameState state,
+        IReadOnlyList<Monster> monsters,
+        BestiaryStrip strip,
+        int cardPage,
+        int pageCount)
     {
         int screenWidth = AdventureLayout.ScreenWidth;
         string title = AdventureLayout.BuildTitleBarFirstRow(
@@ -1817,17 +1840,23 @@ public class App(
         int cardH = AdventureLayout.BestiaryCardRows;
         int cardTop = AdventureLayout.ScreenRows - strip.CardRows * cardH;
         int hintRow = strip.CardRows > 0 ? cardTop - 1 : 1 + strip.ListLines;
-        buffer.DrawText(0, hintRow, terminal.EscBackHint());
+        string hint = terminal.EscBackHint();
+        if (pageCount > 1)
+            hint += terminal.Muted($"   (N)ext  (P)rev   {cardPage + 1}/{pageCount}");
+        buffer.DrawText(0, hintRow, hint);
 
         int cardW = AdventureLayout.BestiaryCardColumns;
         int gap = AdventureLayout.BestiaryCardGap;
-        var pictures = new ScaledPicture[strip.Cards];
-        for (int i = 0; i < strip.Cards; i++)
+        int first = cardPage * strip.Cards;
+        int shown = Math.Min(strip.Cards, Math.Max(0, monsters.Count - first));
+        var pictures = new ScaledPicture[shown];
+        for (int i = 0; i < shown; i++)
         {
+            int monsterIndex = first + i;
             int row = i / strip.CardsPerRow;
             int col = i % strip.CardsPerRow;
             int rowStart = row * strip.CardsPerRow;
-            int inRow = Math.Min(strip.CardsPerRow, strip.Cards - rowStart);
+            int inRow = Math.Min(strip.CardsPerRow, shown - rowStart);
             int rowWidth = inRow * cardW + (inRow - 1) * gap;
             int x0 = (screenWidth - rowWidth) / 2;
             pictures[i] = new ScaledPicture
@@ -1839,8 +1868,8 @@ public class App(
                 Lines = FightMonsterPortraitPanelBuilder.Build(
                     terminal,
                     monsterImageStore,
-                    monsters[i].HitPoints,
-                    monsters[i]),
+                    monsters[monsterIndex].HitPoints,
+                    monsters[monsterIndex]),
             };
         }
 
@@ -1854,6 +1883,59 @@ public class App(
         if (summary.StartsWith(prefix, StringComparison.Ordinal))
             return summary[prefix.Length..];
         return summary;
+    }
+
+    private BestiaryChoice ReadBestiaryChoice(int itemCount, bool canPage)
+    {
+        if (console.IsInputRedirected)
+        {
+            while (true)
+            {
+                var line = console.ReadLine();
+                if (line is null)
+                    return BestiaryChoice.Leave();
+
+                string t = line.Trim().ToLowerInvariant();
+                if (t.Length == 0)
+                    continue;
+                if (t is "esc" or "escape")
+                    return BestiaryChoice.Leave();
+                if (canPage && t is "n" or "next")
+                    return BestiaryChoice.Next();
+                if (canPage && t is "p" or "prev" or "previous")
+                    return BestiaryChoice.Prev();
+                if (int.TryParse(line.Trim(), out int num) && num >= 1 && num <= itemCount)
+                    return BestiaryChoice.Pick(num - 1);
+            }
+        }
+
+        while (true)
+        {
+            var key = console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Escape)
+                return BestiaryChoice.Leave();
+
+            char c = char.ToLowerInvariant(key.KeyChar);
+            if (canPage && c == 'n')
+                return BestiaryChoice.Next();
+            if (canPage && c == 'p')
+                return BestiaryChoice.Prev();
+            if (c >= '1' && c <= '0' + itemCount)
+                return BestiaryChoice.Pick(c - '1');
+        }
+    }
+
+    private class BestiaryChoice
+    {
+        public bool Back { get; init; }
+        public bool NextPage { get; init; }
+        public bool PrevPage { get; init; }
+        public int? Selected { get; init; }
+
+        public static BestiaryChoice Leave() => new() { Back = true };
+        public static BestiaryChoice Next() => new() { NextPage = true };
+        public static BestiaryChoice Prev() => new() { PrevPage = true };
+        public static BestiaryChoice Pick(int index) => new() { Selected = index };
     }
 
     private void ShowDebugBestiaryEntry(GameState state, Monster monster)
@@ -2807,8 +2889,6 @@ public class App(
             AdventureLayout.MapPanelOuterWidth,
             state.ThroneRoomOpen);
         state.CurrentRoom = destRoom;
-        if (ThroneDoor.CrownSeats(state))
-            state.GameWon = true;
 
         var menuAfterMove = BuildMenuItems(monstersById, state, static () => { });
         int bodyHeight = AdventureLayout.MainViewBodyHeight(
@@ -2847,7 +2927,8 @@ public class App(
         if (pool.Count == 0)
             return;
 
-        if (_random.Next(100) >= RandomEncounterChancePercent)
+        if (!ThroneDoor.IsThroneRoom(state.CurrentRoom)
+            && _random.Next(100) >= RandomEncounterChancePercent)
             return;
 
         RunFightEncounter(state, pool);
@@ -2932,7 +3013,11 @@ public class App(
 
             var key = char.ToLowerInvariant(ReadInputChar());
             if (key == 'r')
+            {
+                if (ThroneDoor.IsAshKing(monster))
+                    RetreatFromThrone(state);
                 return;
+            }
 
             if (key == 'w')
             {
@@ -3126,6 +3211,8 @@ public class App(
             blankLinesAfterTitle: 1,
             trailingBlankLine: true);
         PauseForContinue();
+        if (ThroneDoor.IsAshKing(monster))
+            state.GameWon = true;
         return true;
     }
 
@@ -3202,7 +3289,10 @@ public class App(
             trailingBlankLine: false);
         console.WriteLine();
         console.WriteLine(terminal.Combat("Everything goes dark…"));
-        console.WriteLine(terminal.Muted("You wake later, bruised and alone. Someone dragged you clear."));
+        if (ThroneDoor.IsAshKing(monster))
+            console.WriteLine(terminal.Muted("The king does not follow. You wake at the gate, bruised and alone."));
+        else
+            console.WriteLine(terminal.Muted("You wake later, bruised and alone. Someone dragged you clear."));
 
         int goldLost = state.Gold / 2;
         state.Gold -= goldLost;
@@ -3222,6 +3312,17 @@ public class App(
         state.HitPoints = Math.Max(1, state.MaxHitPoints / 4);
         console.WriteLine();
         PauseForContinue();
+    }
+
+    private void RetreatFromThrone(GameState state)
+    {
+        Room? hall = roomStore.LoadAll()
+            .FirstOrDefault(room => ThroneDoor.IsGreatHall(room));
+        if (hall is null)
+            return;
+
+        state.CurrentRoom = hall;
+        state.EntranceNotice = "You fall back through the throne-room doors.";
     }
 
     /// <summary>Log lines kept on the defeat screen, which also prints the wake-up text below the log.</summary>
@@ -3337,7 +3438,9 @@ public class App(
         if (showIntro)
         {
             string nameForWrap = monster.Name.Replace(" ", "\u00A0", StringComparison.Ordinal);
-            string plainIntro = $"Something stirs — a {nameForWrap}! {monster.Blurb}";
+            string plainIntro = ThroneDoor.IsAshKing(monster)
+                ? $"The {nameForWrap} rises from the throne. {monster.Blurb}"
+                : $"Something stirs — a {nameForWrap}! {monster.Blurb}";
             foreach (string rawLine in AdventureLayout.WrapText(plainIntro, wrapWidth))
             {
                 string line = rawLine.Replace("\u00A0", " ", StringComparison.Ordinal);

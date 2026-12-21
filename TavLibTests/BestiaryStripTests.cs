@@ -19,6 +19,17 @@ public class BestiaryStripTests
     }
 
     [Fact]
+    public void Seven_creatures_keep_every_name_and_page_the_cards()
+    {
+        BestiaryStrip strip = AdventureLayout.FitBestiaryStrip(7);
+
+        Assert.Equal(7, strip.ListLines);
+        Assert.Equal(6, strip.Cards);
+        Assert.True(strip.Cards < 7);
+        Assert.True(2 + strip.ListLines + strip.CardRows * AdventureLayout.BestiaryCardRows <= AdventureLayout.ScreenRows);
+    }
+
+    [Fact]
     public void A_short_list_still_shows_every_card()
     {
         BestiaryStrip strip = AdventureLayout.FitBestiaryStrip(2);

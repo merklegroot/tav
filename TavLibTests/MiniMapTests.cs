@@ -29,7 +29,7 @@ public class MiniMapTests
         Assert.Equal(
             [
                 "┌──────────────┐",
-                "│   o─☺ o>     │",
+                "│     ☺ o>     │",
                 "│     │ │      │",
                 "│     o─o      │",
                 "│     │        │",

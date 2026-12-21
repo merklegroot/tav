@@ -42,14 +42,21 @@ public class ThroneDoorTests
     }
 
     [Fact]
-    public void Crown_seats_only_in_the_throne_room()
+    public void The_ash_king_is_the_throne_room_fight()
     {
-        GameState state = NewState(ThroneDoor.GreatHallId);
-        state.EquippedHelmetId = KnownManipulativeIds.Crown;
-        Assert.False(ThroneDoor.CrownSeats(state));
-
-        state.CurrentRoom = Room(ThroneDoor.ThroneRoomId);
-        Assert.True(ThroneDoor.CrownSeats(state));
+        Assert.True(ThroneDoor.IsThroneRoom(Room(ThroneDoor.ThroneRoomId)));
+        Assert.False(ThroneDoor.IsThroneRoom(Room(ThroneDoor.GreatHallId)));
+        Assert.True(ThroneDoor.IsAshKing(new Monster
+        {
+            Id = ThroneDoor.AshKingId,
+            Name = "Ash King",
+            Blurb = "x",
+            HitPoints = 16,
+            Strength = 14,
+            Dexterity = 10,
+            AttackBonus = 3,
+            DifficultyRating = 5,
+        }));
     }
 
     private static GameState NewState(string roomId) =>

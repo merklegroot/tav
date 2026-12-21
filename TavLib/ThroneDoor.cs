@@ -4,12 +4,13 @@ namespace Tav;
 
 /// <summary>
 /// The great hall's north doors stay barred until the warden's key from the collapsed cell is used there.
-/// The crown seats — and the game is won — only in the throne room.
+/// The throne room holds the Ash King; defeating him wins the game.
 /// </summary>
 public static class ThroneDoor
 {
     public const string GreatHallId = "great_hall";
     public const string ThroneRoomId = "throne_room";
+    public const string AshKingId = "ash_king";
 
     /// <summary>One-cell padlock. Anonymous Pro has no lock glyph, so the pixel host draws it.</summary>
     public const char MapMark = '\u26BF';
@@ -47,9 +48,11 @@ public static class ThroneDoor
     public static bool HoldsKey(GameState state) =>
         IndexOfKey(state) >= 0;
 
-    public static bool CrownSeats(GameState state) =>
-        IdsMatch(state.CurrentRoom.Id, ThroneRoomId)
-        && IdsMatch(state.EquippedHelmetId, KnownManipulativeIds.Crown);
+    public static bool IsThroneRoom(Room room) =>
+        IdsMatch(room.Id, ThroneRoomId);
+
+    public static bool IsAshKing(Monster monster) =>
+        IdsMatch(monster.Id, AshKingId);
 
     public static ThroneDoorAttempt TryOpen(GameState state)
     {

@@ -10,7 +10,7 @@ public record GameState
     public Room CurrentRoom { get; set; }
     public bool ShouldExit { get; set; }
 
-    /// <summary>Set when the player wears the crown in the throne room — the winning condition.</summary>
+    /// <summary>Set when the Ash King falls — the winning condition.</summary>
     public bool GameWon { get; set; }
 
     /// <summary>Set when the warden's key has been used on the great hall's north doors.</summary>
