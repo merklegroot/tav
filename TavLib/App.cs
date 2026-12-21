@@ -1888,6 +1888,7 @@ public class App(
             terminal.WriteMenuLine("(B)estiary", 'b');
             terminal.WriteMenuLine("(F)inal battle", 'f');
             terminal.WriteMenuLine("(U)nlock doors", 'u');
+            terminal.WriteMenuLine("(A)nsi", 'a');
             console.WriteLine();
             console.WriteLine(terminal.EscBackHint());
 
@@ -1913,6 +1914,9 @@ public class App(
                 case DebugMainAction.UnlockDoors:
                     RunDebugUnlockDoors(state);
                     break;
+                case DebugMainAction.Ansi:
+                    new AnsiEditor(terminal, console).Run();
+                    break;
             }
         }
     }
@@ -1926,6 +1930,7 @@ public class App(
         Bestiary,
         FinalBattle,
         UnlockDoors,
+        Ansi,
     }
 
     private DebugMainAction ReadDebugMainAction()
@@ -1955,6 +1960,8 @@ public class App(
                     return DebugMainAction.FinalBattle;
                 if (t is "u" or "unlock" or "unlock doors")
                     return DebugMainAction.UnlockDoors;
+                if (t is "a" or "ansi")
+                    return DebugMainAction.Ansi;
             }
         }
 
@@ -1975,6 +1982,8 @@ public class App(
                 return DebugMainAction.FinalBattle;
             if (char.ToLowerInvariant(key.KeyChar) == 'u')
                 return DebugMainAction.UnlockDoors;
+            if (char.ToLowerInvariant(key.KeyChar) == 'a')
+                return DebugMainAction.Ansi;
         }
     }
 
