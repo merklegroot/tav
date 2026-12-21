@@ -1780,19 +1780,24 @@ public class App(
             if (cardPage >= pageCount)
                 cardPage = pageCount - 1;
 
-            DrawBestiary(state, monsters, strip, cardPage, pageCount);
+            bool canNext = cardPage + 1 < pageCount;
+            bool canPrev = cardPage > 0;
+            DrawBestiary(state, monsters, strip, cardPage, pageCount, canNext, canPrev);
 
-            BestiaryChoice choice = ReadBestiaryChoice(Math.Min(strip.ListLines, monsters.Count), pageCount > 1);
+            BestiaryChoice choice = ReadBestiaryChoice(
+                Math.Min(strip.ListLines, monsters.Count),
+                canNext,
+                canPrev);
             if (choice.Back)
                 return;
             if (choice.NextPage)
             {
-                cardPage = (cardPage + 1) % pageCount;
+                cardPage++;
                 continue;
             }
             if (choice.PrevPage)
             {
-                cardPage = (cardPage + pageCount - 1) % pageCount;
+                cardPage--;
                 continue;
             }
             if (choice.Selected is int selected)
@@ -1805,7 +1810,9 @@ public class App(
         IReadOnlyList<Monster> monsters,
         BestiaryStrip strip,
         int cardPage,
-        int pageCount)
+        int pageCount,
+        bool canNext,
+        bool canPrev)
     {
         int screenWidth = AdventureLayout.ScreenWidth;
         string title = AdventureLayout.BuildTitleBarFirstRow(
@@ -1842,7 +1849,13 @@ public class App(
         int hintRow = strip.CardRows > 0 ? cardTop - 1 : 1 + strip.ListLines;
         string hint = terminal.EscBackHint();
         if (pageCount > 1)
-            hint += terminal.Muted($"   (N)ext  (P)rev   {cardPage + 1}/{pageCount}");
+        {
+            hint += "   "
+                + FormatBestiaryPageHint(terminal, "(N)ext", 'n', canNext, screenWidth)
+                + "  "
+                + FormatBestiaryPageHint(terminal, "(P)rev", 'p', canPrev, screenWidth)
+                + terminal.Muted($"   {cardPage + 1}/{pageCount}");
+        }
         buffer.DrawText(0, hintRow, hint);
 
         int cardW = AdventureLayout.BestiaryCardColumns;
@@ -1885,7 +1898,20 @@ public class App(
         return summary;
     }
 
-    private BestiaryChoice ReadBestiaryChoice(int itemCount, bool canPage)
+    private static string FormatBestiaryPageHint(
+        ITerminal terminal,
+        string text,
+        char key,
+        bool available,
+        int maxWidth)
+    {
+        if (available)
+            return AdventureLayout.FormatMenuLine(terminal, text, key, maxWidth);
+
+        return terminal.Muted(text);
+    }
+
+    private BestiaryChoice ReadBestiaryChoice(int itemCount, bool canNext, bool canPrev)
     {
         if (console.IsInputRedirected)
         {
@@ -1900,9 +1926,9 @@ public class App(
                     continue;
                 if (t is "esc" or "escape")
                     return BestiaryChoice.Leave();
-                if (canPage && t is "n" or "next")
+                if (canNext && t is "n" or "next")
                     return BestiaryChoice.Next();
-                if (canPage && t is "p" or "prev" or "previous")
+                if (canPrev && t is "p" or "prev" or "previous")
                     return BestiaryChoice.Prev();
                 if (int.TryParse(line.Trim(), out int num) && num >= 1 && num <= itemCount)
                     return BestiaryChoice.Pick(num - 1);
@@ -1916,9 +1942,9 @@ public class App(
                 return BestiaryChoice.Leave();
 
             char c = char.ToLowerInvariant(key.KeyChar);
-            if (canPage && c == 'n')
+            if (canNext && c == 'n')
                 return BestiaryChoice.Next();
-            if (canPage && c == 'p')
+            if (canPrev && c == 'p')
                 return BestiaryChoice.Prev();
             if (c >= '1' && c <= '0' + itemCount)
                 return BestiaryChoice.Pick(c - '1');
