@@ -393,7 +393,9 @@ public class RayConsoleWrapper : IConsoleWrapper
                 EnqueueKey(ki);
         }
 
-        Press(KeyboardKey.KEY_ESCAPE, new ConsoleKeyInfo('\0', ConsoleKey.Escape, shift, alt, ctrl));
+        bool escapePressed = Raylib.IsKeyPressed(KeyboardKey.KEY_ESCAPE);
+        if (escapePressed)
+            EnqueueKey(new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, shift, alt, ctrl));
         Press(KeyboardKey.KEY_ENTER, new ConsoleKeyInfo('\r', ConsoleKey.Enter, shift, alt, ctrl));
         Press(KeyboardKey.KEY_KP_ENTER, new ConsoleKeyInfo('\r', ConsoleKey.Enter, shift, alt, ctrl));
         Press(KeyboardKey.KEY_TAB, new ConsoleKeyInfo('\t', ConsoleKey.Tab, shift, alt, ctrl));
@@ -447,6 +449,13 @@ public class RayConsoleWrapper : IConsoleWrapper
             if (ch == '\t')
             {
                 EnqueueKey(new ConsoleKeyInfo('\t', ConsoleKey.Tab, shift, alt, ctrl));
+                continue;
+            }
+
+            if (ch == 27)
+            {
+                if (!escapePressed)
+                    EnqueueKey(new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, shift, alt, ctrl));
                 continue;
             }
 

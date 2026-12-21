@@ -145,15 +145,20 @@ public class App(
             : terminal.Muted("(C)ontinue");
         string newLine = AdventureLayout.FormatMenuLine(terminal, "(N)ew game", 'n', width);
         string quitLine = AdventureLayout.FormatMenuLine(terminal, "(Q)uit", 'q', width);
+        string escLine = terminal.UseAnsi
+            ? terminal.MenuParenKey("ESC") + terminal.Muted(" Quit")
+            : "(ESC) Quit";
         int menuWidth = Math.Max(
             terminal.VisibleLength(continueLine),
-            Math.Max(terminal.VisibleLength(newLine), terminal.VisibleLength(quitLine)));
+            Math.Max(terminal.VisibleLength(newLine), Math.Max(terminal.VisibleLength(quitLine), terminal.VisibleLength(escLine))));
         int menuLeft = Math.Max(0, (width - menuWidth) / 2);
         buffer.DrawText(menuLeft, menuRow, continueLine);
         menuRow++;
         buffer.DrawText(menuLeft, menuRow, newLine);
         menuRow++;
         buffer.DrawText(menuLeft, menuRow, quitLine);
+        menuRow++;
+        buffer.DrawText(menuLeft, menuRow, escLine);
         buffer.RenderToConsole();
     }
 
@@ -190,7 +195,7 @@ public class App(
         while (true)
         {
             var key = console.ReadKey(intercept: true);
-            if (key.Key == ConsoleKey.Escape)
+            if (key.Key == ConsoleKey.Escape || key.KeyChar == '\u001b')
                 return StartChoice.Quit;
 
             char c = char.ToLowerInvariant(key.KeyChar);
