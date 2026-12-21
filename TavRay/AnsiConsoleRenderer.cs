@@ -44,6 +44,9 @@ public struct SmoothScrollRegion
 internal static class AnsiConsoleRenderer
 {
     private const int FullBlockCodepoint = 0x2588;
+    private const int LightShadeCodepoint = 0x2591;
+    private const int MediumShadeCodepoint = 0x2592;
+    private const int DarkShadeCodepoint = 0x2593;
     private const int SmileyCodepoint = 0x263A;
     private const int LockCodepoint = 0x26BF;
 
@@ -742,7 +745,7 @@ internal static class AnsiConsoleRenderer
     /// </summary>
     private static float GlyphAdvance(Font font, int ch, string glyph, float fontSize, float spacing)
     {
-        if (ch is SmileyCodepoint or LockCodepoint)
+        if (ch is SmileyCodepoint or LockCodepoint || ShadeLevel(ch) > 0)
             return MeasureGlyphWidth(font, "M", fontSize, spacing);
 
         return MeasureGlyphWidth(font, glyph, fontSize, spacing);
@@ -818,6 +821,54 @@ internal static class AnsiConsoleRenderer
     }
 
     private static readonly Color HealthBarInk = new((byte)16, (byte)14, (byte)12, (byte)255);
+
+    /// <summary>Fill level of a block glyph the font does not contain. 4 is the solid block.</summary>
+    private static int ShadeLevel(int ch) => ch switch
+    {
+        LightShadeCodepoint => 1,
+        MediumShadeCodepoint => 2,
+        DarkShadeCodepoint => 3,
+        FullBlockCodepoint => 4,
+        _ => 0,
+    };
+
+    /// <summary>Anonymous Pro has no shade glyphs, so the fill is stamped as a dither in the cell.</summary>
+    private static void DrawShadeBlock(float x, float y, float w, float h, int level, Color color, Rectangle clip)
+    {
+        if (level >= 4)
+        {
+            DrawFullBlock(x, y, w, h, color, clip);
+            return;
+        }
+
+        int step = Math.Max(1, (int)MathF.Round(Math.Min(w, h) / 8f));
+        int cols = Math.Max(1, (int)MathF.Ceiling(w / step));
+        int rows = Math.Max(1, (int)MathF.Ceiling(h / step));
+        for (int row = 0; row < rows; row++)
+        {
+            for (int col = 0; col < cols; col++)
+            {
+                if (!ShadePixel(level, col, row))
+                    continue;
+
+                float px = x + col * step;
+                float py = y + row * step;
+                DrawFullBlock(px, py, Math.Min(step, x + w - px), Math.Min(step, y + h - py), color, clip);
+            }
+        }
+    }
+
+    private static bool ShadePixel(int level, int col, int row)
+    {
+        int cell = (col & 1) + ((row & 1) << 1);
+        return level switch
+        {
+            1 => cell == 0,
+            2 => ((col + row) & 1) == 0,
+            3 => cell != 3,
+            _ => true,
+        };
+    }
 
     private static void DrawFullBlock(float x, float y, float w, float h, Color color, Rectangle clip)
     {
@@ -1068,6 +1119,11 @@ internal static class AnsiConsoleRenderer
                     float textY = drawY - lift * 0.5f;
                     Raylib.DrawTextEx(font, glyph, new Vector2(drawX, textY), fontSize, spacing, HealthBarInk);
                 }
+            }
+            else if (ShadeLevel(ch) is >= 1 and <= 3)
+            {
+                float lineH = MeasureCellHeight(font, fontSize, spacing);
+                DrawShadeBlock(drawX, drawY, glyphWidth, lineH, ShadeLevel(ch), drawColor, clip);
             }
             else if (ch == SmileyCodepoint)
                 DrawSmiley(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
