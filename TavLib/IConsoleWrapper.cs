@@ -42,6 +42,9 @@ public interface IConsoleWrapper
     /// </summary>
     bool TryGetHeldDirection(out int dx, out int dy);
 
+    /// <summary>Up or down arrow while it is held: -1, 1, or 0. Hosts that only see key presses return 0.</summary>
+    int HeldVerticalArrow() => 0;
+
     /// <summary>
     /// Asks a pixel-capable host to draw the rectangle of rows <paramref name="firstRow"/>..+<paramref name="rowCount"/>
     /// and columns <paramref name="firstColumn"/>..+<paramref name="columnCount"/> (each inclusive of one extra overflow

@@ -11,6 +11,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const int ColorRow = 17;
     private const int PaletteStep = 4;
     private const int EraserLeft = 11;
+    private const int ArrowRepeatDelayMs = 320;
+    private const int ArrowRepeatIntervalMs = 80;
     private const char EraserStamp = '\u0001';
     private const string EraserLabel = "erase";
 
@@ -27,10 +29,11 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         IReadOnlyList<string> files = _source.ListFiles();
         int selected = 0;
+        var repeat = new FileListRepeat();
         while (true)
         {
             DrawFileList(files, selected);
-            FileListChoice choice = ReadFileListChoice(files.Count, selected);
+            FileListChoice choice = ReadFileListChoice(files.Count, selected, repeat);
             if (choice.Leave)
                 return;
 
@@ -582,7 +585,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         }
     }
 
-    private FileListChoice ReadFileListChoice(int count, int selected)
+    private FileListChoice ReadFileListChoice(int count, int selected, FileListRepeat repeat)
     {
         if (console.IsInputRedirected)
         {
@@ -598,7 +601,37 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return FileListChoice.Stay(selected);
         }
 
-        ConsoleKeyInfo key = ReadKey();
+        if (!console.SupportsHeldDirection)
+            return FileListChoiceFromKey(count, selected, ReadKey());
+
+        while (true)
+        {
+            if (console.TryReadKey(out ConsoleKeyInfo key))
+            {
+                repeat.Direction = ArrowDirection(key);
+                repeat.NextAtMs = repeat.Clock.ElapsedMilliseconds + ArrowRepeatDelayMs;
+                return FileListChoiceFromKey(count, selected, key);
+            }
+
+            int held = console.HeldVerticalArrow();
+            if (held == 0)
+                repeat.Direction = 0;
+            else if (held == repeat.Direction && repeat.Clock.ElapsedMilliseconds >= repeat.NextAtMs)
+            {
+                int next = held < 0
+                    ? Math.Max(0, selected - 1)
+                    : Math.Min(Math.Max(0, count - 1), selected + 1);
+                repeat.NextAtMs = repeat.Clock.ElapsedMilliseconds + ArrowRepeatIntervalMs;
+                if (next != selected)
+                    return FileListChoice.Stay(next);
+            }
+
+            Thread.Sleep(16);
+        }
+    }
+
+    private static FileListChoice FileListChoiceFromKey(int count, int selected, ConsoleKeyInfo key)
+    {
         if (key.Key == ConsoleKey.Escape)
             return FileListChoice.Back();
         if (key.Key == ConsoleKey.UpArrow)
@@ -615,6 +648,15 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         }
 
         return FileListChoice.Stay(selected);
+    }
+
+    private static int ArrowDirection(ConsoleKeyInfo key)
+    {
+        if (key.Key == ConsoleKey.UpArrow)
+            return -1;
+        if (key.Key == ConsoleKey.DownArrow)
+            return 1;
+        return 0;
     }
 
     private ConsoleKeyInfo ReadKey()
@@ -820,6 +862,13 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         new() { Name = "cyan", ColorCode = 36, Dim = false },
         new() { Name = "dim", ColorCode = 0, Dim = true },
     ];
+
+    private class FileListRepeat
+    {
+        public int Direction { get; set; }
+        public long NextAtMs { get; set; }
+        public System.Diagnostics.Stopwatch Clock { get; } = System.Diagnostics.Stopwatch.StartNew();
+    }
 
     private class FileListChoice
     {

@@ -59,6 +59,7 @@ public class RayConsoleWrapper : IConsoleWrapper
     private float _lineHeight = 16f;
     private int _heldDirDx;
     private int _heldDirDy;
+    private int _heldArrowDy;
     private SmoothScrollRegion _pendingScroll;
     private SmoothScrollRegion _pendingScroll2;
     private SmoothScrollRegion _presentedScroll;
@@ -195,6 +196,12 @@ public class RayConsoleWrapper : IConsoleWrapper
             dy = _heldDirDy;
             return dx != 0 || dy != 0;
         }
+    }
+
+    public int HeldVerticalArrow()
+    {
+        lock (_keyLock)
+            return _heldArrowDy;
     }
 
     public void SetSmoothScrollRegion(
@@ -484,10 +491,17 @@ public class RayConsoleWrapper : IConsoleWrapper
         if (Raylib.IsKeyDown(KeyboardKey.KEY_DOWN) || Raylib.IsKeyDown(KeyboardKey.KEY_S))
             heldDy++;
 
+        int heldArrowDy = 0;
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_UP))
+            heldArrowDy--;
+        if (Raylib.IsKeyDown(KeyboardKey.KEY_DOWN))
+            heldArrowDy++;
+
         lock (_keyLock)
         {
             _heldDirDx = heldDx;
             _heldDirDy = heldDy;
+            _heldArrowDy = heldArrowDy;
         }
     }
 
