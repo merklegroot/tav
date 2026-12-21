@@ -34,9 +34,29 @@ public class App(
             "1",
             StringComparison.Ordinal);
 
-        if (!snapshotExitAfterFirstFrame)
-            ShowStartScreen();
+        if (snapshotExitAfterFirstFrame)
+        {
+            PlayAdventure(rooms, roomsById, monstersById, snapshotExitAfterFirstFrame: true);
+            return;
+        }
 
+        while (true)
+        {
+            if (!ShowStartScreen())
+                return;
+
+            PlayAdventure(rooms, roomsById, monstersById, snapshotExitAfterFirstFrame: false);
+            gameSave.Write(state);
+            state.ShouldExit = false;
+        }
+    }
+
+    private void PlayAdventure(
+        IReadOnlyList<Room> rooms,
+        IReadOnlyDictionary<string, Room> roomsById,
+        IReadOnlyDictionary<string, Monster> monstersById,
+        bool snapshotExitAfterFirstFrame)
+    {
         while (!state.ShouldExit)
         {
             var menuItems = BuildMenuItems(monstersById, state, () => state.ShouldExit = true);
@@ -57,6 +77,7 @@ public class App(
             {
                 if (state.VictoryPending)
                     EndInVictory();
+                gameSave.Write(state);
                 continue;
             }
 
@@ -68,30 +89,25 @@ public class App(
             if (state.VictoryPending)
                 EndInVictory();
 
-            if (!snapshotExitAfterFirstFrame)
-                gameSave.Write(state);
+            gameSave.Write(state);
         }
     }
 
-    private void ShowStartScreen()
+    private bool ShowStartScreen()
     {
-        while (!state.ShouldExit)
+        while (true)
         {
             bool canContinue = gameSave.Exists;
             DrawStartScreen(canContinue);
             StartChoice choice = ReadStartChoice(canContinue);
             if (choice == StartChoice.Quit)
-            {
-                state.ShouldExit = true;
-                return;
-            }
+                return false;
 
             if (choice == StartChoice.Continue)
             {
                 if (gameSave.TryRead(state))
-                    return;
+                    return true;
 
-                canContinue = false;
                 continue;
             }
 
@@ -99,7 +115,7 @@ public class App(
             {
                 GameSave.StartNew(state, roomStore, manipulativeStore);
                 gameSave.Write(state);
-                return;
+                return true;
             }
         }
     }
@@ -116,7 +132,7 @@ public class App(
             buffer.DrawText(0, artTop + i, AdventureLayout.CenterVisual(terminal, line, width));
         }
 
-        int menuRow = Math.Min(AdventureLayout.ScreenRows - 5, artTop + art.Count + 1);
+        int menuRow = Math.Min(AdventureLayout.ScreenRows - 6, artTop + art.Count + 1);
         buffer.DrawText(0, menuRow, AdventureLayout.CenterVisual(terminal, terminal.Title("Ashen Keep"), width));
         menuRow += 2;
         string continueLine = canContinue
@@ -131,10 +147,14 @@ public class App(
                 terminal,
                 AdventureLayout.FormatMenuLine(terminal, "(N)ew game", 'n', width),
                 width));
+        menuRow++;
         buffer.DrawText(
             0,
-            AdventureLayout.ScreenRows - 1,
-            AdventureLayout.CenterVisual(terminal, terminal.EscBackHint(), width));
+            menuRow,
+            AdventureLayout.CenterVisual(
+                terminal,
+                AdventureLayout.FormatMenuLine(terminal, "(Q)uit", 'q', width),
+                width));
         buffer.RenderToConsole();
     }
 
@@ -179,6 +199,8 @@ public class App(
                 return StartChoice.Continue;
             if (c == 'n')
                 return StartChoice.NewGame;
+            if (c == 'q')
+                return StartChoice.Quit;
         }
     }
 
