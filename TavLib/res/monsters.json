@@ -60,9 +60,9 @@
     "difficultyRating": 2
   },
   {
-    "id": "ash_king",
-    "name": "Ash King",
-    "blurb": "Ash fills the joints of the crown. He still believes the hall is his.",
+    "id": "ashen_baron",
+    "name": "Ashen Baron",
+    "blurb": "Ash fills the joints of his circlet. He still believes the hall is his.",
     "hitPoints": 16,
     "strength": 14,
     "dexterity": 10,

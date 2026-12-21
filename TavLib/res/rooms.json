@@ -69,9 +69,9 @@
   },
   {
     "id": "throne_room",
-    "name": "Throne Room",
-    "description": "A dais of black marble rises at the far end. Something still sits the throne, crowned and unbreathing, and the candles along the walls burn steady in a room that should have gone dark.",
-    "encounterMonsterIds": ["ash_king"],
+    "name": "Baron's Hall",
+    "description": "A dais of black marble rises at the far end. Something still sits the high seat, crowned and unbreathing, and the candles along the walls burn steady in a room that should have gone dark.",
+    "encounterMonsterIds": ["ashen_baron"],
     "exits": {
       "s": "great_hall"
     },

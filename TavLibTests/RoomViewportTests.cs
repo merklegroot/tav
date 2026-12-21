@@ -62,7 +62,7 @@ public class RoomViewportTests
 
         Room throne = rooms.Single(r => r.Id == "throne_room");
         string throneCard = string.Join('\n', AdventureLayout.BuildRoomPanel(terminal, throne, 14, isCurrentRoom: true));
-        Assert.Contains("\x1b[210;0;12;500;11mThrone Room\x1b[211m", throneCard, StringComparison.Ordinal);
+        Assert.Contains("\x1b[210;0;12;500;12mBaron's Hall\x1b[211m", throneCard, StringComparison.Ordinal);
 
         string[] right = AdventureLayout.BuildMainViewRightLines(
             terminal,

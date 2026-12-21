@@ -10,7 +10,7 @@ public record GameState
     public Room CurrentRoom { get; set; }
     public bool ShouldExit { get; set; }
 
-    /// <summary>Set when the Ash King falls — the winning condition.</summary>
+    /// <summary>Set when the Ashen Baron falls — the winning condition.</summary>
     public bool GameWon { get; set; }
 
     /// <summary>True until the victory screen is answered with continue or quit.</summary>

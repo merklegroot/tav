@@ -42,14 +42,14 @@ public class ThroneDoorTests
     }
 
     [Fact]
-    public void The_ash_king_is_the_throne_room_fight()
+    public void The_ash_baron_is_the_throne_room_fight()
     {
         Assert.True(ThroneDoor.IsThroneRoom(Room(ThroneDoor.ThroneRoomId)));
         Assert.False(ThroneDoor.IsThroneRoom(Room(ThroneDoor.GreatHallId)));
-        Assert.True(ThroneDoor.IsAshKing(new Monster
+        Assert.True(ThroneDoor.IsAshBaron(new Monster
         {
-            Id = ThroneDoor.AshKingId,
-            Name = "Ash King",
+            Id = ThroneDoor.AshBaronId,
+            Name = "Ashen Baron",
             Blurb = "x",
             HitPoints = 16,
             Strength = 14,

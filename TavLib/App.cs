@@ -236,7 +236,7 @@ public class App(
     {
         var left = new List<string>
         {
-            terminal.Ok("The Ash King falls, and the crown rings on the marble."),
+            terminal.Ok("The Ashen Baron falls, and the crown rings on the marble."),
             terminal.Ok(
                 "The candles along the walls go out one by one, as if the hall had been holding its breath."),
             "",
@@ -277,17 +277,17 @@ public class App(
             'q',
             AdventureLayout.LeftColumnWidth));
 
-        Monster? king = monsterStore.LoadAll()
-            .FirstOrDefault(m => ThroneDoor.IsAshKing(m));
+        Monster? baron = monsterStore.LoadAll()
+            .FirstOrDefault(m => ThroneDoor.IsAshBaron(m));
         List<string> portrait = [];
-        if (king is not null)
+        if (baron is not null)
         {
-            int artRows = monsterImageStore.Lines(king.Id).Count();
+            int artRows = monsterImageStore.Lines(baron.Id).Count();
             portrait.AddRange(FightMonsterPortraitPanelBuilder.Build(
                 terminal,
                 monsterImageStore,
                 0,
-                king,
+                baron,
                 deathCrossPortraitArtRows: artRows));
         }
 
@@ -993,7 +993,7 @@ public class App(
             return "You turn the warden's key. The bolts in the north doors slide free, and the key stays in the lock.";
 
         if (attempt == ThroneDoorAttempt.AlreadyOpen)
-            return "The throne-room lock is already open.";
+            return "The hall lock is already open.";
 
         if (attempt == ThroneDoorAttempt.WrongPlace)
             return "The teeth are cut for a great door, not anything in this room.";
@@ -1011,7 +1011,7 @@ public class App(
             {
                 case VictoryChoice.Continue:
                     state.VictoryPending = false;
-                    state.EntranceNotice = "The throne stands empty. The castle is yours to wander.";
+                    state.EntranceNotice = "The high seat stands empty. The castle is yours to wander.";
                     return;
                 case VictoryChoice.Quit:
                     state.VictoryPending = false;
@@ -2118,7 +2118,7 @@ public class App(
         }
 
         state.ThroneRoomOpen = true;
-        console.WriteLine(terminal.Ok("The throne-room doors stand open."));
+        console.WriteLine(terminal.Ok("The doors to the Baron's Hall stand open."));
         PauseForContinue();
     }
 
@@ -2126,9 +2126,9 @@ public class App(
     {
         Room? throne = roomStore.LoadAll()
             .FirstOrDefault(ThroneDoor.IsThroneRoom);
-        Monster? king = monsterStore.LoadAll()
-            .FirstOrDefault(ThroneDoor.IsAshKing);
-        if (throne is null || king is null)
+        Monster? baron = monsterStore.LoadAll()
+            .FirstOrDefault(ThroneDoor.IsAshBaron);
+        if (throne is null || baron is null)
         {
             ClearConsole();
             WriteFullWidthTitleBar("== Debug ==", state);
@@ -2140,7 +2140,7 @@ public class App(
 
         state.ThroneRoomOpen = true;
         state.CurrentRoom = throne;
-        RunFightEncounter(state, [king]);
+        RunFightEncounter(state, [baron]);
     }
 
     private void RunDebugHeal(GameState state)
@@ -3019,9 +3019,9 @@ public class App(
 
         if (ThroneDoor.IsSealed(state, destRoom))
         {
-            state.EntranceNotice = "The throne-room doors are barred. The lock is cut for a warden's key.";
+            state.EntranceNotice = "The doors to the Baron's Hall are barred. The lock is cut for a warden's key.";
             if (ThroneDoor.HoldsKey(state))
-                state.EntranceNotice = "The throne-room doors are barred. Use the warden's key on this lock.";
+                state.EntranceNotice = "The doors to the Baron's Hall are barred. Use the warden's key on this lock.";
             return false;
         }
 
@@ -3110,7 +3110,7 @@ public class App(
         if (!state.GameWon)
             return pool;
 
-        return pool.Where(monster => !ThroneDoor.IsAshKing(monster)).ToList();
+        return pool.Where(monster => !ThroneDoor.IsAshBaron(monster)).ToList();
     }
 
     private static List<Monster> ResolveEncounterMonsters(Room room, IReadOnlyDictionary<string, Monster> monstersById)
@@ -3169,7 +3169,7 @@ public class App(
             var key = char.ToLowerInvariant(ReadInputChar());
             if (key == 'r')
             {
-                if (ThroneDoor.IsAshKing(monster))
+                if (ThroneDoor.IsAshBaron(monster))
                     RetreatFromThrone(state);
                 return;
             }
@@ -3366,7 +3366,7 @@ public class App(
             blankLinesAfterTitle: 1,
             trailingBlankLine: true);
         PauseForContinue();
-        if (ThroneDoor.IsAshKing(monster))
+        if (ThroneDoor.IsAshBaron(monster))
         {
             state.GameWon = true;
             state.VictoryPending = true;
@@ -3447,8 +3447,8 @@ public class App(
             trailingBlankLine: false);
         console.WriteLine();
         console.WriteLine(terminal.Combat("Everything goes dark…"));
-        if (ThroneDoor.IsAshKing(monster))
-            console.WriteLine(terminal.Muted("The king does not follow. You wake at the gate, bruised and alone."));
+        if (ThroneDoor.IsAshBaron(monster))
+            console.WriteLine(terminal.Muted("The baron does not follow. You wake at the gate, bruised and alone."));
         else
             console.WriteLine(terminal.Muted("You wake later, bruised and alone. Someone dragged you clear."));
 
@@ -3480,7 +3480,7 @@ public class App(
             return;
 
         state.CurrentRoom = hall;
-        state.EntranceNotice = "You fall back through the throne-room doors.";
+        state.EntranceNotice = "You fall back through the doors of the Baron's Hall.";
     }
 
     /// <summary>Log lines kept on the defeat screen, which also prints the wake-up text below the log.</summary>
@@ -3596,8 +3596,8 @@ public class App(
         if (showIntro)
         {
             string nameForWrap = monster.Name.Replace(" ", "\u00A0", StringComparison.Ordinal);
-            string plainIntro = ThroneDoor.IsAshKing(monster)
-                ? $"The {nameForWrap} rises from the throne. {monster.Blurb}"
+            string plainIntro = ThroneDoor.IsAshBaron(monster)
+                ? $"The {nameForWrap} rises from the high seat. {monster.Blurb}"
                 : $"Something stirs — a {nameForWrap}! {monster.Blurb}";
             foreach (string rawLine in AdventureLayout.WrapText(plainIntro, wrapWidth))
             {

@@ -31,7 +31,8 @@ public class EncounterDifficultyTests
         Assert.Equal(5, EncounterDifficulty.Of(rooms["throne_room"]));
         Assert.False(rooms.ContainsKey("royal_chapel"));
         Assert.False(rooms["throne_room"].Exits!.ContainsKey("w"));
-        Assert.Contains("ash_king", rooms["throne_room"].EncounterMonsterIds!);
+        Assert.Contains("ashen_baron", rooms["throne_room"].EncounterMonsterIds!);
+        Assert.Equal("Baron's Hall", rooms["throne_room"].Name);
 
         Assert.Contains("skeleton", rooms["cellar"].EncounterMonsterIds!);
         Assert.Contains("skeleton", rooms["ossuary"].EncounterMonsterIds!);
