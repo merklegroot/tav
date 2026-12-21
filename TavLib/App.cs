@@ -17,6 +17,7 @@ public class App(
     IManipulativeUtil manipulativeDescriber,
     IMonsterImageStore monsterImageStore,
     IManipulativeImageStore manipulativeImageStore,
+    IGameSave gameSave,
     ITerminal terminal,
     IConsoleWrapper console) : IApp
 {
@@ -32,6 +33,9 @@ public class App(
             Environment.GetEnvironmentVariable("TAV_SNAPSHOT"),
             "1",
             StringComparison.Ordinal);
+
+        if (!snapshotExitAfterFirstFrame)
+            ShowStartScreen();
 
         while (!state.ShouldExit)
         {
@@ -63,6 +67,118 @@ public class App(
             menuItems.FirstOrDefault(m => m.Key == normalized)?.Action.Invoke();
             if (state.VictoryPending)
                 EndInVictory();
+
+            if (!snapshotExitAfterFirstFrame)
+                gameSave.Write(state);
+        }
+    }
+
+    private void ShowStartScreen()
+    {
+        while (!state.ShouldExit)
+        {
+            bool canContinue = gameSave.Exists;
+            DrawStartScreen(canContinue);
+            StartChoice choice = ReadStartChoice(canContinue);
+            if (choice == StartChoice.Quit)
+            {
+                state.ShouldExit = true;
+                return;
+            }
+
+            if (choice == StartChoice.Continue)
+            {
+                if (gameSave.TryRead(state))
+                    return;
+
+                canContinue = false;
+                continue;
+            }
+
+            if (choice == StartChoice.NewGame)
+            {
+                GameSave.StartNew(state, roomStore, manipulativeStore);
+                gameSave.Write(state);
+                return;
+            }
+        }
+    }
+
+    private void DrawStartScreen(bool canContinue)
+    {
+        int width = AdventureLayout.ScreenWidth;
+        var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console, width);
+        List<string> art = EmbeddedImgTxtResource.ReadLines("title").ToList();
+        int artTop = 1;
+        for (int i = 0; i < art.Count && artTop + i < AdventureLayout.ScreenRows; i++)
+        {
+            string line = terminal.UseAnsi ? art[i] : terminal.StripAnsi(art[i]);
+            buffer.DrawText(0, artTop + i, AdventureLayout.CenterVisual(terminal, line, width));
+        }
+
+        int menuRow = Math.Min(AdventureLayout.ScreenRows - 5, artTop + art.Count + 1);
+        buffer.DrawText(0, menuRow, AdventureLayout.CenterVisual(terminal, terminal.Title("Ashen Keep"), width));
+        menuRow += 2;
+        string continueLine = canContinue
+            ? AdventureLayout.FormatMenuLine(terminal, "(C)ontinue", 'c', width)
+            : terminal.Muted("(C)ontinue");
+        buffer.DrawText(0, menuRow, AdventureLayout.CenterVisual(terminal, continueLine, width));
+        menuRow++;
+        buffer.DrawText(
+            0,
+            menuRow,
+            AdventureLayout.CenterVisual(
+                terminal,
+                AdventureLayout.FormatMenuLine(terminal, "(N)ew game", 'n', width),
+                width));
+        buffer.DrawText(
+            0,
+            AdventureLayout.ScreenRows - 1,
+            AdventureLayout.CenterVisual(terminal, terminal.EscBackHint(), width));
+        buffer.RenderToConsole();
+    }
+
+    private enum StartChoice
+    {
+        None,
+        Continue,
+        NewGame,
+        Quit,
+    }
+
+    private StartChoice ReadStartChoice(bool canContinue)
+    {
+        if (console.IsInputRedirected)
+        {
+            while (true)
+            {
+                var line = console.ReadLine();
+                if (line is null)
+                    return StartChoice.Quit;
+
+                string t = line.Trim().ToLowerInvariant();
+                if (t.Length == 0)
+                    continue;
+                if (t is "esc" or "escape" or "q" or "quit")
+                    return StartChoice.Quit;
+                if (canContinue && t is "c" or "continue")
+                    return StartChoice.Continue;
+                if (t is "n" or "new" or "new game")
+                    return StartChoice.NewGame;
+            }
+        }
+
+        while (true)
+        {
+            var key = console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Escape)
+                return StartChoice.Quit;
+
+            char c = char.ToLowerInvariant(key.KeyChar);
+            if (canContinue && c == 'c')
+                return StartChoice.Continue;
+            if (c == 'n')
+                return StartChoice.NewGame;
         }
     }
 

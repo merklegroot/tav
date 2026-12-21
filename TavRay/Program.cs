@@ -14,7 +14,7 @@ public static class Program
         const int screenWidth = 720;
         const int screenHeight = 450;
 
-        Raylib.InitWindow(screenWidth, screenHeight, "TavRay");
+        Raylib.InitWindow(screenWidth, screenHeight, "Ashen Keep");
         Raylib.SetExitKey(KeyboardKey.KEY_NULL);
         Raylib.SetTargetFPS(60);
         Raylib.PollInputEvents();

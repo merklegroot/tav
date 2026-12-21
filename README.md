@@ -1,4 +1,4 @@
-# Tav
+# Ashen Keep
 
 A small ASCII-styled adventure game rendered in a Raylib window.
 
