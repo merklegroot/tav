@@ -135,7 +135,7 @@ public class ManipulativeUtil(IManipulativeStore manipulativeStore, ITerminal te
     public string? GetInventoryPortraitEffectSummaryLine(ManipulativeDefinition definition, GameState state)
     {
         if (string.Equals(definition.Id, KnownManipulativeIds.WardensKey, StringComparison.OrdinalIgnoreCase))
-            return "Throne-room key";
+            return "Hall key";
 
         int heal = definition.ConsumeEffects?.HealthRestored ?? 0;
         if (definition.IsEdible && heal > 0)

@@ -22,7 +22,7 @@ Move between rooms from the main adventure screen with **WASD** (see [Movement](
 
 Most screens in the game should consist of a title bar with a left and right panel below it.
 
-The Title bar should include the game's title along with the most basic stats: HP, Gold, and **Armor** when the player has any (from an equipped helmet — a crown counts as a helmet).
+The Title bar should include the game's title along with the most basic stats: HP, Gold, and **Armor** when the player has any (from an equipped helmet — a circlet counts as a helmet).
 
 There should be a blank space after the title bar.
 
@@ -93,7 +93,7 @@ A -   - D
 
 A manipulative is an item in the game, such as a torch, an axe, or an apple.
 
-Helmet-slot items (including crowns) use `isEquippableHelmet` (only one worn at a time). They may define `armor` and/or `attackBonus`.
+Helmet-slot items (including circlets) use `isEquippableHelmet` (only one worn at a time). They may define `armor` and/or `attackBonus`.
 
 Manipulatives with special uses have their IDs maintained in ```KnownManipulativeIds```.
 
@@ -114,14 +114,14 @@ Core attributes (small integers, roughly 8–18 for a normal adventurer):
 
 When the player is defeated in a fight (including choosing **(D)ie**), their current HP is set to one quarter of maximum HP (minimum 1). In addition:
 
-- **Location** — They are moved back to the **initial room** on the map (exactly one room in `rooms.json` is marked `isInitialRoom: true`, e.g. the castle entrance).
+- **Location** — They are moved back to the **initial room** on the map (exactly one room in `rooms.json` is marked `isInitialRoom: true`, e.g. the keep entrance).
 - **Gold** — They lose **half of their gold**, rounded down (`floor(gold / 2)`). The remainder stays in `Gold`.
 - **Strength** — Physical power. Feeds directly into damage on a hit.
 - **Dexterity** — Speed and coordination. Feeds into who acts first, whether an attack connects, and how cleanly a connected hit lands (how much of the strike’s potential becomes real damage).
 
-**Strike attack bonus** comes from the equipped weapon (for example +3 from an axe) and from the equipped helmet (optional `attackBonus` on each, e.g. a crown). Those values **add together** for computing potential damage on your hits. Unarmed is weapon slot +0.
+**Strike attack bonus** comes from the equipped weapon (for example +3 from an axe) and from the equipped helmet (optional `attackBonus` on each, e.g. a circlet). Those values **add together** for computing potential damage on your hits. Unarmed is weapon slot +0.
 
-**Armor (equipment)** — How much raw damage is stripped from each enemy hit that lands on you, *after* that hit’s damage is rolled but *before* HP is reduced. Armor rating comes from the worn helmet (for example `armor` on a helmet or crown). Subtract that rating from the rolled damage, then the hit deals at least **1** HP anyway (so a tiny hit cannot be reduced to zero, and very high armor still leaves a scratch). If you have no helmet, treat armor as **0**.
+**Armor (equipment)** — How much raw damage is stripped from each enemy hit that lands on you, *after* that hit’s damage is rolled but *before* HP is reduced. Armor rating comes from the worn helmet (for example `armor` on a helmet or circlet). Subtract that rating from the rolled damage, then the hit deals at least **1** HP anyway (so a tiny hit cannot be reduced to zero, and very high armor still leaves a scratch). If you have no helmet, treat armor as **0**.
 
 ### Combat loop (one round)
 

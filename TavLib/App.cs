@@ -236,12 +236,14 @@ public class App(
     {
         var left = new List<string>
         {
-            terminal.Ok("The Ashen Baron falls, and the crown rings on the marble."),
+            terminal.Ok("The Ashen Baron falls, and the circlet rings on the marble."),
             terminal.Ok(
                 "The candles along the walls go out one by one, as if the hall had been holding its breath."),
             "",
             terminal.Muted(
-                "Whatever kept this castle standing has let go."),
+                "He looks at you without anger. The fire is over, and he is grateful the curse can finally end."),
+            terminal.Muted(
+                "Whatever kept this keep standing has let go."),
         };
 
         int ar = EquippedArmorRating(state);
@@ -1011,7 +1013,7 @@ public class App(
             {
                 case VictoryChoice.Continue:
                     state.VictoryPending = false;
-                    state.EntranceNotice = "The high seat stands empty. The castle is yours to wander.";
+                    state.EntranceNotice = "The high seat stands empty. The keep is yours to wander.";
                     return;
                 case VictoryChoice.Quit:
                     state.VictoryPending = false;

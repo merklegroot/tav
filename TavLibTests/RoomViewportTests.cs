@@ -23,7 +23,7 @@ public class RoomViewportTests
                 " └────┐ ┌─────┘ ",
                 "      │ │       ",
                 "┐┌────┘ └─────┐┌",
-                "└┘   Castle   └┘",
+                "└┘    Keep    └┘",
                 "┌┐  Entrance  ┌┐",
                 "┘└────────────┘└",
                 "                ",
@@ -31,7 +31,7 @@ public class RoomViewportTests
             ],
             lines.Select(terminal.StripAnsi).ToArray());
 
-        Assert.Contains("\x1b[210;3;12;0;6mCastle\x1b[211m", lines[3], StringComparison.Ordinal);
+        Assert.Contains("\x1b[210;4;12;0;4mKeep\x1b[211m", lines[3], StringComparison.Ordinal);
         Assert.Contains("\x1b[210;2;12;0;8mEntrance\x1b[211m", lines[4], StringComparison.Ordinal);
         Assert.Contains("\x1b[32m", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("\x1b[1m", lines[0], StringComparison.Ordinal);
@@ -190,10 +190,10 @@ public class RoomViewportTests
                 new GameState(entrance, []),
                 AdventureLayout.ScreenWidth,
                 equippedArmorRating: 0));
-        Assert.Contains("Castle Entrance", entranceTitle, StringComparison.Ordinal);
+        Assert.Contains("Keep Entrance", entranceTitle, StringComparison.Ordinal);
         Assert.Contains("Floor: Ground", entranceTitle, StringComparison.Ordinal);
         Assert.True(entranceTitle.IndexOf("Floor: Ground", StringComparison.Ordinal)
-                    > entranceTitle.IndexOf("Castle Entrance", StringComparison.Ordinal));
+                    > entranceTitle.IndexOf("Keep Entrance", StringComparison.Ordinal));
         Assert.InRange(terminal.VisibleLength(entranceTitle), 1, AdventureLayout.ScreenWidth);
         Assert.Contains("Timbers", barredText, StringComparison.Ordinal);
         Assert.Contains("warden's key", barredText, StringComparison.Ordinal);

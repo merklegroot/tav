@@ -1,8 +1,8 @@
 [
   {
     "id": "castle_entrance",
-    "name": "Castle Entrance",
-    "description": "Cold stone towers over you as the heavy gate stands ajar. The air smells of rain and iron.",
+    "name": "Keep Entrance",
+    "description": "Cold stone towers over you as the heavy gate stands ajar. The air smells of rain, iron, and old smoke.",
     "encounterMonsterIds": ["slime"],
     "exits": {
       "n": "cobble_approach",
@@ -70,7 +70,7 @@
   {
     "id": "throne_room",
     "name": "Baron's Hall",
-    "description": "A dais of black marble rises at the far end. Something still sits the high seat, crowned and unbreathing, and the candles along the walls burn steady in a room that should have gone dark.",
+    "description": "A dais of black marble rises at the far end. Something still sits the high seat, circleted and unbreathing, and the candles along the walls burn steady in a room that should have gone dark.",
     "encounterMonsterIds": ["ashen_baron"],
     "exits": {
       "s": "great_hall"

@@ -6,7 +6,7 @@ namespace Tav;
 /// <summary>
 /// Neighborhood map in the main view's bottom-right column.
 /// Rooms are single marks. A <c>─</c> or <c>│</c> sits between two rooms only when an exit joins them.
-/// That extra cell means the column fits three rooms north to south, centered on the player, rather than the whole castle.
+/// That extra cell means the column fits three rooms north to south, centered on the player, rather than the whole keep.
 /// Coordinates are fixed from the initial room. The settled window recenters on you; while you walk, the marker sits on the hall and the window scrolls with that position.
 /// </summary>
 public static class MiniMap

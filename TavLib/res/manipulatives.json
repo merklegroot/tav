@@ -28,7 +28,7 @@
   },
   {
     "id": "crown",
-    "name": "Crown",
+    "name": "Circlet",
     "isEquippableHelmet": true,
     "armor": 1,
     "attackBonus": 1,
