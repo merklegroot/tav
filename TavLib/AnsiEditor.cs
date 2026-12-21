@@ -10,6 +10,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const int CharRow = 13;
     private const int ColorRow = 17;
     private const int PaletteStep = 4;
+    private const int EraserLeft = 11;
+    private const char EraserStamp = '\u0001';
+    private const string EraserLabel = "erase";
 
     private readonly AnsiSource _source = new();
 
@@ -279,6 +282,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (!hit.Dragging)
             painting = false;
 
+        if (!hit.Dragging && TryPickEraser(hit.Column, hit.Row))
+        {
+            stamp = EraserStamp;
+            return;
+        }
+
         if (!hit.Dragging && TryPickGlyph(hit.Column, hit.Row, out char glyph))
         {
             stamp = glyph;
@@ -303,8 +312,36 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (canvasY < 0 || canvasX < 0)
             return;
 
-        if (canvasX >= picture.Width || canvasY >= picture.Height)
+        bool erasing = stamp == EraserStamp;
+        if (!erasing && (canvasX >= picture.Width || canvasY >= picture.Height))
             picture.EnsureSize(Math.Max(picture.Width, canvasX + 1), Math.Max(picture.Height, canvasY + 1));
+
+        if (erasing)
+        {
+            if (canvasX >= picture.Width || canvasY >= picture.Height)
+            {
+                cursorX = Math.Min(canvasX, picture.Width - 1);
+                cursorY = Math.Min(canvasY, picture.Height - 1);
+                return;
+            }
+
+            if (!hit.Dragging)
+            {
+                Remember(undo, redo, picture);
+                ClearCell(picture, canvasX, canvasY);
+                cursorX = canvasX;
+                cursorY = canvasY;
+                painting = true;
+                dirty = true;
+                return;
+            }
+
+            EraseLine(picture, cursorX, cursorY, canvasX, canvasY);
+            cursorX = canvasX;
+            cursorY = canvasY;
+            dirty = true;
+            return;
+        }
 
         if (stamp is not char paint)
         {
@@ -350,6 +387,38 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         {
             if (x >= 0 && y >= 0 && x < picture.Width && y < picture.Height)
                 Paint(picture, x, y, glyph, swatch);
+
+            if (x == x1 && y == y1)
+                return;
+
+            int twice = err * 2;
+            if (twice > -dy)
+            {
+                err -= dy;
+                x += sx;
+            }
+
+            if (twice < dx)
+            {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
+    private static void EraseLine(AnsiPicture picture, int x0, int y0, int x1, int y1)
+    {
+        int dx = Math.Abs(x1 - x0);
+        int dy = Math.Abs(y1 - y0);
+        int sx = x0 < x1 ? 1 : -1;
+        int sy = y0 < y1 ? 1 : -1;
+        int err = dx - dy;
+        int x = x0;
+        int y = y0;
+        while (true)
+        {
+            if (x >= 0 && y >= 0 && x < picture.Width && y < picture.Height)
+                ClearCell(picture, x, y);
 
             if (x == x1 && y == y1)
                 return;
@@ -420,8 +489,10 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         DrawColorPalette(buffer, palette);
 
         AnsiSwatch swatch = Palette[palette];
-        string stampText = stamp is char chosen ? "  stamp " + chosen : "";
-        string help = "Ctrl+Z undo  Ctrl+Y redo  click a glyph or color  Ctrl+S save";
+        string stampText = stamp == EraserStamp
+            ? "  eraser"
+            : stamp is char chosen ? "  stamp " + chosen : "";
+        string help = "Ctrl+Z undo  Ctrl+Y redo  click glyph/color/erase  Ctrl+S save";
         buffer.DrawText(
             0,
             AdventureLayout.ScreenRows - 3,
@@ -447,6 +518,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 buffer.DrawText(x, CharRow + row, text);
             }
         }
+
+        string eraser = stamp == EraserStamp ? terminal.Accent(EraserLabel) : terminal.Muted(EraserLabel);
+        buffer.DrawText(EraserLeft, CharRow + GlyphRows.Length - 1, eraser);
     }
 
     private void DrawColorPalette(ScreenBuffer buffer, int palette)
@@ -600,6 +674,11 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             undo.RemoveAt(0);
         redo.Clear();
     }
+
+    private static bool TryPickEraser(int column, int row) =>
+        row == CharRow + GlyphRows.Length - 1
+        && column >= EraserLeft
+        && column < EraserLeft + EraserLabel.Length;
 
     private static bool TryPickGlyph(int column, int row, out char glyph)
     {

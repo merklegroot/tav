@@ -95,11 +95,19 @@ public class App(
 
     private bool ShowStartScreen()
     {
+        int selected = gameSave.Exists ? 0 : 1;
         while (true)
         {
             bool canContinue = gameSave.Exists;
-            DrawStartScreen(canContinue);
-            StartChoice choice = ReadStartChoice(canContinue);
+            if (!canContinue && selected == 0)
+                selected = 1;
+
+            DrawStartScreen(canContinue, selected);
+            StartMenuInput input = ReadStartChoice(canContinue, selected);
+            selected = input.Selected;
+            StartChoice choice = input.Choice;
+            if (choice == StartChoice.None)
+                continue;
             if (choice == StartChoice.Quit)
                 return false;
 
@@ -120,7 +128,7 @@ public class App(
         }
     }
 
-    private void DrawStartScreen(bool canContinue)
+    private void DrawStartScreen(bool canContinue, int selected)
     {
         int width = AdventureLayout.ScreenWidth;
         var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console, width);
@@ -145,15 +153,18 @@ public class App(
             : terminal.Muted("(C)ontinue");
         string newLine = AdventureLayout.FormatMenuLine(terminal, "(N)ew game", 'n', width);
         string quitLine = AdventureLayout.FormatMenuLine(terminal, "e(X)it", 'x', width);
-        int menuWidth = Math.Max(
-            terminal.VisibleLength(continueLine),
-            Math.Max(terminal.VisibleLength(newLine), terminal.VisibleLength(quitLine)));
+        string[] options = [continueLine, newLine, quitLine];
+        int menuWidth = 2;
+        foreach (string option in options)
+            menuWidth = Math.Max(menuWidth, 2 + terminal.VisibleLength(option));
         int menuLeft = Math.Max(0, (width - menuWidth) / 2);
-        buffer.DrawText(menuLeft, menuRow, continueLine);
-        menuRow++;
-        buffer.DrawText(menuLeft, menuRow, newLine);
-        menuRow++;
-        buffer.DrawText(menuLeft, menuRow, quitLine);
+        for (int i = 0; i < options.Length; i++)
+        {
+            string cursor = i == selected ? terminal.Accent("> ") : "  ";
+            buffer.DrawText(menuLeft, menuRow, cursor + options[i]);
+            menuRow++;
+        }
+
         buffer.RenderToConsole();
     }
 
@@ -165,7 +176,19 @@ public class App(
         Quit,
     }
 
-    private StartChoice ReadStartChoice(bool canContinue)
+    private class StartMenuInput
+    {
+        public StartChoice Choice { get; init; }
+        public int Selected { get; init; }
+
+        public static StartMenuInput Pick(StartChoice choice, int selected) => new()
+        {
+            Choice = choice,
+            Selected = selected,
+        };
+    }
+
+    private StartMenuInput ReadStartChoice(bool canContinue, int selected)
     {
         if (console.IsInputRedirected)
         {
@@ -173,17 +196,23 @@ public class App(
             {
                 var line = console.ReadLine();
                 if (line is null)
-                    return StartChoice.Quit;
+                    return StartMenuInput.Pick(StartChoice.Quit, selected);
 
                 string t = line.Trim().ToLowerInvariant();
                 if (t.Length == 0)
                     continue;
                 if (t is "esc" or "escape" or "x" or "exit")
-                    return StartChoice.Quit;
+                    return StartMenuInput.Pick(StartChoice.Quit, selected);
                 if (canContinue && t is "c" or "continue")
-                    return StartChoice.Continue;
+                    return StartMenuInput.Pick(StartChoice.Continue, selected);
                 if (t is "n" or "new" or "new game")
-                    return StartChoice.NewGame;
+                    return StartMenuInput.Pick(StartChoice.NewGame, selected);
+                if (t is "up")
+                    return StartMenuInput.Pick(StartChoice.None, MoveStartSelection(selected, -1, canContinue));
+                if (t is "down")
+                    return StartMenuInput.Pick(StartChoice.None, MoveStartSelection(selected, 1, canContinue));
+                if (t is "enter" or "confirm")
+                    return StartMenuInput.Pick(ChoiceForStartSelection(selected, canContinue), selected);
             }
         }
 
@@ -191,16 +220,49 @@ public class App(
         {
             var key = console.ReadKey(intercept: true);
             if (key.Key == ConsoleKey.Escape || key.KeyChar == '\u001b')
-                return StartChoice.Quit;
+                return StartMenuInput.Pick(StartChoice.Quit, selected);
+
+            if (key.Key == ConsoleKey.UpArrow)
+                return StartMenuInput.Pick(StartChoice.None, MoveStartSelection(selected, -1, canContinue));
+
+            if (key.Key == ConsoleKey.DownArrow)
+                return StartMenuInput.Pick(StartChoice.None, MoveStartSelection(selected, 1, canContinue));
+
+            if (key.Key == ConsoleKey.Enter)
+                return StartMenuInput.Pick(ChoiceForStartSelection(selected, canContinue), selected);
 
             char c = char.ToLowerInvariant(key.KeyChar);
             if (canContinue && c == 'c')
-                return StartChoice.Continue;
+                return StartMenuInput.Pick(StartChoice.Continue, selected);
             if (c == 'n')
-                return StartChoice.NewGame;
+                return StartMenuInput.Pick(StartChoice.NewGame, selected);
             if (c == 'x')
-                return StartChoice.Quit;
+                return StartMenuInput.Pick(StartChoice.Quit, selected);
         }
+    }
+
+    private static int MoveStartSelection(int selected, int delta, bool canContinue)
+    {
+        int next = selected;
+        for (int i = 0; i < 3; i++)
+        {
+            next = (next + delta + 3) % 3;
+            if (canContinue || next != 0)
+                return next;
+        }
+
+        return selected;
+    }
+
+    private static StartChoice ChoiceForStartSelection(int selected, bool canContinue)
+    {
+        if (selected == 0 && canContinue)
+            return StartChoice.Continue;
+        if (selected == 1)
+            return StartChoice.NewGame;
+        if (selected == 2)
+            return StartChoice.Quit;
+        return StartChoice.None;
     }
 
     private void ClearConsole()
