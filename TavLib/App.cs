@@ -1679,6 +1679,8 @@ public class App(
             terminal.WriteMenuLine("Set (G)old", 'g');
             terminal.WriteMenuLine("(L)evel up", 'l');
             terminal.WriteMenuLine("(B)estiary", 'b');
+            terminal.WriteMenuLine("(F)inal battle", 'f');
+            terminal.WriteMenuLine("(U)nlock doors", 'u');
             console.WriteLine();
             console.WriteLine(terminal.EscBackHint());
 
@@ -1698,6 +1700,12 @@ public class App(
                 case DebugMainAction.Bestiary:
                     RunDebugBestiary(state);
                     break;
+                case DebugMainAction.FinalBattle:
+                    RunDebugFinalBattle(state);
+                    return;
+                case DebugMainAction.UnlockDoors:
+                    RunDebugUnlockDoors(state);
+                    break;
             }
         }
     }
@@ -1709,6 +1717,8 @@ public class App(
         SetGold,
         LevelUp,
         Bestiary,
+        FinalBattle,
+        UnlockDoors,
     }
 
     private DebugMainAction ReadDebugMainAction()
@@ -1734,6 +1744,10 @@ public class App(
                     return DebugMainAction.LevelUp;
                 if (t is "b" or "bestiary")
                     return DebugMainAction.Bestiary;
+                if (t is "f" or "final" or "final battle")
+                    return DebugMainAction.FinalBattle;
+                if (t is "u" or "unlock" or "unlock doors")
+                    return DebugMainAction.UnlockDoors;
             }
         }
 
@@ -1750,6 +1764,10 @@ public class App(
                 return DebugMainAction.LevelUp;
             if (char.ToLowerInvariant(key.KeyChar) == 'b')
                 return DebugMainAction.Bestiary;
+            if (char.ToLowerInvariant(key.KeyChar) == 'f')
+                return DebugMainAction.FinalBattle;
+            if (char.ToLowerInvariant(key.KeyChar) == 'u')
+                return DebugMainAction.UnlockDoors;
         }
     }
 
@@ -2023,6 +2041,44 @@ public class App(
             if (char.ToLowerInvariant(key.KeyChar) == 'a')
                 ShakeMonsterPortrait("== Bestiary ==", state, left, portrait);
         }
+    }
+
+    private void RunDebugUnlockDoors(GameState state)
+    {
+        ClearConsole();
+        WriteFullWidthTitleBar("== Debug ==", state);
+        console.WriteLine();
+        if (state.ThroneRoomOpen)
+        {
+            console.WriteLine(terminal.Warn("Every door is already unlocked."));
+            PauseForContinue();
+            return;
+        }
+
+        state.ThroneRoomOpen = true;
+        console.WriteLine(terminal.Ok("The throne-room doors stand open."));
+        PauseForContinue();
+    }
+
+    private void RunDebugFinalBattle(GameState state)
+    {
+        Room? throne = roomStore.LoadAll()
+            .FirstOrDefault(ThroneDoor.IsThroneRoom);
+        Monster? king = monsterStore.LoadAll()
+            .FirstOrDefault(ThroneDoor.IsAshKing);
+        if (throne is null || king is null)
+        {
+            ClearConsole();
+            WriteFullWidthTitleBar("== Debug ==", state);
+            console.WriteLine();
+            console.WriteLine(terminal.Warn("The final battle is not set up."));
+            PauseForContinue();
+            return;
+        }
+
+        state.ThroneRoomOpen = true;
+        state.CurrentRoom = throne;
+        RunFightEncounter(state, [king]);
     }
 
     private void RunDebugHeal(GameState state)
