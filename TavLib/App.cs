@@ -126,10 +126,15 @@ public class App(
         var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console, width);
         List<string> art = EmbeddedImgTxtResource.ReadLines("title").ToList();
         int artTop = 1;
+        int artWidth = 0;
+        foreach (string raw in art)
+            artWidth = Math.Max(artWidth, terminal.VisibleLength(raw));
+        // One origin for the whole picture. Centering each line on its own width shifts shorter rows.
+        int artLeft = Math.Max(0, (width - artWidth) / 2);
         for (int i = 0; i < art.Count && artTop + i < AdventureLayout.ScreenRows; i++)
         {
             string line = terminal.UseAnsi ? art[i] : terminal.StripAnsi(art[i]);
-            buffer.DrawText(0, artTop + i, AdventureLayout.CenterVisual(terminal, line, width));
+            buffer.DrawText(artLeft, artTop + i, line);
         }
 
         int menuRow = Math.Min(AdventureLayout.ScreenRows - 6, artTop + art.Count + 1);
