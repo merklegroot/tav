@@ -94,5 +94,21 @@ public interface IConsoleWrapper
     }
 
     void FlushOutput();
+
+    /// <summary>True when the host can report a click as a text cell.</summary>
+    bool SupportsPointer => false;
+
+    /// <summary>Takes the next click, if one is waiting. Column and row are text cells.</summary>
+    bool TryReadPointer(out int column, out int row)
+    {
+        column = 0;
+        row = 0;
+        return false;
+    }
+
+    /// <summary>Blocks until a key or a click is waiting. The caller then reads whichever arrived.</summary>
+    void WaitForInput()
+    {
+    }
 }
 

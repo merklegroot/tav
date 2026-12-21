@@ -44,6 +44,32 @@ public class AnsiPicture
 
     public int Width => Rows.Count == 0 ? 0 : Rows[0].Count;
 
+    public AnsiPicture Clone()
+    {
+        var copy = new AnsiPicture();
+        foreach (List<AnsiCell> row in Rows)
+        {
+            var cloned = new List<AnsiCell>(row.Count);
+            foreach (AnsiCell cell in row)
+                cloned.Add(cell.Clone());
+            copy.Rows.Add(cloned);
+        }
+
+        return copy;
+    }
+
+    public void ReplaceWith(AnsiPicture other)
+    {
+        Rows.Clear();
+        foreach (List<AnsiCell> row in other.Rows)
+        {
+            var cloned = new List<AnsiCell>(row.Count);
+            foreach (AnsiCell cell in row)
+                cloned.Add(cell.Clone());
+            Rows.Add(cloned);
+        }
+    }
+
     public static AnsiPicture Parse(IEnumerable<string> lines)
     {
         var picture = new AnsiPicture();

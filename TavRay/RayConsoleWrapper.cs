@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 using Raylib_cs;
 using Tav;
@@ -48,6 +49,11 @@ public class RayConsoleWrapper : IConsoleWrapper
     private volatile int _cachedScreenWidth = 720;
     private bool? _cursorVisibleRequest;
     private readonly Queue<ConsoleKeyInfo> _keys = new();
+    private readonly Queue<(int Column, int Row)> _clicks = new();
+    private float _contentX = 16f;
+    private float _contentY = 16f;
+    private float _cellWidth = 8f;
+    private float _lineHeight = 16f;
     private int _heldDirDx;
     private int _heldDirDy;
     private SmoothScrollRegion _pendingScroll;
@@ -66,6 +72,8 @@ public class RayConsoleWrapper : IConsoleWrapper
     public bool SupportsHeldDirection => true;
 
     public bool SupportsSubCellScroll => true;
+
+    public bool SupportsPointer => true;
 
     private double _cellHeightToWidthRatio = 2.0;
 
@@ -145,6 +153,39 @@ public class RayConsoleWrapper : IConsoleWrapper
 
             key = _keys.Dequeue();
             return true;
+        }
+    }
+
+    public bool TryReadPointer(out int column, out int row)
+    {
+        lock (_keyLock)
+        {
+            if (_clicks.Count == 0)
+            {
+                column = 0;
+                row = 0;
+                return false;
+            }
+
+            (column, row) = _clicks.Dequeue();
+            return true;
+        }
+    }
+
+    public void WaitForInput()
+    {
+        lock (_keyLock)
+        {
+            while (_keys.Count == 0 && _clicks.Count == 0)
+            {
+                lock (_ioLock)
+                    PublishLocked();
+
+                Monitor.Wait(_keyLock);
+            }
+
+            lock (_ioLock)
+                PublishLocked();
         }
     }
 
@@ -265,6 +306,7 @@ public class RayConsoleWrapper : IConsoleWrapper
             _cachedScreenWidth = Raylib.GetScreenWidth();
 
         EnqueueKeyboardInput();
+        EnqueuePointerInput();
     }
 
     /// <summary>Main-thread only: after <c>ClearBackground</c>, apply cursor requests and draw the last flushed screen.</summary>
@@ -302,6 +344,15 @@ public class RayConsoleWrapper : IConsoleWrapper
         float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll, scroll2, pictures, nudge);
         if (ratio > 0f)
             Volatile.Write(ref _cellHeightToWidthRatio, ratio);
+
+        AnsiConsoleRenderer.MeasureGrid(RayMonoFont.Font, contentArea, out float cellWidth, out float lineHeight);
+        lock (_ioLock)
+        {
+            _contentX = contentArea.X;
+            _contentY = contentArea.Y;
+            _cellWidth = cellWidth;
+            _lineHeight = lineHeight;
+        }
     }
 
     private void AppendWithClearReset(string value)
@@ -328,7 +379,9 @@ public class RayConsoleWrapper : IConsoleWrapper
         bool shift = Raylib.IsKeyDown(KeyboardKey.KEY_LEFT_SHIFT) ||
                      Raylib.IsKeyDown(KeyboardKey.KEY_RIGHT_SHIFT);
         bool ctrl = Raylib.IsKeyDown(KeyboardKey.KEY_LEFT_CONTROL) ||
-                    Raylib.IsKeyDown(KeyboardKey.KEY_RIGHT_CONTROL);
+                    Raylib.IsKeyDown(KeyboardKey.KEY_RIGHT_CONTROL) ||
+                    Raylib.IsKeyDown(KeyboardKey.KEY_LEFT_SUPER) ||
+                    Raylib.IsKeyDown(KeyboardKey.KEY_RIGHT_SUPER);
         bool alt = Raylib.IsKeyDown(KeyboardKey.KEY_LEFT_ALT) ||
                    Raylib.IsKeyDown(KeyboardKey.KEY_RIGHT_ALT);
 
@@ -443,6 +496,39 @@ public class RayConsoleWrapper : IConsoleWrapper
             return ConsoleKey.Spacebar;
 
         return ConsoleKey.Spacebar;
+    }
+
+    private void EnqueuePointerInput()
+    {
+        if (!Raylib.IsMouseButtonPressed(MouseButton.MOUSE_BUTTON_LEFT))
+            return;
+
+        float cellWidth;
+        float lineHeight;
+        float contentX;
+        float contentY;
+        lock (_ioLock)
+        {
+            cellWidth = _cellWidth;
+            lineHeight = _lineHeight;
+            contentX = _contentX;
+            contentY = _contentY;
+        }
+
+        if (cellWidth < 1f || lineHeight < 1f)
+            return;
+
+        Vector2 mouse = Raylib.GetMousePosition();
+        int column = (int)MathF.Floor((mouse.X - contentX) / cellWidth);
+        int row = (int)MathF.Floor((mouse.Y - contentY) / lineHeight);
+        if (column < 0 || row < 0)
+            return;
+
+        lock (_keyLock)
+        {
+            _clicks.Enqueue((column, row));
+            Monitor.PulseAll(_keyLock);
+        }
     }
 
     private void EnqueueKey(ConsoleKeyInfo ki)

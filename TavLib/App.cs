@@ -143,23 +143,17 @@ public class App(
         string continueLine = canContinue
             ? AdventureLayout.FormatMenuLine(terminal, "(C)ontinue", 'c', width)
             : terminal.Muted("(C)ontinue");
-        buffer.DrawText(0, menuRow, AdventureLayout.CenterVisual(terminal, continueLine, width));
+        string newLine = AdventureLayout.FormatMenuLine(terminal, "(N)ew game", 'n', width);
+        string quitLine = AdventureLayout.FormatMenuLine(terminal, "(Q)uit", 'q', width);
+        int menuWidth = Math.Max(
+            terminal.VisibleLength(continueLine),
+            Math.Max(terminal.VisibleLength(newLine), terminal.VisibleLength(quitLine)));
+        int menuLeft = Math.Max(0, (width - menuWidth) / 2);
+        buffer.DrawText(menuLeft, menuRow, continueLine);
         menuRow++;
-        buffer.DrawText(
-            0,
-            menuRow,
-            AdventureLayout.CenterVisual(
-                terminal,
-                AdventureLayout.FormatMenuLine(terminal, "(N)ew game", 'n', width),
-                width));
+        buffer.DrawText(menuLeft, menuRow, newLine);
         menuRow++;
-        buffer.DrawText(
-            0,
-            menuRow,
-            AdventureLayout.CenterVisual(
-                terminal,
-                AdventureLayout.FormatMenuLine(terminal, "(Q)uit", 'q', width),
-                width));
+        buffer.DrawText(menuLeft, menuRow, quitLine);
         buffer.RenderToConsole();
     }
 

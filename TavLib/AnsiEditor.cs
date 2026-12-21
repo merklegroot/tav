@@ -3,10 +3,13 @@ namespace Tav;
 /// <summary>Debug editor for the repo's <c>.ans</c> pictures. Saves write the source files.</summary>
 public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 {
-    private const int CanvasTop = 3;
-    private const int CanvasRows = 16;
+    private const int CanvasTop = 1;
+    private const int CanvasRows = 11;
     private const int CanvasLeft = 1;
     private const int CanvasColumns = AdventureLayout.ScreenWidth - 2;
+    private const int CharRow = 13;
+    private const int ColorRow = 16;
+    private const int PaletteStep = 4;
 
     private readonly AnsiSource _source = new();
 
@@ -51,85 +54,255 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         int scrollX = 0;
         int scrollY = 0;
         int palette = 1;
+        char? stamp = null;
         bool dirty = false;
         string status = "";
+        string savedText = picture.ToFileText();
+        var undo = new List<AnsiPicture>();
+        var redo = new List<AnsiPicture>();
 
         while (true)
         {
             KeepCursorVisible(picture, cursorX, cursorY, ref scrollX, ref scrollY);
-            DrawEditor(relativePath, picture, cursorX, cursorY, scrollX, scrollY, palette, dirty, status);
+            DrawEditor(relativePath, picture, cursorX, cursorY, scrollX, scrollY, palette, stamp, dirty, status);
+            console.SetCursorVisible(true);
             status = "";
-            ConsoleKeyInfo key = ReadKey();
-            if (key.Key == ConsoleKey.Escape)
-            {
-                if (!dirty)
-                    return;
 
-                char leave = ConfirmLeave();
-                if (leave == 'd')
-                    return;
-                if (leave == 's')
+            if (console.SupportsPointer)
+            {
+                console.WaitForInput();
+                if (console.TryReadPointer(out int clickX, out int clickY))
                 {
-                    _source.WriteText(relativePath, picture.ToFileText());
-                    return;
+                    HandleEditorClick(
+                        picture,
+                        clickX,
+                        clickY,
+                        scrollX,
+                        scrollY,
+                        undo,
+                        redo,
+                        ref cursorX,
+                        ref cursorY,
+                        ref palette,
+                        ref stamp,
+                        ref dirty);
+                    continue;
                 }
 
+                if (!console.TryReadKey(out ConsoleKeyInfo pointerKey))
+                    continue;
+
+                ApplyEditorKey(
+                    relativePath,
+                    picture,
+                    pointerKey,
+                    undo,
+                    redo,
+                    ref cursorX,
+                    ref cursorY,
+                    ref palette,
+                    ref stamp,
+                    ref dirty,
+                    ref status,
+                    ref savedText,
+                    out bool leaveFromPointer);
+                if (leaveFromPointer)
+                    return;
                 continue;
             }
 
-            if (IsSave(key))
+            ConsoleKeyInfo key = ReadKey();
+            ApplyEditorKey(
+                relativePath,
+                picture,
+                key,
+                undo,
+                redo,
+                ref cursorX,
+                ref cursorY,
+                ref palette,
+                ref stamp,
+                ref dirty,
+                ref status,
+                ref savedText,
+                out bool leave);
+            if (leave)
+                return;
+        }
+    }
+
+    private void ApplyEditorKey(
+        string relativePath,
+        AnsiPicture picture,
+        ConsoleKeyInfo key,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int cursorX,
+        ref int cursorY,
+        ref int palette,
+        ref char? stamp,
+        ref bool dirty,
+        ref string status,
+        ref string savedText,
+        out bool leave)
+    {
+        leave = false;
+        if (key.Key == ConsoleKey.Escape)
+        {
+            if (!dirty)
+            {
+                leave = true;
+                return;
+            }
+
+            char choice = ConfirmLeave();
+            if (choice == 'd')
+            {
+                leave = true;
+                return;
+            }
+
+            if (choice == 's')
             {
                 _source.WriteText(relativePath, picture.ToFileText());
-                dirty = false;
-                status = "Saved " + relativePath;
-                continue;
+                leave = true;
             }
 
-            if (key.Key == ConsoleKey.Tab)
-            {
-                palette = key.Modifiers.HasFlag(ConsoleModifiers.Shift)
-                    ? (palette + Palette.Length - 1) % Palette.Length
-                    : (palette + 1) % Palette.Length;
-                continue;
-            }
-
-            if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 'g')
-            {
-                palette = PaletteIndex(picture.Rows[cursorY][cursorX]);
-                continue;
-            }
-
-            if (TryMove(key, picture, ref cursorX, ref cursorY))
-                continue;
-
-            if (key.Key is ConsoleKey.Backspace or ConsoleKey.Delete)
-            {
-                ClearCell(picture, cursorX, cursorY);
-                dirty = true;
-                if (key.Key == ConsoleKey.Backspace && cursorX > 0)
-                    cursorX--;
-                continue;
-            }
-
-            if (key.Key == ConsoleKey.Enter)
-            {
-                cursorX = 0;
-                if (cursorY + 1 >= picture.Height)
-                    picture.EnsureSize(picture.Width, picture.Height + 1);
-                cursorY = Math.Min(cursorY + 1, picture.Height - 1);
-                continue;
-            }
-
-            char glyph = key.KeyChar;
-            if (glyph < ' ' || glyph == '\t' || glyph == '\r')
-                continue;
-
-            Paint(picture, cursorX, cursorY, glyph, Palette[palette]);
-            dirty = true;
-            if (cursorX + 1 >= picture.Width)
-                picture.EnsureSize(picture.Width + 1, picture.Height);
-            cursorX = Math.Min(cursorX + 1, picture.Width - 1);
+            return;
         }
+
+        if (IsUndo(key))
+        {
+            if (undo.Count == 0)
+                return;
+
+            redo.Add(picture.Clone());
+            picture.ReplaceWith(undo[^1]);
+            undo.RemoveAt(undo.Count - 1);
+            cursorX = Math.Min(cursorX, picture.Width - 1);
+            cursorY = Math.Min(cursorY, picture.Height - 1);
+            dirty = picture.ToFileText() != savedText;
+            return;
+        }
+
+        if (IsRedo(key))
+        {
+            if (redo.Count == 0)
+                return;
+
+            undo.Add(picture.Clone());
+            picture.ReplaceWith(redo[^1]);
+            redo.RemoveAt(redo.Count - 1);
+            cursorX = Math.Min(cursorX, picture.Width - 1);
+            cursorY = Math.Min(cursorY, picture.Height - 1);
+            dirty = picture.ToFileText() != savedText;
+            return;
+        }
+
+        if (IsSave(key))
+        {
+            savedText = picture.ToFileText();
+            _source.WriteText(relativePath, savedText);
+            dirty = false;
+            status = "Saved " + relativePath;
+            return;
+        }
+
+        if (key.Key == ConsoleKey.Tab)
+        {
+            palette = key.Modifiers.HasFlag(ConsoleModifiers.Shift)
+                ? (palette + Palette.Length - 1) % Palette.Length
+                : (palette + 1) % Palette.Length;
+            return;
+        }
+
+        if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 'g')
+        {
+            palette = PaletteIndex(picture.Rows[cursorY][cursorX]);
+            return;
+        }
+
+        if (TryMove(key, picture, ref cursorX, ref cursorY))
+            return;
+
+        if (key.Key is ConsoleKey.Backspace or ConsoleKey.Delete)
+        {
+            Remember(undo, redo, picture);
+            ClearCell(picture, cursorX, cursorY);
+            dirty = true;
+            if (key.Key == ConsoleKey.Backspace && cursorX > 0)
+                cursorX--;
+            return;
+        }
+
+        if (key.Key == ConsoleKey.Enter)
+        {
+            cursorX = 0;
+            if (cursorY + 1 >= picture.Height)
+                picture.EnsureSize(picture.Width, picture.Height + 1);
+            cursorY = Math.Min(cursorY + 1, picture.Height - 1);
+            return;
+        }
+
+        char glyph = key.KeyChar;
+        if (glyph < ' ' || glyph == '\t' || glyph == '\r')
+            return;
+
+        Remember(undo, redo, picture);
+        Paint(picture, cursorX, cursorY, glyph, Palette[palette]);
+        stamp = null;
+        dirty = true;
+        if (cursorX + 1 >= picture.Width)
+            picture.EnsureSize(picture.Width + 1, picture.Height);
+        cursorX = Math.Min(cursorX + 1, picture.Width - 1);
+    }
+
+    private void HandleEditorClick(
+        AnsiPicture picture,
+        int clickX,
+        int clickY,
+        int scrollX,
+        int scrollY,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int cursorX,
+        ref int cursorY,
+        ref int palette,
+        ref char? stamp,
+        ref bool dirty)
+    {
+        if (TryPickGlyph(clickX, clickY, out char glyph))
+        {
+            stamp = glyph;
+            return;
+        }
+
+        if (TryPickColor(clickX, clickY, out int picked))
+        {
+            palette = picked;
+            return;
+        }
+
+        int canvasX = clickX - CanvasLeft + scrollX;
+        int canvasY = clickY - CanvasTop + scrollY;
+        if (clickY < CanvasTop || clickY >= CanvasTop + CanvasRows)
+            return;
+        if (clickX < CanvasLeft || clickX >= CanvasLeft + CanvasColumns)
+            return;
+        if (canvasY < 0 || canvasY >= picture.Height || canvasX < 0)
+            return;
+
+        cursorX = canvasX;
+        cursorY = canvasY;
+        if (cursorX >= picture.Width)
+            picture.EnsureSize(cursorX + 1, picture.Height);
+
+        if (stamp is not char paint)
+            return;
+
+        Remember(undo, redo, picture);
+        Paint(picture, cursorX, cursorY, paint, Palette[palette]);
+        dirty = true;
     }
 
     private void DrawFileList(IReadOnlyList<string> files, int selected)
@@ -156,13 +329,13 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         int scrollX,
         int scrollY,
         int palette,
+        char? stamp,
         bool dirty,
         string status)
     {
         var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console);
         string mark = dirty ? " *" : "";
         buffer.DrawText(0, 0, terminal.Title("== ANSI ==") + "  " + terminal.Muted(relativePath + mark));
-        buffer.DrawText(0, 1, terminal.Muted(picture.Width + "x" + picture.Height));
 
         for (int row = 0; row < CanvasRows; row++)
         {
@@ -179,16 +352,57 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         char shown = under.Glyph == ' ' ? '·' : under.Glyph;
         buffer.DrawText(viewX, viewY, terminal.UseAnsi ? "\x1b[38;5;214m" + shown + "\x1b[0m" : shown.ToString());
 
+        DrawGlyphPalette(buffer, stamp);
+        DrawColorPalette(buffer, palette);
+
         AnsiSwatch swatch = Palette[palette];
-        string colorName = swatch.Name;
-        string help = "Arrows move  Tab color  Ctrl+G pick  Ctrl+S save";
+        string stampText = stamp is char chosen ? "  stamp " + chosen : "";
+        string help = "Ctrl+Z undo  Ctrl+Y redo  click a glyph or color  Ctrl+S save";
         buffer.DrawText(
             0,
             AdventureLayout.ScreenRows - 3,
-            terminal.Muted($"r{cursorY + 1} c{cursorX + 1}  ") + PaintSample(swatch) + " " + terminal.Muted(colorName));
+            terminal.Muted($"r{cursorY + 1} c{cursorX + 1}  ")
+            + PaintSample(swatch)
+            + " "
+            + terminal.Muted(swatch.Name + stampText));
         buffer.DrawText(0, AdventureLayout.ScreenRows - 2, terminal.Muted(status.Length > 0 ? status : help));
         buffer.DrawText(0, AdventureLayout.ScreenRows - 1, terminal.EscBackHint());
         buffer.RenderToConsole();
+    }
+
+    private void DrawGlyphPalette(ScreenBuffer buffer, char? stamp)
+    {
+        for (int row = 0; row < GlyphRows.Length; row++)
+        {
+            string glyphs = GlyphRows[row];
+            for (int i = 0; i < glyphs.Length; i++)
+            {
+                char glyph = glyphs[i];
+                int x = 1 + i * 2;
+                string text = glyph == stamp ? terminal.Accent(glyph.ToString()) : glyph.ToString();
+                buffer.DrawText(x, CharRow + row, text);
+            }
+        }
+    }
+
+    private void DrawColorPalette(ScreenBuffer buffer, int palette)
+    {
+        for (int i = 0; i < Palette.Length; i++)
+        {
+            var cell = new AnsiCell { Glyph = '█', ColorCode = Palette[i].ColorCode, Dim = Palette[i].Dim };
+            string open = cell.OpenAnsi();
+            string block = !terminal.UseAnsi
+                ? "##"
+                : (open.Length > 0 ? open + "██" + "\x1b[0m" : "██");
+            if (!terminal.UseAnsi)
+                block = i == palette ? "[]" : "##";
+            else if (i == palette)
+                block = "\x1b[38;5;214m[\x1b[0m" + block + "\x1b[38;5;214m]\x1b[0m";
+            else
+                block = " " + block + " ";
+
+            buffer.DrawText(1 + i * PaletteStep, ColorRow, block);
+        }
     }
 
     private string PaintSample(AnsiSwatch swatch)
@@ -298,6 +512,61 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private static bool IsSave(ConsoleKeyInfo key) =>
         key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 's';
 
+    private static bool IsUndo(ConsoleKeyInfo key) =>
+        key.Modifiers.HasFlag(ConsoleModifiers.Control)
+        && !key.Modifiers.HasFlag(ConsoleModifiers.Shift)
+        && char.ToLowerInvariant(key.KeyChar) == 'z';
+
+    private static bool IsRedo(ConsoleKeyInfo key)
+    {
+        if (!key.Modifiers.HasFlag(ConsoleModifiers.Control))
+            return false;
+
+        char c = char.ToLowerInvariant(key.KeyChar);
+        if (c == 'y')
+            return true;
+
+        return c == 'z' && key.Modifiers.HasFlag(ConsoleModifiers.Shift);
+    }
+
+    private static void Remember(List<AnsiPicture> undo, List<AnsiPicture> redo, AnsiPicture picture)
+    {
+        undo.Add(picture.Clone());
+        if (undo.Count > 100)
+            undo.RemoveAt(0);
+        redo.Clear();
+    }
+
+    private static bool TryPickGlyph(int column, int row, out char glyph)
+    {
+        glyph = '\0';
+        int paletteRow = row - CharRow;
+        if (paletteRow < 0 || paletteRow >= GlyphRows.Length)
+            return false;
+
+        int index = (column - 1) / 2;
+        string glyphs = GlyphRows[paletteRow];
+        if (column < 1 || index < 0 || index >= glyphs.Length)
+            return false;
+
+        glyph = glyphs[index];
+        return true;
+    }
+
+    private static bool TryPickColor(int column, int row, out int palette)
+    {
+        palette = 0;
+        if (row != ColorRow || column < 1)
+            return false;
+
+        int index = (column - 1) / PaletteStep;
+        if (index < 0 || index >= Palette.Length)
+            return false;
+
+        palette = index;
+        return true;
+    }
+
     private static bool TryMove(ConsoleKeyInfo key, AnsiPicture picture, ref int cursorX, ref int cursorY)
     {
         if (key.Key == ConsoleKey.LeftArrow)
@@ -385,6 +654,13 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         while ((line = reader.ReadLine()) is not null)
             yield return line;
     }
+
+    private static readonly string[] GlyphRows =
+    [
+        "─│┌┐└┘├┤┬┴┼",
+        "═║╔╗╚╝╠╣╦╩╬",
+        "·•–—…°×÷«»█",
+    ];
 
     private static readonly AnsiSwatch[] Palette =
     [

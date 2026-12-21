@@ -90,10 +90,7 @@ internal static class AnsiConsoleRenderer
 
         float spacing = 1f;
         float fontSize = ComputeFontSize(font, contentArea, spacing);
-        float lineHeight = Raylib.MeasureTextEx(font, "Mg", fontSize, spacing).Y;
-        if (lineHeight < 1f)
-            lineHeight = fontSize * 1.15f;
-        float cellWidth = MeasureGlyphWidth(font, "M", fontSize, spacing);
+        MeasureGrid(font, contentArea, out float cellWidth, out float lineHeight);
         float ratio = cellWidth > 0f ? lineHeight / cellWidth : 0f;
 
         int maxLines = Math.Max(1, (int)Math.Floor(contentArea.Height / lineHeight));
@@ -696,6 +693,17 @@ internal static class AnsiConsoleRenderer
         }
 
         return [parts[0].ToString(), parts[1].ToString(), parts[2].ToString()];
+    }
+
+    /// <summary>Cell size of the fixed reference grid, matching <see cref="DrawScreen"/>.</summary>
+    public static void MeasureGrid(Font font, Rectangle contentArea, out float cellWidth, out float lineHeight)
+    {
+        const float spacing = 1f;
+        float fontSize = ComputeFontSize(font, contentArea, spacing);
+        lineHeight = Raylib.MeasureTextEx(font, "Mg", fontSize, spacing).Y;
+        if (lineHeight < 1f)
+            lineHeight = fontSize * 1.15f;
+        cellWidth = MeasureGlyphWidth(font, "M", fontSize, spacing);
     }
 
     private static float ComputeFontSize(Font font, Rectangle area, float spacing)
