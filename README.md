@@ -4,6 +4,12 @@ A small ASCII-styled adventure game rendered in a Raylib window.
 
 ![screenshot](img/2026-12-18-09-45-20.png)
 
+## Story
+
+Long ago a baron stood between his people and a corrupt king. The king answered by sealing the baron and everyone who sheltered with him inside the keep, then burning it to the ground. No one walked out. The smoke never quite left the stones, and the lands around the keep have been haunted ever since.
+
+You enter that keep to break the curse. The dead still keep their old posts, and at the end of the hall the Ashen Baron waits on his high seat, still fighting a war that ended in fire. Defeat him, and the hold on the keep finally loosens. He is grateful. The battle was the only mercy left to him.
+
 ## Run
 
 ```bash
