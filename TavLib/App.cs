@@ -134,11 +134,29 @@ public class App(
         var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console, width);
         List<string> art = EmbeddedImgTxtResource.ReadLines("title").ToList();
         int artTop = 1;
-        int artWidth = 0;
+        // One origin for the whole picture. Center the drawn glyphs, not the leading spaces in the file.
+        int inkLeft = int.MaxValue;
+        int inkRight = -1;
         foreach (string raw in art)
-            artWidth = Math.Max(artWidth, terminal.VisibleLength(raw));
-        // One origin for the whole picture. Centering each line on its own width shifts shorter rows.
-        int artLeft = Math.Max(0, (width - artWidth) / 2);
+        {
+            string plain = terminal.StripAnsi(raw);
+            for (int col = 0; col < plain.Length; col++)
+            {
+                if (plain[col] == ' ')
+                    continue;
+                if (col < inkLeft)
+                    inkLeft = col;
+                if (col > inkRight)
+                    inkRight = col;
+            }
+        }
+
+        int artLeft = 0;
+        if (inkRight >= inkLeft)
+        {
+            int inkWidth = inkRight - inkLeft + 1;
+            artLeft = (width - inkWidth) / 2 - inkLeft;
+        }
         for (int i = 0; i < art.Count && artTop + i < AdventureLayout.ScreenRows; i++)
         {
             string line = terminal.UseAnsi ? art[i] : terminal.StripAnsi(art[i]);
