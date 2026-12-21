@@ -56,6 +56,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         int palette = 1;
         char? stamp = null;
         bool dirty = false;
+        bool painting = false;
         string status = "";
         string savedText = picture.ToFileText();
         var undo = new List<AnsiPicture>();
@@ -71,12 +72,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             if (console.SupportsPointer)
             {
                 console.WaitForInput();
-                if (console.TryReadPointer(out int clickX, out int clickY))
+                bool handledPointer = false;
+                while (console.TryReadPointer() is PointerCell hit)
                 {
-                    HandleEditorClick(
+                    HandleEditorPointer(
                         picture,
-                        clickX,
-                        clickY,
+                        hit,
                         scrollX,
                         scrollY,
                         undo,
@@ -85,9 +86,13 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                         ref cursorY,
                         ref palette,
                         ref stamp,
+                        ref painting,
                         ref dirty);
-                    continue;
+                    handledPointer = true;
                 }
+
+                if (handledPointer)
+                    continue;
 
                 if (!console.TryReadKey(out ConsoleKeyInfo pointerKey))
                     continue;
@@ -257,10 +262,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         cursorX = Math.Min(cursorX + 1, picture.Width - 1);
     }
 
-    private void HandleEditorClick(
+    private void HandleEditorPointer(
         AnsiPicture picture,
-        int clickX,
-        int clickY,
+        PointerCell hit,
         int scrollX,
         int scrollY,
         List<AnsiPicture> undo,
@@ -269,40 +273,100 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         ref int cursorY,
         ref int palette,
         ref char? stamp,
+        ref bool painting,
         ref bool dirty)
     {
-        if (TryPickGlyph(clickX, clickY, out char glyph))
+        if (!hit.Dragging)
+            painting = false;
+
+        if (!hit.Dragging && TryPickGlyph(hit.Column, hit.Row, out char glyph))
         {
             stamp = glyph;
             return;
         }
 
-        if (TryPickColor(clickX, clickY, out int picked))
+        if (!hit.Dragging && TryPickColor(hit.Column, hit.Row, out int picked))
         {
             palette = picked;
             return;
         }
 
-        int canvasX = clickX - CanvasLeft + scrollX;
-        int canvasY = clickY - CanvasTop + scrollY;
-        if (clickY < CanvasTop || clickY >= CanvasTop + CanvasRows)
-            return;
-        if (clickX < CanvasLeft || clickX >= CanvasLeft + CanvasColumns)
-            return;
-        if (canvasY < 0 || canvasY >= picture.Height || canvasX < 0)
+        if (hit.Dragging && !painting)
             return;
 
-        cursorX = canvasX;
-        cursorY = canvasY;
-        if (cursorX >= picture.Width)
-            picture.EnsureSize(cursorX + 1, picture.Height);
+        int canvasX = hit.Column - CanvasLeft + scrollX;
+        int canvasY = hit.Row - CanvasTop + scrollY;
+        if (hit.Row < CanvasTop || hit.Row >= CanvasTop + CanvasRows)
+            return;
+        if (hit.Column < CanvasLeft || hit.Column >= CanvasLeft + CanvasColumns)
+            return;
+        if (canvasY < 0 || canvasX < 0)
+            return;
+
+        if (canvasX >= picture.Width || canvasY >= picture.Height)
+            picture.EnsureSize(Math.Max(picture.Width, canvasX + 1), Math.Max(picture.Height, canvasY + 1));
 
         if (stamp is not char paint)
+        {
+            cursorX = canvasX;
+            cursorY = canvasY;
             return;
+        }
 
-        Remember(undo, redo, picture);
-        Paint(picture, cursorX, cursorY, paint, Palette[palette]);
+        if (!hit.Dragging)
+        {
+            Remember(undo, redo, picture);
+            Paint(picture, canvasX, canvasY, paint, Palette[palette]);
+            cursorX = canvasX;
+            cursorY = canvasY;
+            painting = true;
+            dirty = true;
+            return;
+        }
+
+        PaintLine(picture, cursorX, cursorY, canvasX, canvasY, paint, Palette[palette]);
+        cursorX = canvasX;
+        cursorY = canvasY;
         dirty = true;
+    }
+
+    private static void PaintLine(
+        AnsiPicture picture,
+        int x0,
+        int y0,
+        int x1,
+        int y1,
+        char glyph,
+        AnsiSwatch swatch)
+    {
+        int dx = Math.Abs(x1 - x0);
+        int dy = Math.Abs(y1 - y0);
+        int sx = x0 < x1 ? 1 : -1;
+        int sy = y0 < y1 ? 1 : -1;
+        int err = dx - dy;
+        int x = x0;
+        int y = y0;
+        while (true)
+        {
+            if (x >= 0 && y >= 0 && x < picture.Width && y < picture.Height)
+                Paint(picture, x, y, glyph, swatch);
+
+            if (x == x1 && y == y1)
+                return;
+
+            int twice = err * 2;
+            if (twice > -dy)
+            {
+                err -= dy;
+                x += sx;
+            }
+
+            if (twice < dx)
+            {
+                err += dx;
+                y += sy;
+            }
+        }
     }
 
     private void DrawFileList(IReadOnlyList<string> files, int selected)

@@ -144,21 +144,16 @@ public class App(
             ? AdventureLayout.FormatMenuLine(terminal, "(C)ontinue", 'c', width)
             : terminal.Muted("(C)ontinue");
         string newLine = AdventureLayout.FormatMenuLine(terminal, "(N)ew game", 'n', width);
-        string quitLine = AdventureLayout.FormatMenuLine(terminal, "(Q)uit", 'q', width);
-        string escLine = terminal.UseAnsi
-            ? terminal.MenuParenKey("ESC") + terminal.Muted(" Quit")
-            : "(ESC) Quit";
+        string quitLine = AdventureLayout.FormatMenuLine(terminal, "e(X)it", 'x', width);
         int menuWidth = Math.Max(
             terminal.VisibleLength(continueLine),
-            Math.Max(terminal.VisibleLength(newLine), Math.Max(terminal.VisibleLength(quitLine), terminal.VisibleLength(escLine))));
+            Math.Max(terminal.VisibleLength(newLine), terminal.VisibleLength(quitLine)));
         int menuLeft = Math.Max(0, (width - menuWidth) / 2);
         buffer.DrawText(menuLeft, menuRow, continueLine);
         menuRow++;
         buffer.DrawText(menuLeft, menuRow, newLine);
         menuRow++;
         buffer.DrawText(menuLeft, menuRow, quitLine);
-        menuRow++;
-        buffer.DrawText(menuLeft, menuRow, escLine);
         buffer.RenderToConsole();
     }
 
@@ -183,7 +178,7 @@ public class App(
                 string t = line.Trim().ToLowerInvariant();
                 if (t.Length == 0)
                     continue;
-                if (t is "esc" or "escape" or "q" or "quit")
+                if (t is "esc" or "escape" or "x" or "exit")
                     return StartChoice.Quit;
                 if (canContinue && t is "c" or "continue")
                     return StartChoice.Continue;
@@ -203,7 +198,7 @@ public class App(
                 return StartChoice.Continue;
             if (c == 'n')
                 return StartChoice.NewGame;
-            if (c == 'q')
+            if (c == 'x')
                 return StartChoice.Quit;
         }
     }

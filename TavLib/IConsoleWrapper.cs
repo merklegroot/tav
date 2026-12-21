@@ -98,17 +98,20 @@ public interface IConsoleWrapper
     /// <summary>True when the host can report a click as a text cell.</summary>
     bool SupportsPointer => false;
 
-    /// <summary>Takes the next click, if one is waiting. Column and row are text cells.</summary>
-    bool TryReadPointer(out int column, out int row)
-    {
-        column = 0;
-        row = 0;
-        return false;
-    }
+    /// <summary>Takes the next pointer cell, if one is waiting. Null when the queue is empty.</summary>
+    PointerCell? TryReadPointer() => null;
 
     /// <summary>Blocks until a key or a click is waiting. The caller then reads whichever arrived.</summary>
     void WaitForInput()
     {
     }
+}
+
+/// <summary>A mouse cell. <see cref="Dragging"/> is set while the button stays down after the press.</summary>
+public class PointerCell
+{
+    public int Column { get; init; }
+    public int Row { get; init; }
+    public bool Dragging { get; init; }
 }
 

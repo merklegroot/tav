@@ -49,7 +49,10 @@ public class RayConsoleWrapper : IConsoleWrapper
     private volatile int _cachedScreenWidth = 720;
     private bool? _cursorVisibleRequest;
     private readonly Queue<ConsoleKeyInfo> _keys = new();
-    private readonly Queue<(int Column, int Row)> _clicks = new();
+    private readonly Queue<PointerCell> _clicks = new();
+    private bool _pointerHeld;
+    private int _lastPointerColumn = -1;
+    private int _lastPointerRow = -1;
     private float _contentX = 16f;
     private float _contentY = 16f;
     private float _cellWidth = 8f;
@@ -156,19 +159,14 @@ public class RayConsoleWrapper : IConsoleWrapper
         }
     }
 
-    public bool TryReadPointer(out int column, out int row)
+    public PointerCell? TryReadPointer()
     {
         lock (_keyLock)
         {
             if (_clicks.Count == 0)
-            {
-                column = 0;
-                row = 0;
-                return false;
-            }
+                return null;
 
-            (column, row) = _clicks.Dequeue();
-            return true;
+            return _clicks.Dequeue();
         }
     }
 
@@ -509,8 +507,15 @@ public class RayConsoleWrapper : IConsoleWrapper
 
     private void EnqueuePointerInput()
     {
-        if (!Raylib.IsMouseButtonPressed(MouseButton.MOUSE_BUTTON_LEFT))
+        bool pressed = Raylib.IsMouseButtonPressed(MouseButton.MOUSE_BUTTON_LEFT);
+        bool held = Raylib.IsMouseButtonDown(MouseButton.MOUSE_BUTTON_LEFT);
+        if (!held)
+        {
+            _pointerHeld = false;
+            _lastPointerColumn = -1;
+            _lastPointerRow = -1;
             return;
+        }
 
         float cellWidth;
         float lineHeight;
@@ -533,9 +538,16 @@ public class RayConsoleWrapper : IConsoleWrapper
         if (column < 0 || row < 0)
             return;
 
+        if (!pressed && column == _lastPointerColumn && row == _lastPointerRow)
+            return;
+
+        bool dragging = _pointerHeld && !pressed;
+        _pointerHeld = true;
+        _lastPointerColumn = column;
+        _lastPointerRow = row;
         lock (_keyLock)
         {
-            _clicks.Enqueue((column, row));
+            _clicks.Enqueue(new PointerCell { Column = column, Row = row, Dragging = dragging });
             Monitor.PulseAll(_keyLock);
         }
     }
