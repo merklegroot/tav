@@ -51,7 +51,7 @@ public class App(
             if (TryParseCompassMovement(key, out char compassExit) &&
                 TryNavigateCompass(compassExit, roomsById, rooms, state, monstersById))
             {
-                if (state.GameWon)
+                if (state.VictoryPending)
                     EndInVictory();
                 continue;
             }
@@ -61,7 +61,7 @@ public class App(
                 continue;
 
             menuItems.FirstOrDefault(m => m.Key == normalized)?.Action.Invoke();
-            if (state.GameWon)
+            if (state.VictoryPending)
                 EndInVictory();
         }
     }
@@ -241,7 +241,7 @@ public class App(
                 "The candles along the walls go out one by one, as if the hall had been holding its breath."),
             "",
             terminal.Muted(
-                "Whatever kept this castle standing has let go. The story ends here."),
+                "Whatever kept this castle standing has let go."),
         };
 
         int ar = EquippedArmorRating(state);
@@ -265,6 +265,17 @@ public class App(
         left.Add(
             terminal.Muted(
                 $"Level {PlayerLeveling.GetLevelFromTotalExperience(state.Experience)}, HP {state.HitPoints}/{state.MaxHitPoints}, gold {state.Gold}, XP {state.Experience}."));
+        left.Add("");
+        left.Add(AdventureLayout.FormatMenuLine(
+            terminal,
+            "(C)ontinue the adventure",
+            'c',
+            AdventureLayout.LeftColumnWidth));
+        left.Add(AdventureLayout.FormatMenuLine(
+            terminal,
+            "(Q)uit",
+            'q',
+            AdventureLayout.LeftColumnWidth));
 
         Monster? king = monsterStore.LoadAll()
             .FirstOrDefault(m => ThroneDoor.IsAshKing(m));
@@ -720,7 +731,7 @@ public class App(
                 return;
 
             listFeedback = RunSelectedInventoryItem(state, selectedIndex.Value);
-            if (state.GameWon)
+            if (state.VictoryPending)
             {
                 EndInVictory();
                 return;
@@ -992,10 +1003,61 @@ public class App(
 
     private void EndInVictory()
     {
-        ClearConsole();
-        PrintVictoryScreen(state);
-        PauseForContinue();
-        state.ShouldExit = true;
+        while (state.VictoryPending && !state.ShouldExit)
+        {
+            ClearConsole();
+            PrintVictoryScreen(state);
+            switch (ReadVictoryChoice())
+            {
+                case VictoryChoice.Continue:
+                    state.VictoryPending = false;
+                    state.EntranceNotice = "The throne stands empty. The castle is yours to wander.";
+                    return;
+                case VictoryChoice.Quit:
+                    state.VictoryPending = false;
+                    state.ShouldExit = true;
+                    return;
+            }
+        }
+    }
+
+    private enum VictoryChoice
+    {
+        Continue,
+        Quit,
+    }
+
+    private VictoryChoice ReadVictoryChoice()
+    {
+        if (console.IsInputRedirected)
+        {
+            while (true)
+            {
+                var line = console.ReadLine();
+                if (line is null)
+                    return VictoryChoice.Quit;
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                string t = line.Trim().ToLowerInvariant();
+                if (t is "c" or "continue")
+                    return VictoryChoice.Continue;
+                if (t is "q" or "quit" or "esc" or "escape")
+                    return VictoryChoice.Quit;
+            }
+        }
+
+        while (true)
+        {
+            var key = console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Escape)
+                return VictoryChoice.Quit;
+            char c = char.ToLowerInvariant(key.KeyChar);
+            if (c == 'c')
+                return VictoryChoice.Continue;
+            if (c == 'q')
+                return VictoryChoice.Quit;
+        }
     }
 
     private enum CharacterScreenAction
@@ -1195,7 +1257,7 @@ public class App(
                 return;
 
             AutoEquipNotice result = ApplyAutoEquip(state);
-            if (state.GameWon)
+            if (state.VictoryPending)
             {
                 EndInVictory();
                 return;
@@ -2861,7 +2923,7 @@ public class App(
         {
             Text = "(F)ight",
             Key = 'f',
-            Action = () => RunFightEncounter(state, ResolveEncounterMonsters(state.CurrentRoom, monstersById)),
+            Action = () => RunFightEncounter(state, EncounterPoolFor(state, monstersById)),
         });
         items.Add(new MenuItem
         {
@@ -2993,7 +3055,7 @@ public class App(
             internalDirection,
             allRooms,
             bodyHeight);
-        if (state.GameWon)
+        if (state.VictoryPending)
             return true;
 
         MaybeRandomEncounterAfterRoomEntry(state, monstersById);
@@ -3005,7 +3067,7 @@ public class App(
         if (!state.EncountersEnabled)
             return;
 
-        List<Monster> pool = ResolveEncounterMonsters(state.CurrentRoom, monstersById);
+        List<Monster> pool = EncounterPoolFor(state, monstersById);
         if (pool.Count == 0)
             return;
 
@@ -3038,6 +3100,17 @@ public class App(
         if (state.EquippedHelmetId is null)
             return 0;
         return manipulativeStore.Get(state.EquippedHelmetId)?.AttackBonus ?? 0;
+    }
+
+    private static List<Monster> EncounterPoolFor(
+        GameState state,
+        IReadOnlyDictionary<string, Monster> monstersById)
+    {
+        List<Monster> pool = ResolveEncounterMonsters(state.CurrentRoom, monstersById);
+        if (!state.GameWon)
+            return pool;
+
+        return pool.Where(monster => !ThroneDoor.IsAshKing(monster)).ToList();
     }
 
     private static List<Monster> ResolveEncounterMonsters(Room room, IReadOnlyDictionary<string, Monster> monstersById)
@@ -3294,7 +3367,10 @@ public class App(
             trailingBlankLine: true);
         PauseForContinue();
         if (ThroneDoor.IsAshKing(monster))
+        {
             state.GameWon = true;
+            state.VictoryPending = true;
+        }
         return true;
     }
 

@@ -13,6 +13,9 @@ public record GameState
     /// <summary>Set when the Ash King falls — the winning condition.</summary>
     public bool GameWon { get; set; }
 
+    /// <summary>True until the victory screen is answered with continue or quit.</summary>
+    public bool VictoryPending { get; set; }
+
     /// <summary>Set when the warden's key has been used on the great hall's north doors.</summary>
     public bool ThroneRoomOpen { get; set; }
 
