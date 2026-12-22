@@ -18,6 +18,14 @@ public static class RayMonoFont
 
     private const int AtlasFontSize = 128;
 
+    /// <summary>CP437 glyphs Anonymous Pro contains that the older atlas left out.</summary>
+    private static readonly int[] Cp437FontCodepoints =
+    [
+        0x0192, 0x03A3, 0x03A6, 0x03A9, 0x0393, 0x0398,
+        0x03B1, 0x03B4, 0x03B5, 0x03C0, 0x03C3, 0x03C4, 0x03C6,
+        0x2022, 0x221A, 0x221E, 0x2248, 0x2264, 0x2265,
+    ];
+
     /// <summary>Glyphs needed for the in-game terminal surface (ASCII, Latin-1, box drawing, block elements, common dashes/ellipsis).</summary>
     private static readonly int[] TerminalCodepoints = BuildTerminalCodepoints();
 
@@ -37,7 +45,8 @@ public static class RayMonoFont
             + (latin1Last - latin1First + 1)
             + (boxLast - boxFirst + 1)
             + (blockLast - blockFirst + 1)
-            + 3;
+            + 3
+            + Cp437FontCodepoints.Length;
 
         var codepoints = new int[count];
         int i = 0;
@@ -56,6 +65,8 @@ public static class RayMonoFont
         codepoints[i++] = 0x2013;
         codepoints[i++] = 0x2014;
         codepoints[i++] = 0x2026;
+        foreach (int cp in Cp437FontCodepoints)
+            codepoints[i++] = cp;
         return codepoints;
     }
 

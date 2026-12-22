@@ -11,6 +11,10 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const int ColorRow = 18;
     private const int PaletteStep = 4;
     private const int EraserLeft = 14;
+    private const int ChartLeft = 21;
+    private const string ChartLabel = "chart";
+    private const int ChartTop = 3;
+    private const int ChartGlyphLeft = 3;
     private const int ArrowRepeatDelayMs = 320;
     private const int ArrowRepeatIntervalMs = 80;
     private const char EraserStamp = '\u0001';
@@ -140,6 +144,14 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 bool handledPointer = false;
                 while (console.TryReadPointer() is PointerCell hit)
                 {
+                    if (!hit.Dragging && TryPickChart(hit.Column, hit.Row))
+                    {
+                        if (PickCp437(stamp) is char chartGlyph)
+                            stamp = chartGlyph;
+                        handledPointer = true;
+                        continue;
+                    }
+
                     HandleEditorPointer(
                         picture,
                         hit,
@@ -289,6 +301,13 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 'g')
         {
             palette = PaletteIndex(picture.Rows[cursorY][cursorX]);
+            return;
+        }
+
+        if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 't')
+        {
+            if (PickCp437(stamp) is char chartGlyph)
+                stamp = chartGlyph;
             return;
         }
 
@@ -583,6 +602,127 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         string eraser = stamp == EraserStamp ? terminal.Accent(EraserLabel) : terminal.Muted(EraserLabel);
         buffer.DrawText(EraserLeft, CharRow + GlyphRows.Length - 1, eraser);
+        buffer.DrawText(ChartLeft, CharRow + GlyphRows.Length - 1, terminal.Muted(ChartLabel));
+    }
+
+    private char? PickCp437(char? stamp)
+    {
+        int selected = IndexOfCp437(stamp);
+        while (true)
+        {
+            DrawCp437(selected);
+            console.SetCursorVisible(false);
+
+            if (console.SupportsPointer)
+            {
+                console.WaitForInput();
+                bool handledPointer = false;
+                while (console.TryReadPointer() is PointerCell hit)
+                {
+                    handledPointer = true;
+                    if (hit.Dragging || !TryPickCp437(hit.Column, hit.Row, out int code))
+                        continue;
+
+                    return Cp437.Glyph(code);
+                }
+
+                if (handledPointer)
+                    continue;
+
+                if (!console.TryReadKey(out ConsoleKeyInfo pointerKey))
+                    continue;
+
+                if (ApplyCp437Key(pointerKey, ref selected, out char? picked))
+                    return picked;
+                continue;
+            }
+
+            if (ApplyCp437Key(ReadKey(), ref selected, out char? keyPick))
+                return keyPick;
+        }
+    }
+
+    private bool ApplyCp437Key(ConsoleKeyInfo key, ref int selected, out char? picked)
+    {
+        picked = null;
+        if (key.Key == ConsoleKey.Escape)
+            return true;
+
+        if (key.Key == ConsoleKey.Enter)
+        {
+            picked = Cp437.Glyph(selected);
+            return true;
+        }
+
+        if (key.Key == ConsoleKey.LeftArrow)
+            selected = (selected + 255) % 256;
+        else if (key.Key == ConsoleKey.RightArrow)
+            selected = (selected + 1) % 256;
+        else if (key.Key == ConsoleKey.UpArrow)
+            selected = (selected + 240) % 256;
+        else if (key.Key == ConsoleKey.DownArrow)
+            selected = (selected + 16) % 256;
+
+        return false;
+    }
+
+    private void DrawCp437(int selected)
+    {
+        var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console);
+        buffer.DrawText(0, 0, terminal.Title("== CP437 =="));
+        buffer.DrawText(ChartGlyphLeft, ChartTop - 1, terminal.Muted("0 1 2 3 4 5 6 7 8 9 A B C D E F"));
+        for (int row = 0; row < 16; row++)
+        {
+            buffer.DrawText(0, ChartTop + row, terminal.Muted(row.ToString("X")));
+            for (int col = 0; col < 16; col++)
+            {
+                int code = row * 16 + col;
+                char glyph = Cp437.Glyph(code);
+                string shown = glyph == ' ' ? " " : glyph.ToString();
+                if (code == selected)
+                    shown = glyph == ' ' ? "·" : glyph.ToString();
+                string text = code == selected ? terminal.Accent(shown) : shown;
+                buffer.DrawText(ChartGlyphLeft + col * 2, ChartTop + row, text);
+            }
+        }
+
+        char chosen = Cp437.Glyph(selected);
+        string sample = chosen == ' ' ? "space" : chosen.ToString();
+        buffer.DrawText(0, ChartTop + 16, terminal.Muted($"{selected:X2}  ") + sample);
+        buffer.DrawText(0, AdventureLayout.ScreenRows - 2, terminal.Muted("arrows move  Enter selects"));
+        buffer.DrawText(0, AdventureLayout.ScreenRows - 1, terminal.EscBackHint());
+        buffer.RenderToConsole();
+    }
+
+    private static int IndexOfCp437(char? stamp)
+    {
+        if (stamp is not char glyph || glyph == EraserStamp)
+            return 0;
+
+        for (int code = 0; code < 256; code++)
+        {
+            if (Cp437.Glyph(code) == glyph)
+                return code;
+        }
+
+        return 0;
+    }
+
+    private static bool TryPickChart(int column, int row) =>
+        row == CharRow + GlyphRows.Length - 1
+        && column >= ChartLeft
+        && column < ChartLeft + ChartLabel.Length;
+
+    private static bool TryPickCp437(int column, int row, out int code)
+    {
+        code = 0;
+        int chartRow = row - ChartTop;
+        int chartCol = (column - ChartGlyphLeft) / 2;
+        if (chartRow < 0 || chartRow >= 16 || column < ChartGlyphLeft || chartCol < 0 || chartCol >= 16)
+            return false;
+
+        code = chartRow * 16 + chartCol;
+        return true;
     }
 
     private void DrawColorPalette(ScreenBuffer buffer, int palette)
