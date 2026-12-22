@@ -887,8 +887,8 @@ public static class AdventureLayout
         lines[peek] = Hall(northRoom, otherIsAbove: true);
         for (int row = 0; row < card.Length; row++)
         {
-            string westEdge = StairOrFacingEdge(t, room, allRooms, 'w', westRoom, west, row);
-            string eastEdge = StairOrFacingEdge(t, room, allRooms, 'e', eastRoom, east, row);
+            string westEdge = StairOrFacingEdge(t, room, allRooms, 'w', westRoom, west, row, card.Length);
+            string eastEdge = StairOrFacingEdge(t, room, allRooms, 'e', eastRoom, east, row, card.Length);
             lines[top + row] = PadRightVisual(t, westEdge + card[row] + eastEdge, outerWidth);
         }
 
@@ -1376,14 +1376,15 @@ public static class AdventureLayout
         char direction,
         Room? neighbor,
         string[]? panel,
-        int cardRow)
+        int cardRow,
+        int cardRows)
     {
         int delta = ExitStairDelta(room, direction, allRooms);
         if (delta == 0)
             return FacingEdge(t, neighbor, panel, cardRow, direction == 'w');
 
         int inner = cardRow - 1;
-        int doorTop = DoorInnerTop(Math.Max(2, (panel?.Length ?? RoomPanelRows) - 2));
+        int doorTop = DoorInnerTop(Math.Max(2, cardRows - 2));
         int doorRow = inner - doorTop;
         bool highOnDoor = StairHighOnDoor(direction, delta);
         bool high = !highOnDoor && doorRow == 0;

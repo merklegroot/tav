@@ -372,6 +372,20 @@ public class RoomViewportTests
         Assert.Contains(AdventureLayout.StairLowMark, view[4], StringComparison.Ordinal);
         Assert.DoesNotContain("cellar", string.Join('\n', view.Select(terminal.StripAnsi)), StringComparison.OrdinalIgnoreCase);
 
+        string[] tall = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            kitchen,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        int highAt = Array.FindIndex(tall, line => line.Contains(AdventureLayout.StairHighMark, StringComparison.Ordinal));
+        int lowAt = Array.FindIndex(tall, line => line.Contains(AdventureLayout.StairLowMark, StringComparison.Ordinal));
+        Assert.Equal(highAt + 1, lowAt);
+        Assert.InRange(highAt, 6, tall.Length - 8);
+        Assert.Equal(1, tall.Count(line => line.Contains(AdventureLayout.StairHighMark, StringComparison.Ordinal)));
+        Assert.Equal(1, tall.Count(line => line.Contains(AdventureLayout.StairLowMark, StringComparison.Ordinal)));
+
         string? gap = AdventureLayout.MapStairBeside(terminal, kitchen, 'e', upperRow: false, rooms);
         Assert.NotNull(gap);
         Assert.Equal("└ ", terminal.StripAnsi(gap));
