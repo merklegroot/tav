@@ -97,8 +97,9 @@ public class GameSave : IGameSave
             return false;
 
         List<Room> rooms = _rooms.LoadAll();
+        string currentRoomId = RemapRoomId(data.CurrentRoomId);
         Room? current = rooms.FirstOrDefault(room =>
-            string.Equals(room.Id, data.CurrentRoomId, StringComparison.OrdinalIgnoreCase));
+            string.Equals(room.Id, currentRoomId, StringComparison.OrdinalIgnoreCase));
         if (current is null)
             return false;
 
@@ -127,13 +128,21 @@ public class GameSave : IGameSave
         {
             foreach (var pair in data.GroundItemsByRoomId)
             {
-                state.GroundItemsByRoomId[pair.Key] = pair.Value
+                state.GroundItemsByRoomId[RemapRoomId(pair.Key)] = pair.Value
                     .Select(stack => new GroundItemStack { Id = stack.Id, Quantity = stack.Quantity })
                     .ToList();
             }
         }
 
         return true;
+    }
+
+    static string RemapRoomId(string roomId)
+    {
+        if (string.Equals(roomId, "cobble_approach", StringComparison.OrdinalIgnoreCase))
+            return "gatehouse";
+
+        return roomId;
     }
 
     public static GameState CreateFresh(IRoomStore rooms, IManipulativeStore manipulatives)

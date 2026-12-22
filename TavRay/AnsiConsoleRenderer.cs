@@ -575,24 +575,26 @@ internal static class AnsiConsoleRenderer
             int cardBottom = cardTop + panelRows - 1;
             float topLimit = TopOf(Math.Min(lines.Length - 1, first + cardTop)) + lineHeight;
             float bottomLimit = TopOf(Math.Min(lines.Length - 1, first + cardBottom));
-            float availH = bottomLimit - topLimit - titleH - titleGap;
+            // The title stays on this row even when the picture is short or tall.
+            float titleTopSettled = bottomLimit - titleH - lineHeight * 0.15f;
+            float imageBottom = titleTopSettled - titleGap;
+            float availH = imageBottom - topLimit;
             float drawH = srcRows * lineHeight * scale;
             if (availH > 1f && drawH > availH)
                 scale *= availH / drawH;
 
             float drawW = srcCols * cellWidth * scale;
             drawH = srcRows * lineHeight * scale;
-            float blockH = drawH + titleGap + titleH;
             float settledX = viewLeft + screenU * viewW - drawW * 0.5f;
-            float settledY = viewTop + screenV * viewH - blockH * 0.5f;
+            float settledY = imageBottom - drawH;
             if (settledY < topLimit)
                 settledY = topLimit;
-            if (settledY + blockH > bottomLimit)
-                settledY = bottomLimit - blockH;
 
             // Travel offsets stay outside the settled clamp so a leaving picture can slide off the map.
             float originX = settledX + (float)picture.OffsetColumns * cellWidth;
             float originY = settledY + (float)picture.OffsetRows * lineHeight;
+            float titleTop = titleTopSettled + (float)picture.OffsetRows * lineHeight;
+            float titleCenterX = viewLeft + screenU * viewW + (float)picture.OffsetColumns * cellWidth;
 
             float step = lineHeight * scale;
             var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
@@ -620,7 +622,7 @@ internal static class AnsiConsoleRenderer
                     clip);
             }
 
-            DrawRoomPictureTitle(picture, font, fontSize, spacing, originX, originY + drawH + titleGap, drawW, clip);
+            DrawRoomPictureTitle(picture, font, fontSize, spacing, titleCenterX, titleTop, clip);
             Raylib.EndScissorMode();
             _glyphAlpha = previousAlpha;
         }
@@ -1137,15 +1139,14 @@ internal static class AnsiConsoleRenderer
         return blanked.ToString();
     }
 
-    /// <summary>Room title, upright and centered on the picture, sitting just under the art.</summary>
+    /// <summary>Room title, upright and centered in the room, on a fixed row under the picture area.</summary>
     private static void DrawRoomPictureTitle(
         Tav.ScaledPicture picture,
         Font font,
         float fontSize,
         float spacing,
-        float originX,
+        float centerX,
         float titleTop,
-        float drawW,
         Rectangle clip)
     {
         if (string.IsNullOrEmpty(picture.Title))
@@ -1161,7 +1162,7 @@ internal static class AnsiConsoleRenderer
 
             string plain = VisibleAnsiText(line);
             Vector2 ink = Raylib.MeasureTextEx(font, plain, fontSize, spacing);
-            float drawX = originX + drawW * 0.5f - ink.X * 0.5f;
+            float drawX = centerX - ink.X * 0.5f;
             DrawLine(font, line, new Vector2(drawX, titleTop + i * lineH), fontSize, spacing, clip);
         }
     }

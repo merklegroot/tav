@@ -19,6 +19,34 @@ public class RoomImageTests
     {
         Assert.Empty(RoomImages.Lines("shop"));
         Assert.NotEmpty(RoomImages.Lines("inn"));
+        Assert.NotEmpty(RoomImages.Lines("gatehouse"));
+        Assert.Empty(RoomImages.Lines("cobble_approach"));
+    }
+
+    [Fact]
+    public void Pictured_gatehouse_marks_its_north_and_south_exits()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room gatehouse = rooms.Single(r => r.Id == "gatehouse");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            gatehouse,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string text = string.Join('\n', lines.Select(terminal.StripAnsi));
+
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, lines.Length);
+        Assert.DoesNotContain("─", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("←", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("→", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Gatehouse", text, StringComparison.Ordinal);
+        Assert.Contains("↑", terminal.StripAnsi(lines[2]), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(lines[17]), StringComparison.Ordinal);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[2]).IndexOf('↑'));
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[17]).IndexOf('↓'));
     }
 
     [Fact]

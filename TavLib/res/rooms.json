@@ -5,7 +5,7 @@
     "description": "Cold stone towers over you as the heavy gate stands ajar. The air smells of rain, iron, and old smoke.",
     "encounterMonsterIds": ["slime"],
     "exits": {
-      "n": "cobble_approach",
+      "n": "gatehouse",
       "e": "courtyard",
       "w": "inn"
     },
@@ -37,9 +37,9 @@
     }
   },
   {
-    "id": "cobble_approach",
-    "name": "Cobble Approach",
-    "description": "Worn steps lead up from the gate. Moss fills the cracks between the stones, and you hear the wind in the parapets above.",
+    "id": "gatehouse",
+    "name": "Gatehouse",
+    "description": "Cold stone closes around the gate passage. A portcullis hangs half lowered, and arrow slits watch the floor. The inner arch opens toward the hall.",
     "encounterMonsterIds": ["slime", "cellar_rat"],
     "exits": {
       "s": "castle_entrance",
@@ -64,7 +64,7 @@
     "exits": {
       "n": "throne_room",
       "e": "servants_passage",
-      "s": "cobble_approach"
+      "s": "gatehouse"
     }
   },
   {

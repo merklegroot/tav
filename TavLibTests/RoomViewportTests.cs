@@ -285,12 +285,12 @@ public class RoomViewportTests
     {
         var rooms = new RoomStore().LoadAll();
         Room entrance = rooms.Single(r => r.Id == "castle_entrance");
-        Room cobble = rooms.Single(r => r.Id == "cobble_approach");
+        Room gatehouse = rooms.Single(r => r.Id == "gatehouse");
         var terminal = new Terminal(new AlwaysAnsiConsole());
         string[] from = AdventureLayout.BuildMainViewRoomViewport(
             terminal, entrance, rooms, AdventureLayout.MapPanelOuterWidth);
         string[] to = AdventureLayout.BuildMainViewRoomViewport(
-            terminal, cobble, rooms, AdventureLayout.MapPanelOuterWidth);
+            terminal, gatehouse, rooms, AdventureLayout.MapPanelOuterWidth);
 
         string[] start = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', 0, 16);
         string[] end = AdventureLayout.BuildRoomTravelFrame(
@@ -304,7 +304,7 @@ public class RoomViewportTests
 
         string[] step = AdventureLayout.BuildRoomTravelFrame(from, to, 'n', 1, 16);
         RoomTravelMotion mid = AdventureLayout.BuildRoomTravelMotion(from, to, 'n', 0.1, 16);
-        Assert.Equal(0.55, mid.OffsetRows, 3);
+        Assert.Equal(0.5, mid.OffsetRows, 3);
         Assert.Equal(0, mid.OffsetColumns, 3);
         Assert.Equal(step.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
         Assert.False(string.IsNullOrEmpty(mid.OverflowRow));
@@ -323,12 +323,13 @@ public class RoomViewportTests
         Assert.Equal(terminal.StripAnsi(from[6]), terminal.StripAnsi(step[7]));
 
         Room hall = rooms.Single(r => r.Id == "great_hall");
-        string[] cobbleView = AdventureLayout.BuildMainViewRoomViewport(
-            terminal, cobble, rooms, AdventureLayout.MapPanelOuterWidth);
+        Room throne = rooms.Single(r => r.Id == "throne_room");
         string[] hallView = AdventureLayout.BuildMainViewRoomViewport(
             terminal, hall, rooms, AdventureLayout.MapPanelOuterWidth);
+        string[] throneView = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, throne, rooms, AdventureLayout.MapPanelOuterWidth);
         // The shared wall is the destination's own bottom, including the neighboring rooms.
-        Assert.Equal(terminal.StripAnsi(cobbleView[2]), terminal.StripAnsi(hallView[7]));
+        Assert.Equal(terminal.StripAnsi(hallView[2]), terminal.StripAnsi(throneView[7]));
     }
 
     [Fact]
@@ -336,7 +337,7 @@ public class RoomViewportTests
     {
         var rooms = new RoomStore().LoadAll();
         Room entrance = rooms.Single(r => r.Id == "castle_entrance");
-        Room cobble = rooms.Single(r => r.Id == "cobble_approach");
+        Room gatehouse = rooms.Single(r => r.Id == "gatehouse");
         Room inn = rooms.Single(r => r.Id == "inn");
         var terminal = new Terminal(new AlwaysAnsiConsole());
         int width = AdventureLayout.MapPanelOuterWidth;
@@ -344,13 +345,13 @@ public class RoomViewportTests
         string[] box = AdventureLayout.BuildRoomPanel(
             terminal, entrance, width, uniformHalls: true);
         string top = terminal.StripAnsi(box[0]);
-        string hall = terminal.StripAnsi(AdventureLayout.BuildMapNorthSouthHall(terminal, cobble, entrance, width));
+        string hall = terminal.StripAnsi(AdventureLayout.BuildMapNorthSouthHall(terminal, gatehouse, entrance, width));
         int jamb = top.IndexOf('┘');
         Assert.True(jamb >= 0);
         Assert.Equal(jamb, hall.IndexOf('│'));
         Assert.Equal(jamb + 2, hall.LastIndexOf('│'));
 
-        string colored = AdventureLayout.BuildMapNorthSouthHall(terminal, cobble, entrance, width);
+        string colored = AdventureLayout.BuildMapNorthSouthHall(terminal, gatehouse, entrance, width);
         Assert.StartsWith(AdventureLayout.MapHallMark, colored, StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.HallSplitMark, colored, StringComparison.Ordinal);
 

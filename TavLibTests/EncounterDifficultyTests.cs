@@ -13,7 +13,8 @@ public class EncounterDifficultyTests
         Assert.Equal(0, EncounterDifficulty.Of(rooms["inn"]));
         Assert.Equal(0, EncounterDifficulty.Of(rooms["shop"]));
         Assert.Equal(2, EncounterDifficulty.Of(rooms["castle_entrance"]));
-        Assert.Equal(2, EncounterDifficulty.Of(rooms["cobble_approach"]));
+        Assert.Equal(2, EncounterDifficulty.Of(rooms["gatehouse"]));
+        Assert.False(rooms.ContainsKey("cobble_approach"));
         Assert.Equal(2, EncounterDifficulty.Of(rooms["courtyard"]));
         Assert.Equal(3, EncounterDifficulty.Of(rooms["great_hall"]));
         Assert.Equal(3, EncounterDifficulty.Of(rooms["armory_lane"]));

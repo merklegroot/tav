@@ -63,15 +63,15 @@ public class MiniMapTests
     {
         var rooms = new RoomStore().LoadAll();
         Room entrance = rooms.Single(r => r.Id == "castle_entrance");
-        Room cobble = rooms.Single(r => r.Id == "cobble_approach");
+        Room gatehouse = rooms.Single(r => r.Id == "gatehouse");
         var terminal = new Terminal(new AlwaysAnsiConsole());
 
         Assert.Equal(
             MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth),
-            MiniMap.BuildTravel(terminal, rooms, entrance, cobble, 0, AdventureLayout.MapPanelOuterWidth).Lines);
+            MiniMap.BuildTravel(terminal, rooms, entrance, gatehouse, 0, AdventureLayout.MapPanelOuterWidth).Lines);
         Assert.Equal(
-            MiniMap.Build(terminal, rooms, cobble, AdventureLayout.MapPanelOuterWidth),
-            MiniMap.BuildTravel(terminal, rooms, entrance, cobble, 1, AdventureLayout.MapPanelOuterWidth).Lines);
+            MiniMap.Build(terminal, rooms, gatehouse, AdventureLayout.MapPanelOuterWidth),
+            MiniMap.BuildTravel(terminal, rooms, entrance, gatehouse, 1, AdventureLayout.MapPanelOuterWidth).Lines);
     }
 
     [Fact]
@@ -102,21 +102,21 @@ public class MiniMapTests
     {
         var rooms = new RoomStore().LoadAll();
         Room entrance = rooms.Single(r => r.Id == "castle_entrance");
-        Room cobble = rooms.Single(r => r.Id == "cobble_approach");
+        Room gatehouse = rooms.Single(r => r.Id == "gatehouse");
         var terminal = new Terminal(new AlwaysAnsiConsole());
         string[] from = MiniMap.Build(terminal, rooms, entrance, AdventureLayout.MapPanelOuterWidth);
-        string[] to = MiniMap.Build(terminal, rooms, cobble, AdventureLayout.MapPanelOuterWidth);
+        string[] to = MiniMap.Build(terminal, rooms, gatehouse, AdventureLayout.MapPanelOuterWidth);
         MiniMapTravel mid = MiniMap.BuildTravel(
-            terminal, rooms, entrance, cobble, 0.5, AdventureLayout.MapPanelOuterWidth);
+            terminal, rooms, entrance, gatehouse, 0.5, AdventureLayout.MapPanelOuterWidth);
 
         Assert.Equal(0, mid.OffsetRows, 3);
         Assert.NotEqual(from.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
         Assert.NotEqual(to.Select(terminal.StripAnsi), mid.Lines.Select(terminal.StripAnsi));
         Assert.Contains("\x1b[38;5;214m☺", string.Join('\n', mid.Lines), StringComparison.Ordinal);
         MiniMapTravel early = MiniMap.BuildTravel(
-            terminal, rooms, entrance, cobble, 0.15, AdventureLayout.MapPanelOuterWidth);
+            terminal, rooms, entrance, gatehouse, 0.15, AdventureLayout.MapPanelOuterWidth);
         MiniMapTravel late = MiniMap.BuildTravel(
-            terminal, rooms, entrance, cobble, 0.9, AdventureLayout.MapPanelOuterWidth);
+            terminal, rooms, entrance, gatehouse, 0.9, AdventureLayout.MapPanelOuterWidth);
         Assert.Contains("\x1b[38;5;214m☺", string.Join('\n', early.Lines), StringComparison.Ordinal);
         Assert.Contains("\x1b[38;5;214m☺", string.Join('\n', late.Lines), StringComparison.Ordinal);
         Assert.NotEqual(early.Lines.Select(terminal.StripAnsi), late.Lines.Select(terminal.StripAnsi));
