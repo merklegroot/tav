@@ -44,6 +44,10 @@ public struct SmoothScrollRegion
 internal static class AnsiConsoleRenderer
 {
     private const int FullBlockCodepoint = 0x2588;
+    private const int UpperHalfBlockCodepoint = 0x2580;
+    private const int LowerHalfBlockCodepoint = 0x2584;
+    private const int LeftHalfBlockCodepoint = 0x258C;
+    private const int RightHalfBlockCodepoint = 0x2590;
     private const int LightShadeCodepoint = 0x2591;
     private const int MediumShadeCodepoint = 0x2592;
     private const int DarkShadeCodepoint = 0x2593;
@@ -744,7 +748,7 @@ internal static class AnsiConsoleRenderer
     /// </summary>
     private static float GlyphAdvance(Font font, int ch, string glyph, float fontSize, float spacing)
     {
-        if (ch is SmileyCodepoint or LockCodepoint or UpTriangleCodepoint or DownTriangleCodepoint || ShadeLevel(ch) > 0)
+        if (ch is SmileyCodepoint or LockCodepoint or UpTriangleCodepoint or DownTriangleCodepoint || ShadeLevel(ch) > 0 || IsHalfBlock(ch))
             return MeasureGlyphWidth(font, "M", fontSize, spacing);
 
         return MeasureGlyphWidth(font, glyph, fontSize, spacing);
@@ -873,6 +877,22 @@ internal static class AnsiConsoleRenderer
                 DrawFullBlock(px, py, Math.Min(step, x + w - px), Math.Min(step, y + h - py), color, clip);
             }
         }
+    }
+
+    /// <summary>Anonymous Pro has no half blocks, so each one fills half the cell.</summary>
+    private static bool IsHalfBlock(int ch) =>
+        ch is UpperHalfBlockCodepoint or LowerHalfBlockCodepoint or LeftHalfBlockCodepoint or RightHalfBlockCodepoint;
+
+    private static void DrawHalfBlock(int ch, float x, float y, float w, float h, Color color, Rectangle clip)
+    {
+        if (ch == UpperHalfBlockCodepoint)
+            DrawFullBlock(x, y, w, h / 2f, color, clip);
+        else if (ch == LowerHalfBlockCodepoint)
+            DrawFullBlock(x, y + h / 2f, w, h - h / 2f, color, clip);
+        else if (ch == LeftHalfBlockCodepoint)
+            DrawFullBlock(x, y, w / 2f, h, color, clip);
+        else
+            DrawFullBlock(x + w / 2f, y, w - w / 2f, h, color, clip);
     }
 
     private static bool ShadePixel(int level, int col, int row)
@@ -1162,6 +1182,11 @@ internal static class AnsiConsoleRenderer
                 if (titleArt)
                     lineH += 1f;
                 DrawShadeBlock(drawX, drawY, glyphWidth, lineH, ShadeLevel(ch), drawColor, clip);
+            }
+            else if (IsHalfBlock(ch))
+            {
+                float lineH = MeasureCellHeight(font, fontSize, spacing);
+                DrawHalfBlock(ch, drawX, drawY, glyphWidth, lineH, drawColor, clip);
             }
             else if (titleArt && IsTitleArtGlyph(ch))
             {
