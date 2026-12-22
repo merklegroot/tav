@@ -90,6 +90,28 @@ public class RoomImageTests
         Assert.True(picture.SourceColumns > AdventureLayout.MainRoomOuterWidth);
         Assert.Equal("Keep Entrance", terminal.StripAnsi(picture.Title));
         Assert.Contains("\x1b[1m\x1b[32mKeep Entrance", picture.Title, StringComparison.Ordinal);
+        Assert.Equal(6, picture.GroundRow);
+        Assert.True(picture.GroundRow < picture.Lines.Length - 1);
+    }
+
+    [Fact]
+    public void Room_pictures_name_the_row_that_meets_the_ground()
+    {
+        string[] entrance = RoomImages.Lines("castle_entrance");
+        string[] inn = RoomImages.Lines("inn");
+        string[] gatehouse = RoomImages.Lines("gatehouse");
+
+        Assert.Equal(6, RoomImages.GroundRow(entrance));
+        Assert.Equal(8, RoomImages.GroundRow(inn));
+        Assert.Equal(9, RoomImages.GroundRow(gatehouse));
+        Assert.True(RoomImages.GroundRow(entrance) < entrance.Length - 1);
+        Assert.True(RoomImages.GroundRow(inn) < inn.Length - 1);
+        Assert.True(RoomImages.GroundRow(gatehouse) < gatehouse.Length - 1);
+        Assert.Contains(AdventureLayout.RoomGroundMark, entrance[6], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, inn[8], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, gatehouse[9], StringComparison.Ordinal);
+        Assert.Equal(1, RoomImages.GroundRow(["roof", "wall"]));
+        Assert.Equal(0, RoomImages.GroundRow([AdventureLayout.RoomGroundMark + "sill", "water"]));
     }
 
     [Fact]

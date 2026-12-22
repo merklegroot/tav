@@ -40,13 +40,16 @@ public class AnsiPicture
 {
     public List<List<AnsiCell>> Rows { get; } = [];
 
+    /// <summary>Row that meets the ground. -1 means the last row.</summary>
+    public int GroundRow { get; set; } = -1;
+
     public int Height => Rows.Count;
 
     public int Width => Rows.Count == 0 ? 0 : Rows[0].Count;
 
     public AnsiPicture Clone()
     {
-        var copy = new AnsiPicture();
+        var copy = new AnsiPicture { GroundRow = GroundRow };
         foreach (List<AnsiCell> row in Rows)
         {
             var cloned = new List<AnsiCell>(row.Count);
@@ -61,6 +64,7 @@ public class AnsiPicture
     public void ReplaceWith(AnsiPicture other)
     {
         Rows.Clear();
+        GroundRow = other.GroundRow;
         foreach (List<AnsiCell> row in other.Rows)
         {
             var cloned = new List<AnsiCell>(row.Count);
@@ -74,11 +78,16 @@ public class AnsiPicture
     {
         var picture = new AnsiPicture();
         int width = 1;
+        int rowIndex = 0;
         foreach (string line in lines)
         {
+            if (line.Contains(AdventureLayout.RoomGroundMark, StringComparison.Ordinal))
+                picture.GroundRow = rowIndex;
+
             List<AnsiCell> row = ParseLine(line);
             width = Math.Max(width, row.Count);
             picture.Rows.Add(row);
+            rowIndex++;
         }
 
         if (picture.Rows.Count == 0)
@@ -134,13 +143,16 @@ public class AnsiPicture
     public string ToFileText()
     {
         var lines = new List<string>();
-        foreach (List<AnsiCell> row in Rows)
+        for (int rowIndex = 0; rowIndex < Rows.Count; rowIndex++)
         {
+            List<AnsiCell> row = Rows[rowIndex];
             int end = row.Count;
             while (end > 0 && row[end - 1].Glyph == ' ')
                 end--;
 
             var sb = new System.Text.StringBuilder();
+            if (rowIndex == GroundRow)
+                sb.Append(AdventureLayout.RoomGroundMark);
             AnsiCell? last = null;
             for (int i = 0; i < end; i++)
             {

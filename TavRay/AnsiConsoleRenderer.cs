@@ -582,16 +582,26 @@ internal static class AnsiConsoleRenderer
                 MapTiltPoint(0.5f, southSrcV, out _, out southScreenV, out _);
             float southArrowTop = viewTop + southScreenV * viewH - lineHeight * 0.5f;
             float titleTopSettled = southArrowTop - lineHeight * 0.2f - titleH;
-            float imageBottom = titleTopSettled - titleGap;
-            float availH = imageBottom - topLimit;
-            float drawH = srcRows * lineHeight * scale;
-            if (availH > 1f && drawH > availH)
-                scale *= availH / drawH;
+            int groundRow = picture.GroundRow >= 0 && picture.GroundRow < srcRows
+                ? picture.GroundRow
+                : srcRows - 1;
+            int rowsBelowGround = srcRows - groundRow - 1;
+            // Two rows of room art can hang below the ground, as the keep moat and inn bench do.
+            float groundLine = titleTopSettled - titleGap - lineHeight * 2f;
+            float aboveH = (groundRow + 1) * lineHeight * scale;
+            float belowH = rowsBelowGround * lineHeight * scale;
+            float availAbove = groundLine - topLimit;
+            float availBelow = titleTopSettled - titleGap - groundLine;
+            if (availAbove > 1f && aboveH > availAbove)
+                scale *= availAbove / aboveH;
+            belowH = rowsBelowGround * lineHeight * scale;
+            if (availBelow > 1f && belowH > availBelow)
+                scale *= availBelow / belowH;
 
             float drawW = srcCols * cellWidth * scale;
-            drawH = srcRows * lineHeight * scale;
+            float stepSettled = lineHeight * scale;
             float settledX = viewLeft + screenU * viewW - drawW * 0.5f;
-            float settledY = imageBottom - drawH;
+            float settledY = groundLine - (groundRow + 1) * stepSettled;
             if (settledY < topLimit)
                 settledY = topLimit;
 

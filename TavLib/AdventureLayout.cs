@@ -806,6 +806,9 @@ public static class AdventureLayout
     /// <summary>Title-screen art. The pixel host draws its strokes so the gate meets the shade towers.</summary>
     public const string TitleArtMark = "\x1b[226m";
 
+    /// <summary>Marks the room-picture row that meets the ground. Rows below it may hang past that line.</summary>
+    public const string RoomGroundMark = "\x1b[227m";
+
     /// <summary>
     /// The next hall glyph is two colors. The color already in effect is the end toward the first room
     /// (top of a vertical bar, left of a horizontal bar). The color that follows is the other end.
@@ -1937,6 +1940,7 @@ public static class AdventureLayout
             CellHeight = MainViewRoomViewportRows,
             Lines = lines,
             SourceColumns = sourceColumns,
+            GroundRow = RoomImages.GroundRow(art),
             UprightInRoom = true,
             Title = string.Join('\n', titleLines),
             OffsetColumns = offsetColumns,
@@ -1997,6 +2001,9 @@ public class ScaledPicture
 
     /// <summary>Visible columns in <see cref="Lines"/>. Zero keeps the bestiary portrait width.</summary>
     public int SourceColumns { get; init; }
+
+    /// <summary>Row that meets the ground. Rows below it hang past that line. -1 uses the last row.</summary>
+    public int GroundRow { get; init; } = -1;
 
     /// <summary>Draw the picture upright in the current room, over the map.</summary>
     public bool UprightInRoom { get; init; }
