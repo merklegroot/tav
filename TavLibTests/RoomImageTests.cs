@@ -17,7 +17,8 @@ public class RoomImageTests
     [Fact]
     public void Rooms_without_a_picture_stay_empty()
     {
-        Assert.Empty(RoomImages.Lines("inn"));
+        Assert.Empty(RoomImages.Lines("shop"));
+        Assert.NotEmpty(RoomImages.Lines("inn"));
     }
 
     [Fact]
