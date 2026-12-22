@@ -560,7 +560,9 @@ internal static class AnsiConsoleRenderer
             // Fit inside the room walls at this depth, with a margin so the moat stays off the jambs.
             float fitCols = Math.Max(1f, (picture.CellWidth - 6) * persp);
             float fitRows = Math.Max(1f, Tav.AdventureLayout.MainViewRoomPanelRows - 4);
-            float scale = Math.Min(1f, Math.Min(fitCols / srcCols, fitRows / srcRows));
+            float centerCol = picture.CenterColumn >= 0 ? (float)picture.CenterColumn : srcCols * 0.5f;
+            float halfCols = Math.Max(centerCol, srcCols - centerCol);
+            float scale = Math.Min(1f, Math.Min(fitCols / Math.Max(1f, halfCols * 2f), fitRows / srcRows));
             if (scale <= 0f)
                 return;
 
@@ -598,9 +600,8 @@ internal static class AnsiConsoleRenderer
             if (availBelow > 1f && belowH > availBelow)
                 scale *= availBelow / belowH;
 
-            float drawW = srcCols * cellWidth * scale;
             float stepSettled = lineHeight * scale;
-            float settledX = viewLeft + screenU * viewW - drawW * 0.5f;
+            float settledX = viewLeft + screenU * viewW - centerCol * cellWidth * scale;
             float settledY = groundLine - (groundRow + 1) * stepSettled;
             if (settledY < topLimit)
                 settledY = topLimit;

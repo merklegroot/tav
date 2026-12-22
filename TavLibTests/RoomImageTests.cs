@@ -92,6 +92,7 @@ public class RoomImageTests
         Assert.Contains("\x1b[1m\x1b[32mKeep Entrance", picture.Title, StringComparison.Ordinal);
         Assert.Equal(6, picture.GroundRow);
         Assert.True(picture.GroundRow < picture.Lines.Length - 1);
+        Assert.Equal(25, picture.CenterColumn);
     }
 
     [Fact]
@@ -112,6 +113,21 @@ public class RoomImageTests
         Assert.Contains(AdventureLayout.RoomGroundMark, gatehouse[9], StringComparison.Ordinal);
         Assert.Equal(1, RoomImages.GroundRow(["roof", "wall"]));
         Assert.Equal(0, RoomImages.GroundRow([AdventureLayout.RoomGroundMark + "sill", "water"]));
+    }
+
+    [Fact]
+    public void Room_pictures_name_the_column_that_sits_on_the_center()
+    {
+        string[] entrance = RoomImages.Lines("castle_entrance");
+        string[] inn = RoomImages.Lines("inn");
+        string[] gatehouse = RoomImages.Lines("gatehouse");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+
+        Assert.Equal(25, RoomImages.CenterColumn(entrance, entrance.Max(terminal.VisibleLength)));
+        Assert.Equal(14, RoomImages.CenterColumn(inn, inn.Max(terminal.VisibleLength)));
+        Assert.Equal(17.5, RoomImages.CenterColumn(gatehouse, gatehouse.Max(terminal.VisibleLength)));
+        Assert.Equal(2, RoomImages.CenterColumn(["roof", "wall"], 4));
+        Assert.Equal(1, RoomImages.CenterColumn(["a" + AdventureLayout.RoomCenterMark + "bc"], 3));
     }
 
     [Fact]

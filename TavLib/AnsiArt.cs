@@ -43,13 +43,16 @@ public class AnsiPicture
     /// <summary>Row that meets the ground. -1 means the last row.</summary>
     public int GroundRow { get; set; } = -1;
 
+    /// <summary>Column that sits on the room center. Negative means the middle of the picture.</summary>
+    public double CenterColumn { get; set; } = -1;
+
     public int Height => Rows.Count;
 
     public int Width => Rows.Count == 0 ? 0 : Rows[0].Count;
 
     public AnsiPicture Clone()
     {
-        var copy = new AnsiPicture { GroundRow = GroundRow };
+        var copy = new AnsiPicture { GroundRow = GroundRow, CenterColumn = CenterColumn };
         foreach (List<AnsiCell> row in Rows)
         {
             var cloned = new List<AnsiCell>(row.Count);
@@ -65,6 +68,7 @@ public class AnsiPicture
     {
         Rows.Clear();
         GroundRow = other.GroundRow;
+        CenterColumn = other.CenterColumn;
         foreach (List<AnsiCell> row in other.Rows)
         {
             var cloned = new List<AnsiCell>(row.Count);
@@ -83,6 +87,10 @@ public class AnsiPicture
         {
             if (line.Contains(AdventureLayout.RoomGroundMark, StringComparison.Ordinal))
                 picture.GroundRow = rowIndex;
+
+            int center = RoomImages.VisibleColumnOf(line, AdventureLayout.RoomCenterMark);
+            if (center >= 0)
+                picture.CenterColumn = center;
 
             List<AnsiCell> row = ParseLine(line);
             width = Math.Max(width, row.Count);
@@ -153,9 +161,23 @@ public class AnsiPicture
             var sb = new System.Text.StringBuilder();
             if (rowIndex == GroundRow)
                 sb.Append(AdventureLayout.RoomGroundMark);
+            int centerIndex = CenterColumn >= 0 && rowIndex == CenterMarkRow()
+                ? (int)Math.Round(CenterColumn)
+                : -1;
+            if (centerIndex >= 0)
+                end = Math.Max(end, Math.Min(centerIndex, row.Count));
+
             AnsiCell? last = null;
             for (int i = 0; i < end; i++)
             {
+                if (i == centerIndex)
+                {
+                    if (last is not null && (last.ColorCode != 0 || last.Dim))
+                        sb.Append("\x1b[0m");
+                    sb.Append(AdventureLayout.RoomCenterMark);
+                    last = null;
+                }
+
                 AnsiCell cell = row[i];
                 if (last is null || !cell.SameStyle(last))
                 {
@@ -166,6 +188,14 @@ public class AnsiPicture
 
                 sb.Append(cell.Glyph);
                 last = cell;
+            }
+
+            if (centerIndex == end)
+            {
+                if (last is not null && (last.ColorCode != 0 || last.Dim))
+                    sb.Append("\x1b[0m");
+                sb.Append(AdventureLayout.RoomCenterMark);
+                last = null;
             }
 
             if (last is not null && (last.ColorCode != 0 || last.Dim))
@@ -255,5 +285,13 @@ public class AnsiPicture
             if (code is >= 30 and <= 37 or >= 90 and <= 97)
                 color = code;
         }
+    }
+
+    private int CenterMarkRow()
+    {
+        if (GroundRow >= 0 && GroundRow < Rows.Count)
+            return GroundRow;
+
+        return 0;
     }
 }

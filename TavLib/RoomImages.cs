@@ -23,4 +23,43 @@ public static class RoomImages
 
         return ground;
     }
+
+    /// <summary>Column that sits on the room center. An unmarked picture uses the middle of its width.</summary>
+    public static double CenterColumn(string[] lines, int sourceColumns)
+    {
+        for (int i = 0; i < lines.Length; i++)
+        {
+            int column = VisibleColumnOf(lines[i], AdventureLayout.RoomCenterMark);
+            if (column >= 0)
+                return column;
+        }
+
+        return Math.Max(1, sourceColumns) / 2.0;
+    }
+
+    /// <summary>Visible column of <paramref name="mark"/>, or -1 when the line has no such mark.</summary>
+    public static int VisibleColumnOf(string line, string mark)
+    {
+        int column = 0;
+        for (int i = 0; i < line.Length;)
+        {
+            if (line.AsSpan(i).StartsWith(mark, StringComparison.Ordinal))
+                return column;
+
+            if (line[i] == '\x1b' && i + 1 < line.Length && line[i + 1] == '[')
+            {
+                i += 2;
+                while (i < line.Length && line[i] != 'm')
+                    i++;
+                if (i < line.Length)
+                    i++;
+                continue;
+            }
+
+            column++;
+            i++;
+        }
+
+        return -1;
+    }
 }

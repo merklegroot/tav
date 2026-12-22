@@ -809,6 +809,9 @@ public static class AdventureLayout
     /// <summary>Marks the room-picture row that meets the ground. Rows below it may hang past that line.</summary>
     public const string RoomGroundMark = "\x1b[227m";
 
+    /// <summary>Marks the room-picture column that sits on the room's horizontal center. The mark's visible column is that center.</summary>
+    public const string RoomCenterMark = "\x1b[228m";
+
     /// <summary>
     /// The next hall glyph is two colors. The color already in effect is the end toward the first room
     /// (top of a vertical bar, left of a horizontal bar). The color that follows is the other end.
@@ -1941,6 +1944,7 @@ public static class AdventureLayout
             Lines = lines,
             SourceColumns = sourceColumns,
             GroundRow = RoomImages.GroundRow(art),
+            CenterColumn = RoomImages.CenterColumn(art, sourceColumns),
             UprightInRoom = true,
             Title = string.Join('\n', titleLines),
             OffsetColumns = offsetColumns,
@@ -2004,6 +2008,9 @@ public class ScaledPicture
 
     /// <summary>Row that meets the ground. Rows below it hang past that line. -1 uses the last row.</summary>
     public int GroundRow { get; init; } = -1;
+
+    /// <summary>Column that sits on the room center. Negative uses the middle of <see cref="SourceColumns"/>.</summary>
+    public double CenterColumn { get; init; } = -1;
 
     /// <summary>Draw the picture upright in the current room, over the map.</summary>
     public bool UprightInRoom { get; init; }

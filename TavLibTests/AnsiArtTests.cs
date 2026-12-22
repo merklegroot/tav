@@ -54,6 +54,27 @@ public class AnsiArtTests
     }
 
     [Fact]
+    public void Parse_keeps_the_center_column_through_a_save()
+    {
+        string[] source =
+        [
+            "roof",
+            AdventureLayout.RoomGroundMark + "si" + AdventureLayout.RoomCenterMark + "ll",
+            "water",
+        ];
+
+        AnsiPicture picture = AnsiPicture.Parse(source);
+        Assert.Equal(2, picture.CenterColumn);
+
+        string saved = picture.ToFileText();
+        Assert.Contains(AdventureLayout.RoomCenterMark, saved, StringComparison.Ordinal);
+        AnsiPicture again = AnsiPicture.Parse(ReadLines(saved));
+        Assert.Equal(2, again.CenterColumn);
+        Assert.Equal('s', again.Rows[1][0].Glyph);
+        Assert.Equal('l', again.Rows[1][2].Glyph);
+    }
+
+    [Fact]
     public void Source_root_is_the_repo_resource_folder()
     {
         string? root = AnsiSource.FindResRoot();
