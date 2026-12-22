@@ -903,7 +903,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     [
         "─│┌┐└┘├┤┬┴┼",
         "═║╔╗╚╝╠╣╦╩╬",
-        "·•–—…°×÷«»",
+        "·•–—…°×÷∩∪uU«»",
         "´¡¿±§¶²³¼½¾▀▄▌▐☺",
         "░▒▓█▲▼",
     ];

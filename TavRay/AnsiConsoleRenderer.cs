@@ -56,6 +56,8 @@ internal static class AnsiConsoleRenderer
     private const int LockCodepoint = 0x26BF;
     private const int UpTriangleCodepoint = 0x25B2;
     private const int DownTriangleCodepoint = 0x25BC;
+    private const int IntersectionCodepoint = 0x2229;
+    private const int UnionCodepoint = 0x222A;
 
     /// <summary>
     /// Font size is the largest that fits this grid. Taller or wider screens keep the same size;
@@ -1228,12 +1230,14 @@ internal static class AnsiConsoleRenderer
         Raylib.MeasureTextEx(font, glyph, fontSize, spacing).X;
 
     /// <summary>
-    /// Anonymous Pro has no smiley and no padlock, so those marks are drawn by hand and must still advance one cell.
+    /// Anonymous Pro has no smiley, padlock, intersection, or union, so those marks are drawn by hand and must still advance one cell.
     /// A missing glyph would measure as nothing and pull the rest of the line left.
     /// </summary>
     private static float GlyphAdvance(Font font, int ch, string glyph, float fontSize, float spacing)
     {
-        if (ch is SmileyCodepoint or LockCodepoint or UpTriangleCodepoint or DownTriangleCodepoint || ShadeLevel(ch) > 0 || IsHalfBlock(ch))
+        if (ch is SmileyCodepoint or LockCodepoint or UpTriangleCodepoint or DownTriangleCodepoint
+            or IntersectionCodepoint or UnionCodepoint
+            || ShadeLevel(ch) > 0 || IsHalfBlock(ch))
             return MeasureGlyphWidth(font, "M", fontSize, spacing);
 
         return MeasureGlyphWidth(font, glyph, fontSize, spacing);
@@ -1272,6 +1276,24 @@ internal static class AnsiConsoleRenderer
             0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         DrawBitmap(pointUp ? up : down, x, y, cellW, fontSize, color, clip);
+    }
+
+    /// <summary>Anonymous Pro has no ∩ or ∪, so the set marks are stamped into the cell.</summary>
+    private static void DrawSetGlyph(bool intersection, float x, float y, float cellW, float fontSize, Color color, Rectangle clip)
+    {
+        ReadOnlySpan<byte> cap =
+        [
+            0x00, 0x00, 0x00,
+            0x3C, 0x42, 0x42, 0x42, 0x42, 0x42, 0x42, 0x42,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        ReadOnlySpan<byte> cup =
+        [
+            0x00, 0x00, 0x00,
+            0x42, 0x42, 0x42, 0x42, 0x42, 0x42, 0x42, 0x3C,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        DrawBitmap(intersection ? cap : cup, x, y, cellW, fontSize, color, clip);
     }
 
     /// <summary>Shackle, body, and keyhole. Anonymous Pro has no padlock, so the bitmap is stamped into the cell.</summary>
@@ -1697,6 +1719,10 @@ internal static class AnsiConsoleRenderer
                 DrawTriangleGlyph(true, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (ch == DownTriangleCodepoint)
                 DrawTriangleGlyph(false, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
+            else if (ch == IntersectionCodepoint)
+                DrawSetGlyph(true, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
+            else if (ch == UnionCodepoint)
+                DrawSetGlyph(false, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X)
                 Raylib.DrawTextEx(font, glyph, new Vector2(drawX, drawY), fontSize, spacing, drawColor);
 
