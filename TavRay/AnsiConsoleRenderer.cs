@@ -541,8 +541,10 @@ internal static class AnsiConsoleRenderer
 
             int first = picture.Row;
             int last = first + picture.CellHeight - 1;
-            float viewTop = TopOf(first);
-            float viewBottom = last + 1 < lines.Length ? TopOf(last + 1) : TopOf(last) + lineHeight;
+            // Pictured rooms have no half-row halls. Placement stays on the settled grid
+            // even while a walk is sliding a neighbor that does use those halls.
+            float viewTop = RowY(first);
+            float viewBottom = last + 1 < lines.Length ? RowY(last + 1) : RowY(last) + lineHeight;
             float viewLeft = contentArea.X + picture.Column * cellWidth;
             float viewW = picture.CellWidth * cellWidth;
             float viewH = viewBottom - viewTop;
@@ -575,7 +577,7 @@ internal static class AnsiConsoleRenderer
             int panelRows = Math.Max(2, picture.CellHeight - (Tav.AdventureLayout.MainViewNeighborPeekRows + Tav.AdventureLayout.RoomHallRows) * 2);
             int cardTop = Tav.AdventureLayout.MainViewNeighborPeekRows + Tav.AdventureLayout.RoomHallRows;
             int cardBottom = cardTop + panelRows - 1;
-            float topLimit = TopOf(Math.Min(lines.Length - 1, first + cardTop)) + lineHeight;
+            float topLimit = RowY(Math.Min(lines.Length - 1, first + cardTop)) + lineHeight;
             // The title stays on this row even when the picture is short or tall.
             // The tilted south arrow sits higher than its flat row, so the title stays above that arrow.
             float southSrcV = (cardBottom + 0.5f) / Math.Max(1, picture.CellHeight);
