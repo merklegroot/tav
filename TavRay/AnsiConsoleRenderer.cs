@@ -49,6 +49,8 @@ internal static class AnsiConsoleRenderer
     private const int DarkShadeCodepoint = 0x2593;
     private const int SmileyCodepoint = 0x263A;
     private const int LockCodepoint = 0x26BF;
+    private const int UpTriangleCodepoint = 0x25B2;
+    private const int DownTriangleCodepoint = 0x25BC;
 
     /// <summary>
     /// Font size is the largest that fits this grid. Taller or wider screens keep the same size;
@@ -105,20 +107,16 @@ internal static class AnsiConsoleRenderer
         var slack = new float[lines.Length];
         var halfRow = new bool[lines.Length];
         float runningSlack = 0f;
-        bool snapped = false;
         for (int li = 0; li < lines.Length; li++)
         {
             string line = lines[li];
             bool lift = line.Contains(Tav.AdventureLayout.LiftRowMark, StringComparison.Ordinal);
-            if (line.Contains(Tav.AdventureLayout.GridSnapMark, StringComparison.Ordinal))
-            {
-                snapped = true;
-                runningSlack = 0f;
-            }
 
             // Half a line, not a full one: the room's halls already take a line.
-            slack[li] = snapped ? 0f : lift ? 0.5f : runningSlack;
-            halfRow[li] = !snapped && line.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal);
+            // The mini-map mark stays on the text grid because the right column is drawn unshifted.
+            // Clearing the room's slack here opened a gap in the wall and shortened the south hall.
+            slack[li] = lift ? 0.5f : runningSlack;
+            halfRow[li] = line.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal);
             if (halfRow[li] && !lift)
                 runningSlack += 0.5f;
         }
@@ -746,7 +744,7 @@ internal static class AnsiConsoleRenderer
     /// </summary>
     private static float GlyphAdvance(Font font, int ch, string glyph, float fontSize, float spacing)
     {
-        if (ch is SmileyCodepoint or LockCodepoint || ShadeLevel(ch) > 0)
+        if (ch is SmileyCodepoint or LockCodepoint or UpTriangleCodepoint or DownTriangleCodepoint || ShadeLevel(ch) > 0)
             return MeasureGlyphWidth(font, "M", fontSize, spacing);
 
         return MeasureGlyphWidth(font, glyph, fontSize, spacing);
@@ -767,6 +765,24 @@ internal static class AnsiConsoleRenderer
             0x00, 0x00, 0x00, 0x00,
         ];
         DrawBitmap(rows, x, y, cellW, fontSize, color, clip);
+    }
+
+    /// <summary>Anonymous Pro has no ▲ or ▼, so the triangles are stamped into the cell.</summary>
+    private static void DrawTriangleGlyph(bool pointUp, float x, float y, float cellW, float fontSize, Color color, Rectangle clip)
+    {
+        ReadOnlySpan<byte> up =
+        [
+            0x00, 0x00, 0x00,
+            0x18, 0x18, 0x3C, 0x3C, 0x7E, 0x7E, 0xFF, 0xFF,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        ReadOnlySpan<byte> down =
+        [
+            0x00, 0x00, 0x00,
+            0xFF, 0xFF, 0x7E, 0x7E, 0x3C, 0x3C, 0x18, 0x18,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        DrawBitmap(pointUp ? up : down, x, y, cellW, fontSize, color, clip);
     }
 
     /// <summary>Shackle, body, and keyhole. Anonymous Pro has no padlock, so the bitmap is stamped into the cell.</summary>
@@ -962,6 +978,7 @@ internal static class AnsiConsoleRenderer
         Color splitFrom = default;
         int hallJoint = 0;
         int stairKind = 0;
+        bool titleArt = line.Contains(Tav.AdventureLayout.TitleArtMark, StringComparison.Ordinal);
         int i = 0;
         while (i < line.Length)
         {
@@ -1049,6 +1066,8 @@ internal static class AnsiConsoleRenderer
             string glyph = line.Substring(i, adv);
             Color drawColor = FadeTowardBackground(dim ? DimColor(fg) : fg, fadeMilli);
             float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
+            if (titleArt && IsTitleArtGlyph(ch))
+                glyphWidth = MeasureGlyphWidth(font, "M", fontSize, spacing);
             float drawX = x + (labelLeft > 0 ? labelDx : 0f);
             float drawY = y + (labelLeft > 0 ? labelDy : 0f);
             if (pinHealthBarRow && IsRoomBorder(ch) && !healthBarRun)
@@ -1062,6 +1081,19 @@ internal static class AnsiConsoleRenderer
             {
                 DrawStair(font, stairKind, drawX, drawY, glyphWidth, fontSize, spacing, drawColor, clip);
                 stairKind = 0;
+            }
+            else if (titleArt && ch == '│' && (line.Contains('/') || line.Contains('\\')))
+            {
+                // The threshold is an underscore stroke above the bottom of the row. Stop the jamb on that stroke.
+                float lineH = MeasureCellHeight(font, fontSize, spacing);
+                float thickness = MathF.Max(1f, MathF.Round(glyphWidth / 8f));
+                float left = MathF.Round(drawX);
+                float right = MathF.Round(drawX + glyphWidth);
+                float top = MathF.Round(drawY);
+                float bottom = MathF.Round(drawY + lineH);
+                float stemX = left + MathF.Floor((right - left - thickness) / 2f);
+                float ruleY = TitleArtRuleY(top, bottom, thickness);
+                FillClipped(stemX, top, thickness, ruleY + thickness - top, drawColor, clip);
             }
             else if (IsRoomBorder(ch))
             {
@@ -1094,6 +1126,8 @@ internal static class AnsiConsoleRenderer
                 float lift = pinned ? healthBarLift : 0f;
                 float barTop = drawY - lift;
                 float blockH = lineH + lift;
+                if (titleArt && !healthBar)
+                    blockH += 1f;
                 float blockLeft = drawX;
                 float blockW = glyphWidth;
                 if (pinned)
@@ -1124,12 +1158,35 @@ internal static class AnsiConsoleRenderer
             else if (ShadeLevel(ch) is >= 1 and <= 3)
             {
                 float lineH = MeasureCellHeight(font, fontSize, spacing);
+                // Title rows meet the next row. A dither that stops on the last pixel otherwise opens a gap under the battlements.
+                if (titleArt)
+                    lineH += 1f;
                 DrawShadeBlock(drawX, drawY, glyphWidth, lineH, ShadeLevel(ch), drawColor, clip);
+            }
+            else if (titleArt && IsTitleArtGlyph(ch))
+            {
+                DrawTitleArtGlyph(
+                    font,
+                    line,
+                    i,
+                    adv,
+                    ch,
+                    drawX,
+                    drawY,
+                    glyphWidth,
+                    fontSize,
+                    spacing,
+                    drawColor,
+                    clip);
             }
             else if (ch == SmileyCodepoint)
                 DrawSmiley(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (ch == LockCodepoint)
                 DrawLock(drawX, drawY, glyphWidth, fontSize, drawColor, clip);
+            else if (ch == UpTriangleCodepoint)
+                DrawTriangleGlyph(true, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
+            else if (ch == DownTriangleCodepoint)
+                DrawTriangleGlyph(false, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X)
                 Raylib.DrawTextEx(font, glyph, new Vector2(drawX, drawY), fontSize, spacing, drawColor);
 
@@ -1203,6 +1260,136 @@ internal static class AnsiConsoleRenderer
     private static bool IsRoomBorder(int ch) =>
         ch is '─' or '│' or '┌' or '┐' or '└' or '┘';
 
+    /// <summary>ASCII strokes in the title art. Portraits keep the font glyphs.</summary>
+    private static bool IsTitleArtGlyph(int ch) =>
+        ch is '|' or '_' or '/' or '\\';
+
+    /// <summary>
+    /// Title-art strokes share the room-wall thickness and meet the shade cells beside them.
+    /// The font glyphs sit inside the cell and leave gaps around the towers and the base.
+    /// </summary>
+    private static void DrawTitleArtGlyph(
+        Font font,
+        string line,
+        int index,
+        int adv,
+        int ch,
+        float drawX,
+        float drawY,
+        float cellW,
+        float fontSize,
+        float spacing,
+        Color color,
+        Rectangle clip)
+    {
+        float lineH = MeasureCellHeight(font, fontSize, spacing);
+        float thickness = MathF.Max(1f, MathF.Round(cellW / 8f));
+        float left = MathF.Round(drawX);
+        float right = MathF.Round(drawX + cellW);
+        float top = MathF.Round(drawY);
+        float bottom = MathF.Round(drawY + lineH);
+        if (right <= left)
+            right = left + thickness;
+        if (bottom <= top)
+            bottom = top + thickness;
+
+        if (ch == '|')
+        {
+            int prev = TitleArtNeighbor(line, index, -1);
+            int next = TitleArtNeighbor(line, index + adv, 1);
+            float stemX = left + MathF.Floor((right - left - thickness) / 2f);
+            if (next != 0 && next != ' ' && (prev == 0 || prev == ' '))
+                stemX = right - thickness;
+            else if (prev != 0 && prev != ' ' && (next == 0 || next == ' '))
+                stemX = left;
+
+            // The battlement row has no wall glyph. Carry this stroke up so the tower sides frame the merlons.
+            FillClipped(stemX, top - lineH, thickness, lineH + (bottom - top) + 1f, color, clip);
+            return;
+        }
+
+        float ruleY = TitleArtRuleY(top, bottom, thickness);
+        if (ch == '_')
+        {
+            int prev = TitleArtNeighbor(line, index, -1);
+            int next = TitleArtNeighbor(line, index + adv, 1);
+            float x0 = left - 1f;
+            float x1 = right + 1f;
+            // A door jamb is a centered stem. Reach its middle so the sill and the threshold meet the frame.
+            if (prev is '│' or '|')
+                x0 = left - cellW / 2f;
+            if (next is '│' or '|')
+                x1 = right + cellW / 2f;
+            FillClipped(x0, ruleY, x1 - x0, thickness, color, clip);
+            return;
+        }
+
+        if (ch == '/')
+        {
+            DrawTitleDiagonal(left, bottom - thickness, right, ruleY, thickness, color, clip);
+            return;
+        }
+
+        if (ch == '\\')
+            DrawTitleDiagonal(left, ruleY, right, bottom - thickness, thickness, color, clip);
+    }
+
+    /// <summary>Underscore strokes sit low in the cell, where the base and the battlement notches meet.</summary>
+    private static float TitleArtRuleY(float top, float bottom, float thickness) =>
+        MathF.Max(top, bottom - thickness - MathF.Max(1f, MathF.Round((bottom - top) * 0.18f)));
+
+    /// <summary>Next drawn glyph from <paramref name="index"/>, skipping color codes. 0 means the line ended.</summary>
+    private static int TitleArtNeighbor(string line, int index, int direction)
+    {
+        if (direction >= 0)
+        {
+            int i = index;
+            while (i < line.Length)
+            {
+                if (TryConsumeCsi(line, ref i, out _, out _))
+                    continue;
+
+                return char.ConvertToUtf32(line, i);
+            }
+
+            return 0;
+        }
+
+        int last = 0;
+        int at = 0;
+        while (at < index && at < line.Length)
+        {
+            if (TryConsumeCsi(line, ref at, out _, out _))
+                continue;
+
+            last = char.ConvertToUtf32(line, at);
+            at += char.IsSurrogatePair(line, at) ? 2 : 1;
+        }
+
+        return last;
+    }
+
+    private static void DrawTitleDiagonal(
+        float x0,
+        float y0,
+        float x1,
+        float y1,
+        float thickness,
+        Color color,
+        Rectangle clip)
+    {
+        float dx = x1 - x0;
+        float dy = y1 - y0;
+        int steps = Math.Max(1, (int)MathF.Ceiling(MathF.Max(MathF.Abs(dx), MathF.Abs(dy))));
+        for (int s = 0; s <= steps; s++)
+        {
+            float t = s / (float)steps;
+            float x = x0 + dx * t;
+            float y = y0 + dy * t;
+            FillClipped(x - thickness / 2f, y - thickness / 2f, thickness, thickness, color, clip);
+        }
+    }
+
     /// <summary>
     /// Room walls and the corridor between them share one pixel-snapped stem.
     /// Anonymous Pro draws that stem a pixel left of the cell center, which jogged the hallway.
@@ -1262,6 +1449,11 @@ internal static class AnsiConsoleRenderer
             {
                 h = MathF.Max(thickness, cellW);
                 y0 = MathF.Round(top + (bottom - top - h) / 2f);
+            }
+            else
+            {
+                // Meet the stroke on the next row. Rounding the row top and bottom can otherwise leave a one-pixel break.
+                h += 1f;
             }
 
             FillStem(stemX, y0, thickness, h, first, second, verticalSplit: true, clip);

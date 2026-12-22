@@ -797,11 +797,14 @@ public static class AdventureLayout
     /// </summary>
     public const string MapHallMark = "\x1b[216m";
 
-    /// <summary>Right-column rows after this mark stay on the text grid. Keeps the mini-map on the bottom row.</summary>
+    /// <summary>Marks the mini-map's first row. The right column is drawn on the text grid; the room card keeps its packed rows.</summary>
     public const string GridSnapMark = "\x1b[215m";
 
     /// <summary>Draw this row half a line higher than the packed rows above it.</summary>
     public const string LiftRowMark = "\x1b[217m";
+
+    /// <summary>Title-screen art. The pixel host draws its strokes so the gate meets the shade towers.</summary>
+    public const string TitleArtMark = "\x1b[226m";
 
     /// <summary>
     /// The next hall glyph is two colors. The color already in effect is the end toward the first room

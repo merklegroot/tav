@@ -133,13 +133,19 @@ public class App(
         int width = AdventureLayout.ScreenWidth;
         var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console, width);
         List<string> art = EmbeddedImgTxtResource.ReadLines("title").ToList();
-        int artTop = 1;
+        int firstArt = 0;
+        while (firstArt < art.Count && terminal.StripAnsi(art[firstArt]).Trim().Length == 0)
+            firstArt++;
+        int lastArt = art.Count - 1;
+        while (lastArt >= firstArt && terminal.StripAnsi(art[lastArt]).Trim().Length == 0)
+            lastArt--;
+
         // One origin for the whole picture. Center the drawn glyphs, not the leading spaces in the file.
         int inkLeft = int.MaxValue;
         int inkRight = -1;
-        foreach (string raw in art)
+        for (int row = firstArt; row <= lastArt; row++)
         {
-            string plain = terminal.StripAnsi(raw);
+            string plain = terminal.StripAnsi(art[row]);
             for (int col = 0; col < plain.Length; col++)
             {
                 if (plain[col] == ' ')
@@ -157,13 +163,20 @@ public class App(
             int inkWidth = inkRight - inkLeft + 1;
             artLeft = (width - inkWidth) / 2 - inkLeft;
         }
-        for (int i = 0; i < art.Count && artTop + i < AdventureLayout.ScreenRows; i++)
+
+        int artRows = lastArt >= firstArt ? lastArt - firstArt + 1 : 0;
+        // Art, a blank, the title, a blank, and the three menu rows, centered on the screen.
+        int blockRows = artRows + 6;
+        int artTop = Math.Max(0, (AdventureLayout.ScreenRows - blockRows) / 2);
+        for (int i = firstArt; i <= lastArt && artTop + (i - firstArt) < AdventureLayout.ScreenRows; i++)
         {
             string line = terminal.UseAnsi ? art[i] : terminal.StripAnsi(art[i]);
-            buffer.DrawText(artLeft, artTop + i, line);
+            if (terminal.UseAnsi)
+                line = AdventureLayout.TitleArtMark + line;
+            buffer.DrawText(artLeft, artTop + (i - firstArt), line);
         }
 
-        int menuRow = Math.Min(AdventureLayout.ScreenRows - 6, artTop + art.Count + 1);
+        int menuRow = artTop + artRows + 1;
         buffer.DrawText(0, menuRow, AdventureLayout.CenterVisual(terminal, terminal.Title("Ashen Keep"), width));
         menuRow += 2;
         string continueLine = canContinue
