@@ -574,9 +574,14 @@ internal static class AnsiConsoleRenderer
             int cardTop = Tav.AdventureLayout.MainViewNeighborPeekRows + Tav.AdventureLayout.RoomHallRows;
             int cardBottom = cardTop + panelRows - 1;
             float topLimit = TopOf(Math.Min(lines.Length - 1, first + cardTop)) + lineHeight;
-            float bottomLimit = TopOf(Math.Min(lines.Length - 1, first + cardBottom));
             // The title stays on this row even when the picture is short or tall.
-            float titleTopSettled = bottomLimit - titleH - lineHeight * 0.15f;
+            // The tilted south arrow sits higher than its flat row, so the title stays above that arrow.
+            float southSrcV = (cardBottom + 0.5f) / Math.Max(1, picture.CellHeight);
+            float southScreenV = southSrcV;
+            if (tiltMap)
+                MapTiltPoint(0.5f, southSrcV, out _, out southScreenV, out _);
+            float southArrowTop = viewTop + southScreenV * viewH - lineHeight * 0.5f;
+            float titleTopSettled = southArrowTop - lineHeight * 0.2f - titleH;
             float imageBottom = titleTopSettled - titleGap;
             float availH = imageBottom - topLimit;
             float drawH = srcRows * lineHeight * scale;
