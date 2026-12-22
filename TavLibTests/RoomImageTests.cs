@@ -37,6 +37,37 @@ public class RoomImageTests
         Assert.True(picture.SourceColumns > AdventureLayout.MainRoomOuterWidth);
     }
 
+    [Fact]
+    public void Arriving_picture_slides_in_from_the_destination_side()
+    {
+        AdventureLayout.RoomPictureTravelShift(
+            'w',
+            0.25,
+            AdventureLayout.MainRoomOuterWidth,
+            AdventureLayout.MainViewRoomViewportRows,
+            arriving: true,
+            out double columns,
+            out double rows);
+
+        int steps = AdventureLayout.RoomTravelSteps(
+            'w',
+            AdventureLayout.MainRoomOuterWidth,
+            AdventureLayout.MainViewRoomViewportRows);
+        Assert.Equal(-0.75 * steps, columns, 3);
+        Assert.Equal(0, rows);
+
+        AdventureLayout.RoomPictureTravelShift(
+            'w',
+            1,
+            AdventureLayout.MainRoomOuterWidth,
+            AdventureLayout.MainViewRoomViewportRows,
+            arriving: true,
+            out columns,
+            out rows);
+        Assert.Equal(0, columns);
+        Assert.Equal(0, rows);
+    }
+
     private sealed class AlwaysAnsiConsole : IConsoleWrapper
     {
         public bool IsOutputRedirected => false;

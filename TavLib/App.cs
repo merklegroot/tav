@@ -673,12 +673,72 @@ public class App(
             buffer.DrawText(0, bodyStart + H, new string(' ', screenWidth));
             ApplyMiniMapScroll(buffer, travel, mapTop);
             ApplyRoomScroll(buffer, roomMotion, panelRows);
-            buffer.RenderToConsole();
+            buffer.RenderToConsole(TravelRoomPictures(
+                leavingRoom,
+                afterNavigate.CurrentRoom,
+                direction,
+                t,
+                leftColWidth,
+                panelRows,
+                stair));
             if (f + 1 < frames)
                 Thread.Sleep(frameDelayMs);
         }
 
         ClearSmoothScroll();
+    }
+
+    /// <summary>Leaving and arriving room pictures, shifted with the walk or faded on a stair.</summary>
+    private List<ScaledPicture> TravelRoomPictures(
+        Room leavingRoom,
+        Room arrivingRoom,
+        char direction,
+        double progress,
+        int outerWidth,
+        int viewportRows,
+        bool stair)
+    {
+        var pictures = new List<ScaledPicture>(2);
+        AddTravelPicture(pictures, leavingRoom, direction, progress, outerWidth, viewportRows, arriving: false, stair);
+        AddTravelPicture(pictures, arrivingRoom, direction, progress, outerWidth, viewportRows, arriving: true, stair);
+        return pictures;
+    }
+
+    private void AddTravelPicture(
+        List<ScaledPicture> pictures,
+        Room room,
+        char direction,
+        double progress,
+        int outerWidth,
+        int viewportRows,
+        bool arriving,
+        bool stair)
+    {
+        double offsetColumns = 0;
+        double offsetRows = 0;
+        double opacity = 1;
+        if (stair)
+            opacity = arriving ? progress : 1 - progress;
+        else
+        {
+            AdventureLayout.RoomPictureTravelShift(
+                direction,
+                progress,
+                outerWidth,
+                viewportRows,
+                arriving,
+                out offsetColumns,
+                out offsetRows);
+        }
+
+        ScaledPicture? picture = AdventureLayout.BuildRoomPicture(
+            terminal,
+            room,
+            offsetColumns,
+            offsetRows,
+            opacity);
+        if (picture is not null)
+            pictures.Add(picture);
     }
 
     /// <summary>Glides the room card inside the wide column by the sub-cell remainder of the walk.</summary>

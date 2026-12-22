@@ -1815,10 +1815,15 @@ public static class AdventureLayout
     }
 
     /// <summary>The current room's picture, drawn upright over the map. Null when that room has no image.</summary>
-    public static ScaledPicture? BuildRoomPicture(ITerminal t, Room room)
+    public static ScaledPicture? BuildRoomPicture(
+        ITerminal t,
+        Room room,
+        double offsetColumns = 0,
+        double offsetRows = 0,
+        double opacity = 1)
     {
         string[] art = RoomImages.Lines(room.Id);
-        if (art.Length == 0)
+        if (art.Length == 0 || opacity <= 0)
             return null;
 
         int sourceColumns = 1;
@@ -1839,7 +1844,38 @@ public static class AdventureLayout
             Lines = lines,
             SourceColumns = sourceColumns,
             UprightInRoom = true,
+            OffsetColumns = offsetColumns,
+            OffsetRows = offsetRows,
+            Opacity = Math.Clamp(opacity, 0, 1),
         };
+    }
+
+    /// <summary>
+    /// Where a room picture sits while walking. The leaving picture starts centered and slides away.
+    /// The arriving picture starts one room away and slides into the center.
+    /// </summary>
+    public static void RoomPictureTravelShift(
+        char direction,
+        double progress,
+        int outerWidth,
+        int viewportRows,
+        bool arriving,
+        out double offsetColumns,
+        out double offsetRows)
+    {
+        progress = Math.Clamp(progress, 0, 1);
+        int steps = RoomTravelSteps(direction, outerWidth, viewportRows);
+        double remain = arriving ? 1 - progress : -progress;
+        offsetColumns = 0;
+        offsetRows = 0;
+        if (direction == 'e')
+            offsetColumns = remain * steps;
+        else if (direction == 'w')
+            offsetColumns = -remain * steps;
+        else if (direction == 's')
+            offsetRows = remain * steps;
+        else if (direction == 'n')
+            offsetRows = -remain * steps;
     }
 }
 
@@ -1869,6 +1905,15 @@ public class ScaledPicture
 
     /// <summary>Draw the picture upright in the current room, over the map.</summary>
     public bool UprightInRoom { get; init; }
+
+    /// <summary>Shift the upright room picture by this many columns. Positive moves right.</summary>
+    public double OffsetColumns { get; init; }
+
+    /// <summary>Shift the upright room picture by this many rows. Positive moves down.</summary>
+    public double OffsetRows { get; init; }
+
+    /// <summary>1 is fully drawn. Stair travel fades the leaving and arriving pictures.</summary>
+    public double Opacity { get; init; } = 1;
 }
 
 /// <summary>

@@ -68,6 +68,9 @@ internal static class AnsiConsoleRenderer
 
     private static readonly Color DefaultFg = new((byte)228, (byte)228, (byte)228, (byte)255);
 
+    /// <summary>Alpha applied while an upright room picture fades on a stair.</summary>
+    private static byte _glyphAlpha = 255;
+
     /// <summary>A room name lifted off the tilted map so the letters stay upright.</summary>
     private class MapLabel
     {
@@ -389,7 +392,7 @@ internal static class AnsiConsoleRenderer
         DrawPortraitNudge();
         return ratio;
 
-        bool RoomPictureHidesNames() => !scroll2.IsActive && RoomPictureShowing(pictures);
+        bool RoomPictureHidesNames() => RoomPictureShowing(pictures);
 
         SmoothScrollRegion SettledRoomMap()
         {
@@ -508,8 +511,7 @@ internal static class AnsiConsoleRenderer
 
                 if (picture.UprightInRoom)
                 {
-                    if (!scroll2.IsActive)
-                        DrawUprightRoomPicture(picture);
+                    DrawUprightRoomPicture(picture);
                     continue;
                 }
 
@@ -566,10 +568,18 @@ internal static class AnsiConsoleRenderer
 
             float drawW = srcCols * cellWidth * scale;
             float drawH = srcRows * lineHeight * scale;
-            float originX = viewLeft + screenU * viewW - drawW * 0.5f;
-            float originY = viewTop + screenV * viewH - drawH * 0.5f;
+            float originX = viewLeft + screenU * viewW - drawW * 0.5f + (float)picture.OffsetColumns * cellWidth;
+            float originY = viewTop + screenV * viewH - drawH * 0.5f + (float)picture.OffsetRows * lineHeight;
             float step = lineHeight * scale;
             var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
+            byte previousAlpha = _glyphAlpha;
+            _glyphAlpha = (byte)Math.Clamp((int)MathF.Round((float)picture.Opacity * 255f), 0, 255);
+            if (_glyphAlpha == 0)
+            {
+                _glyphAlpha = previousAlpha;
+                return;
+            }
+
             Raylib.BeginScissorMode(
                 (int)MathF.Floor(clip.X),
                 (int)MathF.Floor(clip.Y),
@@ -587,6 +597,7 @@ internal static class AnsiConsoleRenderer
             }
 
             Raylib.EndScissorMode();
+            _glyphAlpha = previousAlpha;
         }
 
         // The monster card shifts sideways for its attack. The rest of the screen stays put.
@@ -1543,11 +1554,7 @@ internal static class AnsiConsoleRenderer
 
     private static void DrawFullBlock(float x, float y, float w, float h, Color color, Rectangle clip)
     {
-        var rect = new Rectangle(x, y, w, h);
-        if (rect.X >= clip.X + clip.Width || rect.X + rect.Width <= clip.X)
-            return;
-
-        Raylib.DrawRectangleRec(rect, color);
+        FillClipped(x, y, w, h, color, clip);
     }
 
     /// <summary>True when another pinned-bar glyph follows, ignoring the color change between the filled and empty parts.</summary>
@@ -1719,6 +1726,8 @@ internal static class AnsiConsoleRenderer
             int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
             string glyph = line.Substring(i, adv);
             Color drawColor = FadeTowardBackground(dim ? DimColor(fg) : fg, fadeMilli);
+            if (_glyphAlpha < 255)
+                drawColor.A = (byte)(drawColor.A * _glyphAlpha / 255);
             float glyphWidth = GlyphAdvance(font, ch, glyph, fontSize, spacing);
             if (titleArt && IsTitleArtGlyph(ch))
                 glyphWidth = MeasureGlyphWidth(font, "M", fontSize, spacing);
@@ -1852,7 +1861,8 @@ internal static class AnsiConsoleRenderer
                 DrawSetGlyph(false, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (Cp437Bitmap(ch) is byte[] cp437)
                 DrawBitmap(cp437, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
-            else if (drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X)
+            else if (drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X
+                     && drawY <= clip.Y + clip.Height && drawY + fontSize >= clip.Y)
                 Raylib.DrawTextEx(font, glyph, new Vector2(drawX, drawY), fontSize, spacing, drawColor);
 
             if (labelLeft > 0)
