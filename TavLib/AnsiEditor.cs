@@ -28,27 +28,86 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         }
 
         IReadOnlyList<string> files = _source.ListFiles();
-        int selected = 0;
+        List<string> categories = Categories(files);
+        int categorySelected = 0;
+        var fileSelected = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var repeat = new FileListRepeat();
         while (true)
         {
-            DrawFileList(files, selected);
-            FileListChoice choice = ReadFileListChoice(files.Count, selected, repeat);
-            if (choice.Leave)
+            DrawFileList("Categories", categories, categorySelected);
+            FileListChoice categoryChoice = ReadFileListChoice(categories.Count, categorySelected, repeat);
+            if (categoryChoice.Leave)
                 return;
 
-            if (choice.Move is int move)
+            if (categoryChoice.Move is int categoryMove)
             {
-                selected = Math.Clamp(move, 0, Math.Max(0, files.Count - 1));
+                categorySelected = Math.Clamp(categoryMove, 0, Math.Max(0, categories.Count - 1));
                 continue;
             }
 
-            if (choice.Open is int open && open >= 0 && open < files.Count)
+            if (categoryChoice.Open is not int categoryOpen || categoryOpen < 0 || categoryOpen >= categories.Count)
+                continue;
+
+            categorySelected = categoryOpen;
+            string category = categories[categoryOpen];
+            List<string> categoryFiles = FilesIn(files, category);
+            if (!fileSelected.TryGetValue(category, out int selected))
+                selected = 0;
+            selected = Math.Clamp(selected, 0, Math.Max(0, categoryFiles.Count - 1));
+            repeat.Direction = 0;
+
+            while (true)
             {
-                selected = open;
-                Edit(files[open]);
+                List<string> labels = categoryFiles.Select(file => Path.GetFileName(file)).ToList();
+                DrawFileList(category, labels, selected);
+                FileListChoice choice = ReadFileListChoice(categoryFiles.Count, selected, repeat);
+                if (choice.Leave)
+                    break;
+
+                if (choice.Move is int move)
+                {
+                    selected = Math.Clamp(move, 0, Math.Max(0, categoryFiles.Count - 1));
+                    fileSelected[category] = selected;
+                    continue;
+                }
+
+                if (choice.Open is int open && open >= 0 && open < categoryFiles.Count)
+                {
+                    selected = open;
+                    fileSelected[category] = selected;
+                    Edit(categoryFiles[open]);
+                    repeat.Direction = 0;
+                }
             }
+
+            repeat.Direction = 0;
         }
+    }
+
+    private static List<string> Categories(IReadOnlyList<string> files)
+    {
+        var categories = new List<string>();
+        foreach (string file in files)
+        {
+            string category = CategoryOf(file);
+            if (!categories.Contains(category, StringComparer.OrdinalIgnoreCase))
+                categories.Add(category);
+        }
+
+        categories.Sort(StringComparer.OrdinalIgnoreCase);
+        return categories;
+    }
+
+    private static List<string> FilesIn(IReadOnlyList<string> files, string category) =>
+        files.Where(file => string.Equals(CategoryOf(file), category, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private static string CategoryOf(string relativePath)
+    {
+        int slash = relativePath.IndexOf('/');
+        if (slash < 0)
+            return Path.GetFileNameWithoutExtension(relativePath);
+
+        return relativePath[..slash];
     }
 
     private void Edit(string relativePath)
@@ -441,14 +500,14 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         }
     }
 
-    private void DrawFileList(IReadOnlyList<string> files, int selected)
+    private void DrawFileList(string heading, IReadOnlyList<string> labels, int selected)
     {
         var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console);
         buffer.DrawText(0, 0, terminal.Title("== ANSI =="));
-        buffer.DrawText(0, 2, terminal.Muted("Source files under TavLib/res"));
-        for (int i = 0; i < files.Count && i < 16; i++)
+        buffer.DrawText(0, 2, terminal.Muted(heading));
+        for (int i = 0; i < labels.Count && i < 16; i++)
         {
-            string label = (i == selected ? "> " : "  ") + files[i];
+            string label = (i == selected ? "> " : "  ") + labels[i];
             string line = i == selected ? terminal.Accent(label) : terminal.Muted(label);
             buffer.DrawText(0, 4 + i, line);
         }
