@@ -10,7 +10,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const int CharRow = 13;
     private const int ColorRow = 17;
     private const int PaletteStep = 4;
-    private const int EraserLeft = 11;
+    private const int EraserLeft = 14;
     private const int ArrowRepeatDelayMs = 320;
     private const int ArrowRepeatIntervalMs = 80;
     private const char EraserStamp = '\u0001';
@@ -845,7 +845,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         "─│┌┐└┘├┤┬┴┼",
         "═║╔╗╚╝╠╣╦╩╬",
         "·•–—…°×÷«»",
-        "░▒▓█",
+        "░▒▓█▲▼",
     ];
 
     private static readonly AnsiSwatch[] Palette =
