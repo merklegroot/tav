@@ -8,7 +8,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const int CanvasLeft = 1;
     private const int CanvasColumns = AdventureLayout.ScreenWidth - 2;
     private const int CharRow = 13;
-    private const int ColorRow = 17;
+    private const int ColorRow = 18;
     private const int PaletteStep = 4;
     private const int EraserLeft = 14;
     private const int ArrowRepeatDelayMs = 320;
@@ -904,6 +904,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         "─│┌┐└┘├┤┬┴┼",
         "═║╔╗╚╝╠╣╦╩╬",
         "·•–—…°×÷«»",
+        "|\\/_~^`'.,:;()[]<>=-*@#+",
         "░▒▓█▲▼",
     ];
 
