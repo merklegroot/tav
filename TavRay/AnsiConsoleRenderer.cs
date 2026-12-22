@@ -389,6 +389,8 @@ internal static class AnsiConsoleRenderer
         DrawPortraitNudge();
         return ratio;
 
+        bool RoomPictureHidesNames() => !scroll2.IsActive && RoomPictureShowing(pictures);
+
         SmoothScrollRegion SettledRoomMap()
         {
             return new SmoothScrollRegion
@@ -492,20 +494,28 @@ internal static class AnsiConsoleRenderer
         }
 
         // Half-size glyphs. The debug list scales the fight portrait instead of keeping it on the cell grid.
+        // A room picture stays upright and sits in the room, over the map.
         void DrawScaledPictures()
         {
             if (pictures is null || pictures.Count == 0)
-                return;
-
-            int srcCols = Tav.AdventureLayout.PortraitCardOuterWidth;
-            float fullW = srcCols * cellWidth;
-            if (fullW <= 0f)
                 return;
 
             foreach (Tav.ScaledPicture picture in pictures)
             {
                 string[] src = picture.Lines;
                 if (src.Length == 0 || picture.CellWidth < 1 || picture.CellHeight < 1)
+                    continue;
+
+                if (picture.UprightInRoom)
+                {
+                    if (!scroll2.IsActive)
+                        DrawUprightRoomPicture(picture);
+                    continue;
+                }
+
+                int srcCols = Tav.AdventureLayout.PortraitCardOuterWidth;
+                float fullW = srcCols * cellWidth;
+                if (fullW <= 0f)
                     continue;
 
                 float originX = contentArea.X + picture.Column * cellWidth;
@@ -520,6 +530,63 @@ internal static class AnsiConsoleRenderer
                 for (int i = 0; i < src.Length; i++)
                     DrawLine(font, src[i], new Vector2(originX, originY + i * step), fontSize * scale, spacing * scale, cardClip);
             }
+        }
+
+        void DrawUprightRoomPicture(Tav.ScaledPicture picture)
+        {
+            int srcCols = Math.Max(1, picture.SourceColumns);
+            int srcRows = picture.Lines.Length;
+            if (cellWidth <= 0f || lineHeight <= 0f)
+                return;
+
+            int first = picture.Row;
+            int last = first + picture.CellHeight - 1;
+            float viewTop = TopOf(first);
+            float viewBottom = last + 1 < lines.Length ? TopOf(last + 1) : TopOf(last) + lineHeight;
+            float viewLeft = contentArea.X + picture.Column * cellWidth;
+            float viewW = picture.CellWidth * cellWidth;
+            float viewH = viewBottom - viewTop;
+            if (viewW < 1f || viewH < 1f)
+                return;
+
+            float srcU = 0.5f;
+            float srcV = 0.5f;
+            float screenU = srcU;
+            float screenV = srcV;
+            float persp = 1f;
+            if (tiltMap)
+                MapTiltPoint(srcU, srcV, out screenU, out screenV, out persp);
+
+            // Fit inside the room walls at this depth, with a margin so the moat stays off the jambs.
+            float fitCols = Math.Max(1f, (picture.CellWidth - 6) * persp);
+            float fitRows = Math.Max(1f, Tav.AdventureLayout.MainViewRoomPanelRows - 4);
+            float scale = Math.Min(1f, Math.Min(fitCols / srcCols, fitRows / srcRows));
+            if (scale <= 0f)
+                return;
+
+            float drawW = srcCols * cellWidth * scale;
+            float drawH = srcRows * lineHeight * scale;
+            float originX = viewLeft + screenU * viewW - drawW * 0.5f;
+            float originY = viewTop + screenV * viewH - drawH * 0.5f;
+            float step = lineHeight * scale;
+            var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
+            Raylib.BeginScissorMode(
+                (int)MathF.Floor(clip.X),
+                (int)MathF.Floor(clip.Y),
+                Math.Max(1, (int)MathF.Ceiling(clip.Width)),
+                Math.Max(1, (int)MathF.Ceiling(clip.Height)));
+            for (int i = 0; i < srcRows; i++)
+            {
+                DrawLine(
+                    font,
+                    picture.Lines[i],
+                    new Vector2(originX, originY + i * step),
+                    fontSize * scale,
+                    spacing * scale,
+                    clip);
+            }
+
+            Raylib.EndScissorMode();
         }
 
         // The monster card shifts sideways for its attack. The rest of the screen stays put.
@@ -667,7 +734,7 @@ internal static class AnsiConsoleRenderer
                 dest,
                 new Color((byte)255, (byte)255, (byte)255, (byte)255),
                 tiltMap);
-            if (tiltMap)
+            if (tiltMap && !RoomPictureHidesNames())
                 DrawUprightMapLabels(labels, font, fontSize, spacing, srcX, srcY, sw * raster, sh * raster, dest, sh, 255);
         }
 
@@ -765,7 +832,7 @@ internal static class AnsiConsoleRenderer
                     dest,
                     new Color((byte)255, (byte)255, (byte)255, alpha),
                     tilt);
-                if (tilt)
+                if (tilt && !RoomPictureHidesNames())
                     DrawUprightMapLabels(labels, font, fontSize, spacing, srcX, srcY, sw * raster, sh * raster, dest, sh, alpha);
             }
 
@@ -953,6 +1020,31 @@ internal static class AnsiConsoleRenderer
         return blanked.ToString();
     }
 
+    private static bool RoomPictureShowing(IReadOnlyList<Tav.ScaledPicture>? pictures)
+    {
+        if (pictures is null)
+            return false;
+
+        foreach (Tav.ScaledPicture picture in pictures)
+        {
+            if (picture.UprightInRoom && picture.Lines.Length > 0)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Map a flat point in the room window to its place on the tilted map.</summary>
+    private static void MapTiltPoint(float srcU, float srcV, out float screenU, out float screenV, out float width)
+    {
+        // The view texture is drawn flipped, so fragTexCoord.y is 1 at the top of the window.
+        float texY = 1f - srcV;
+        float v = texY / (MapTiltFarScale + texY * (1f - MapTiltFarScale));
+        screenV = 1f - v;
+        width = MapTiltFarScale / (MapTiltFarScale + (1f - MapTiltFarScale) * texY);
+        screenU = 0.5f + (srcU - 0.5f) * width;
+    }
+
     /// <summary>Draw room names upright on the tilted map, at the perspective position of their flat centers.</summary>
     private static void DrawUprightMapLabels(
         List<MapLabel> labels,
@@ -983,12 +1075,7 @@ internal static class AnsiConsoleRenderer
             if (srcU < -0.05f || srcU > 1.05f || srcV < -0.05f || srcV > 1.05f)
                 continue;
 
-            // The view texture is drawn flipped, so fragTexCoord.y is 1 at the top of the window.
-            float texY = 1f - srcV;
-            float v = texY / (MapTiltFarScale + texY * (1f - MapTiltFarScale));
-            float screenV = 1f - v;
-            float width = MapTiltFarScale / (MapTiltFarScale + (1f - MapTiltFarScale) * texY);
-            float screenU = 0.5f + (srcU - 0.5f) * width;
+            MapTiltPoint(srcU, srcV, out float screenU, out float screenV, out _);
             float size = fontSize * scale;
             float gap = spacing * scale;
             Vector2 ink = Raylib.MeasureTextEx(font, label.Text, size, gap);

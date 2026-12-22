@@ -1,0 +1,78 @@
+using Tav;
+using Tav.Models;
+using Xunit;
+
+namespace Tav.Tests;
+
+public class RoomImageTests
+{
+    [Fact]
+    public void Keep_entrance_has_its_own_picture()
+    {
+        string[] lines = RoomImages.Lines("castle_entrance");
+        Assert.NotEmpty(lines);
+        Assert.Contains(lines, line => line.Contains('▒') || line.Contains('│') || line.Contains('|'));
+    }
+
+    [Fact]
+    public void Rooms_without_a_picture_stay_empty()
+    {
+        Assert.Empty(RoomImages.Lines("inn"));
+    }
+
+    [Fact]
+    public void Entrance_picture_is_marked_for_upright_drawing()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        ScaledPicture? picture = AdventureLayout.BuildRoomPicture(terminal, entrance);
+
+        Assert.NotNull(picture);
+        Assert.True(picture.UprightInRoom);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth, picture.CellWidth);
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, picture.CellHeight);
+        Assert.All(picture.Lines, line => Assert.StartsWith(AdventureLayout.TitleArtMark, line, StringComparison.Ordinal));
+        Assert.True(picture.SourceColumns > AdventureLayout.MainRoomOuterWidth);
+    }
+
+    private sealed class AlwaysAnsiConsole : IConsoleWrapper
+    {
+        public bool IsOutputRedirected => false;
+        public bool IsInputRedirected => false;
+        public int WindowWidth => 80;
+        public bool SupportsHeldDirection => false;
+        public bool SupportsSubCellScroll => false;
+        public double CellHeightToWidthRatio => 2;
+        public void SetCursorVisible(bool visible) { }
+        public void Write(string? value) { }
+        public void WriteLine(string? value) { }
+        public void WriteLine() { }
+        public string? ReadLine() => null;
+        public ConsoleKeyInfo ReadKey(bool intercept) => default;
+        public bool TryReadKey(out ConsoleKeyInfo key)
+        {
+            key = default;
+            return false;
+        }
+        public bool TryGetHeldDirection(out int dx, out int dy)
+        {
+            dx = 0;
+            dy = 0;
+            return false;
+        }
+        public void SetSmoothScrollRegion(
+            int firstRow,
+            int rowCount,
+            double offsetRows,
+            int firstColumn,
+            int columnCount,
+            double offsetColumns,
+            bool restoreOverflowRule = false,
+            double fade = 0,
+            string[]? fadeLines = null,
+            bool fadeShrinks = false)
+        { }
+        public void FlushOutput() { }
+    }
+}

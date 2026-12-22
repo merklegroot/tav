@@ -446,7 +446,8 @@ public class App(
             menuItems,
             equipped,
             noticeBrightnessMilli);
-        buffer.RenderToConsole();
+        ScaledPicture? roomPicture = AdventureLayout.BuildRoomPicture(terminal, state.CurrentRoom);
+        buffer.RenderToConsole(roomPicture is null ? null : [roomPicture]);
     }
 
     private void PauseForContinue()

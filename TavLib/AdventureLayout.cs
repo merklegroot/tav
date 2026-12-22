@@ -1813,6 +1813,34 @@ public static class AdventureLayout
         DrawStackedTwoColumnFallback(buffer, AdventureBodyStartRow, leftLines, right, rightPanelTopOffset: 0);
         buffer.DrawText(0, AdventureBodyStartRow + leftLines.Length + right.Length, "");
     }
+
+    /// <summary>The current room's picture, drawn upright over the map. Null when that room has no image.</summary>
+    public static ScaledPicture? BuildRoomPicture(ITerminal t, Room room)
+    {
+        string[] art = RoomImages.Lines(room.Id);
+        if (art.Length == 0)
+            return null;
+
+        int sourceColumns = 1;
+        var lines = new string[art.Length];
+        for (int i = 0; i < art.Length; i++)
+        {
+            string line = t.UseAnsi ? art[i] : t.StripAnsi(art[i]);
+            sourceColumns = Math.Max(sourceColumns, t.VisibleLength(line));
+            lines[i] = t.UseAnsi ? TitleArtMark + line : line;
+        }
+
+        return new ScaledPicture
+        {
+            Column = 0,
+            Row = AdventureBodyStartRow + MainViewRightColumnLeadRows,
+            CellWidth = MainRoomOuterWidth,
+            CellHeight = MainViewRoomViewportRows,
+            Lines = lines,
+            SourceColumns = sourceColumns,
+            UprightInRoom = true,
+        };
+    }
 }
 
 /// <summary>Portrait cards shown under the bestiary list, and how many names still fit above them.</summary>
@@ -1835,6 +1863,12 @@ public class ScaledPicture
     public int CellWidth { get; init; }
     public int CellHeight { get; init; }
     public string[] Lines { get; init; } = [];
+
+    /// <summary>Visible columns in <see cref="Lines"/>. Zero keeps the bestiary portrait width.</summary>
+    public int SourceColumns { get; init; }
+
+    /// <summary>Draw the picture upright in the current room, over the map.</summary>
+    public bool UprightInRoom { get; init; }
 }
 
 /// <summary>
