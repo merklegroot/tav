@@ -66,6 +66,17 @@ internal static class AnsiConsoleRenderer
 
     private static readonly Color DefaultFg = new((byte)228, (byte)228, (byte)228, (byte)255);
 
+    /// <summary>A room name lifted off the tilted map so the letters stay upright.</summary>
+    private class MapLabel
+    {
+        public string Text { get; init; } = "";
+        public float X { get; init; }
+        public float Y { get; init; }
+        public float Width { get; init; }
+        public float Height { get; init; }
+        public Color Color { get; init; }
+    }
+
     /// <summary>Near-black sampled from the adventure-screen shots.</summary>
     internal static readonly Color Background = new((byte)20, (byte)20, (byte)20, (byte)255);
 
@@ -86,6 +97,12 @@ internal static class AnsiConsoleRenderer
     private static bool _mapTiltReady;
     private static int _mapTiltFarLoc;
 
+    /// <summary>Far edge of the tilted map, as a fraction of the near edge.</summary>
+    private const float MapTiltFarScale = 0.62f;
+
+    /// <summary>Rasterize the tilted map larger than the screen so thin walls survive the warp.</summary>
+    private const int MapTiltRaster = 3;
+
     private const string MapTiltFragment = """
         #version 330
         in vec2 fragTexCoord;
@@ -94,6 +111,20 @@ internal static class AnsiConsoleRenderer
         uniform vec4 colDiffuse;
         uniform float farScale;
         out vec4 finalColor;
+
+        vec4 sampleMap(vec2 uv)
+        {
+            vec2 size = vec2(textureSize(texture0, 0));
+            vec2 coord = uv * size - 0.5;
+            vec2 f = fract(coord);
+            vec2 texel = 1.0 / size;
+            vec2 base = (floor(coord) + 0.5) * texel;
+            vec4 c00 = texture(texture0, base);
+            vec4 c10 = texture(texture0, base + vec2(texel.x, 0.0));
+            vec4 c01 = texture(texture0, base + vec2(0.0, texel.y));
+            vec4 c11 = texture(texture0, base + texel);
+            return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+        }
 
         void main()
         {
@@ -105,7 +136,31 @@ internal static class AnsiConsoleRenderer
             if (srcX < 0.0 || srcX > 1.0 || srcY < 0.0 || srcY > 1.0)
                 discard;
 
-            finalColor = texture(texture0, vec2(srcX, srcY)) * colDiffuse * fragColor;
+            // Thicken strokes by a couple of source texels so corner joins survive the warp.
+            // The radius stays small enough that door gaps and stair steps remain open.
+            vec2 uv = vec2(srcX, srcY);
+            vec2 texel = 1.0 / vec2(textureSize(texture0, 0));
+            vec3 ground = vec3(20.0 / 255.0);
+            vec4 best = sampleMap(uv);
+            float bestInk = length(best.rgb - ground);
+            for (int iy = -2; iy <= 2; iy++)
+            {
+                for (int ix = -2; ix <= 2; ix++)
+                {
+                    if (ix == 0 && iy == 0)
+                        continue;
+
+                    vec4 c = sampleMap(uv + vec2(float(ix), float(iy)) * texel);
+                    float ink = length(c.rgb - ground);
+                    if (ink > bestInk)
+                    {
+                        bestInk = ink;
+                        best = c;
+                    }
+                }
+            }
+
+            finalColor = best * colDiffuse * fragColor;
         }
         """;
 
@@ -548,8 +603,9 @@ internal static class AnsiConsoleRenderer
             int maxShiftY = (int)MathF.Ceiling(lineHeight) + 2;
             int contentRight = pad + (int)MathF.Ceiling(viewLeft + (colEnd - colStart) * cellWidth - gridX) + 4;
             int contentBottom = pad + (int)MathF.Ceiling(mapBottom - gridY) + 4;
-            int tw = Math.Max(contentRight, pad + (sx - gridX) + maxShiftX + sw);
-            int th = Math.Max(contentBottom, pad + (sy - gridY) + maxShiftY + sh);
+            int raster = tiltMap ? MapTiltRaster : 1;
+            int tw = raster * Math.Max(contentRight, pad + (sx - gridX) + maxShiftX + sw);
+            int th = raster * Math.Max(contentBottom, pad + (sy - gridY) + maxShiftY + sh);
             FramebufferState caller = FramebufferState.Save();
             Rlgl.DrawRenderBatchActive();
             RenderTexture2D target = RoomMapTarget(tw, th);
@@ -558,28 +614,38 @@ internal static class AnsiConsoleRenderer
                 return;
 
             int Snap(float v) => (int)MathF.Floor(v + 0.5f);
-            float originX = pad + (viewLeft - gridX);
-            float RowYInTexture(float screenY) => pad + (screenY - gridY);
+            float originX = raster * (pad + (viewLeft - gridX));
+            float RowYInTexture(float screenY) => raster * (pad + (screenY - gridY));
+            float drawSize = fontSize * raster;
+            float drawSpacing = spacing * raster;
             FramebufferState previous = FramebufferState.Save();
             Raylib.BeginTextureMode(target);
             Raylib.ClearBackground(Background);
             var texClip = new Rectangle(0, 0, tw, th);
+            var labels = new List<MapLabel>();
             for (int li = first; li <= limit; li++)
             {
                 string panel = SplitColumns(lines[li], colStart, colEnd)[1];
-                float bar = halfRow[li] ? lineHeight * 0.5f : 0f;
-                DrawLine(font, panel, new Vector2(originX, RowYInTexture(TopOf(li))), fontSize, spacing, texClip, bar);
+                float rowY = RowYInTexture(TopOf(li));
+                if (tiltMap)
+                    panel = LiftMapLabels(panel, font, drawSize, drawSpacing, originX, rowY, labels);
+                float bar = halfRow[li] ? lineHeight * 0.5f * raster : 0f;
+                DrawLine(font, panel, new Vector2(originX, rowY), drawSize, drawSpacing, texClip, bar);
             }
 
             if (hasOverflow)
             {
-                float bar = overflowSlot < lineHeight ? lineHeight * 0.5f : 0f;
+                float bar = overflowSlot < lineHeight ? lineHeight * 0.5f * raster : lineHeight * raster;
+                float rowY = RowYInTexture(TopOf(limit) + SlotOf(limit));
+                string overflow = region.OverflowLine;
+                if (tiltMap)
+                    overflow = LiftMapLabels(overflow, font, drawSize, drawSpacing, originX, rowY, labels);
                 DrawLine(
                     font,
-                    region.OverflowLine,
-                    new Vector2(originX, RowYInTexture(TopOf(limit) + SlotOf(limit))),
-                    fontSize,
-                    spacing,
+                    overflow,
+                    new Vector2(originX, rowY),
+                    drawSize,
+                    drawSpacing,
                     texClip,
                     bar);
             }
@@ -587,17 +653,20 @@ internal static class AnsiConsoleRenderer
             Raylib.EndTextureMode();
             previous.Restore();
 
-            int srcX = pad + (sx - gridX) + Math.Clamp(Snap(region.OffsetColumns * cellWidth), 0, maxShiftX);
-            int srcY = pad + (sy - gridY) + Math.Clamp(Snap(ShiftY(region)), 0, maxShiftY);
+            int srcX = raster * (pad + (sx - gridX) + Math.Clamp(Snap(region.OffsetColumns * cellWidth), 0, maxShiftX));
+            int srcY = raster * (pad + (sy - gridY) + Math.Clamp(Snap(ShiftY(region)), 0, maxShiftY));
+            var dest = new Rectangle(sx, sy, sw, sh);
             BlitRoomMap(
                 target,
                 srcX,
                 srcY,
-                sw,
-                sh,
-                new Rectangle(sx, sy, sw, sh),
+                sw * raster,
+                sh * raster,
+                dest,
                 new Color((byte)255, (byte)255, (byte)255, (byte)255),
                 tiltMap);
+            if (tiltMap)
+                DrawUprightMapLabels(labels, font, fontSize, spacing, srcX, srcY, sw * raster, sh * raster, dest, sh, 255);
         }
 
         // The floor you are leaving fades. Going down it grows; going up it shrinks. The next floor fades in at the same size.
@@ -631,8 +700,10 @@ internal static class AnsiConsoleRenderer
             int gridX = sx & ~1;
             int gridY = sy & ~1;
             const int pad = 8;
-            int tw = pad + (int)MathF.Ceiling(viewLeft + viewW - gridX) + 4;
-            int th = pad + (int)MathF.Ceiling(viewBottom - gridY) + 4;
+            bool tilt = tiltMap && region.FirstColumn == 0;
+            int raster = tilt ? MapTiltRaster : 1;
+            int tw = raster * (pad + (int)MathF.Ceiling(viewLeft + viewW - gridX) + 4);
+            int th = raster * (pad + (int)MathF.Ceiling(viewBottom - gridY) + 4);
             FramebufferState caller = FramebufferState.Save();
             Rlgl.DrawRenderBatchActive();
             RenderTexture2D target = RoomMapTarget(tw, th);
@@ -640,12 +711,17 @@ internal static class AnsiConsoleRenderer
             if (!Raylib.IsRenderTextureReady(target))
                 return;
 
-            float originX = pad + (viewLeft - gridX);
-            float RowYInTexture(float screenY) => pad + (screenY - gridY);
+            float originX = raster * (pad + (viewLeft - gridX));
+            float RowYInTexture(float screenY) => raster * (pad + (screenY - gridY));
+            float drawSize = fontSize * raster;
+            float drawSpacing = spacing * raster;
             var texClip = new Rectangle(0, 0, tw, th);
+            var labels = new List<MapLabel>();
+            bool hideLabels = tilt;
 
             void Paint(bool incoming)
             {
+                labels.Clear();
                 FramebufferState previous = FramebufferState.Save();
                 Raylib.BeginTextureMode(target);
                 Raylib.ClearBackground(Background);
@@ -658,8 +734,11 @@ internal static class AnsiConsoleRenderer
                     string panel = incoming
                         ? region.FadeLines[i]
                         : SplitColumns(lines[li], colStart, colEnd)[1];
-                    float bar = halfRow[li] ? lineHeight * 0.5f : 0f;
-                    DrawLine(font, panel, new Vector2(originX, RowYInTexture(TopOf(li))), fontSize, spacing, texClip, bar);
+                    float rowY = RowYInTexture(TopOf(li));
+                    if (hideLabels)
+                        panel = LiftMapLabels(panel, font, drawSize, drawSpacing, originX, rowY, labels);
+                    float bar = halfRow[li] ? lineHeight * 0.5f * raster : 0f;
+                    DrawLine(font, panel, new Vector2(originX, rowY), drawSize, drawSpacing, texClip, bar);
                 }
 
                 Raylib.EndTextureMode();
@@ -668,22 +747,24 @@ internal static class AnsiConsoleRenderer
 
             void Blit(byte alpha, float scale)
             {
-                int srcX = pad + (sx - gridX);
-                int srcY = pad + (sy - gridY);
+                int srcX = raster * (pad + (sx - gridX));
+                int srcY = raster * (pad + (sy - gridY));
                 float dw = sw * scale;
                 float dh = sh * scale;
                 float dx = sx - (dw - sw) * 0.5f;
                 float dy = sy - (dh - sh) * 0.5f;
-                bool tilt = tiltMap && region.FirstColumn == 0;
+                var dest = new Rectangle(dx, dy, dw, dh);
                 BlitRoomMap(
                     target,
                     srcX,
                     srcY,
-                    sw,
-                    sh,
-                    new Rectangle(dx, dy, dw, dh),
+                    sw * raster,
+                    sh * raster,
+                    dest,
                     new Color((byte)255, (byte)255, (byte)255, alpha),
                     tilt);
+                if (tilt)
+                    DrawUprightMapLabels(labels, font, fontSize, spacing, srcX, srcY, sw * raster, sh * raster, dest, sh, alpha);
             }
 
             float t = Math.Clamp(region.Fade, 0f, 1f);
@@ -775,6 +856,150 @@ internal static class AnsiConsoleRenderer
         private delegate void BindFramebufferFn(int target, uint framebuffer);
     }
 
+    /// <summary>Take lettered room names out of a map row and remember where they sat.</summary>
+    private static string LiftMapLabels(
+        string panel,
+        Font font,
+        float fontSize,
+        float spacing,
+        float originX,
+        float rowY,
+        List<MapLabel> labels)
+    {
+        if (string.IsNullOrEmpty(panel) || !panel.Contains("\x1b[210;", StringComparison.Ordinal))
+            return panel;
+
+        var blanked = new System.Text.StringBuilder(panel.Length);
+        Color fg = DefaultFg;
+        bool dim = false;
+        int fadeMilli = 1000;
+        float cellW = MeasureGlyphWidth(font, "M", fontSize, spacing);
+        float lineH = MeasureCellHeight(font, fontSize, spacing);
+        float x = originX;
+        int i = 0;
+        while (i < panel.Length)
+        {
+            int at = i;
+            if (TryConsumeCsi(panel, ref i, out char final, out ReadOnlySpan<char> paramSpan))
+            {
+                blanked.Append(panel, at, i - at);
+                if (final == 'm' && TryBeginLabelCenter(paramSpan, font, panel, i, fontSize, spacing, out float dx, out float dy, out int nameLen))
+                {
+                    int textAt = i;
+                    int taken = 0;
+                    var text = new System.Text.StringBuilder();
+                    while (i < panel.Length && taken < nameLen)
+                    {
+                        int before = i;
+                        if (TryConsumeCsi(panel, ref i, out char innerFinal, out ReadOnlySpan<char> innerParam))
+                        {
+                            // A repeated color mark can reopen CSI 210 after the name has already ended.
+                            // Stop at CSI 211 so the door jambs after the name stay on the wall.
+                            if (innerFinal == 'm' && innerParam.SequenceEqual("211".AsSpan()))
+                            {
+                                i = before;
+                                break;
+                            }
+
+                            if (innerFinal == 'm')
+                                ApplySgr(innerParam, ref fg, ref dim, ref fadeMilli);
+                            continue;
+                        }
+
+                        int adv = char.IsSurrogatePair(panel, i) ? 2 : 1;
+                        text.Append(panel, i, adv);
+                        blanked.Append(' ', adv);
+                        i += adv;
+                        taken++;
+                    }
+
+                    string label = text.ToString();
+                    if (label.Any(char.IsLetter))
+                    {
+                        labels.Add(new MapLabel
+                        {
+                            Text = label,
+                            X = x + dx,
+                            Y = rowY + dy,
+                            Width = Math.Max(cellW, Math.Max(taken, 1) * cellW),
+                            Height = lineH,
+                            Color = FadeTowardBackground(dim ? DimColor(fg) : fg, fadeMilli),
+                        });
+                    }
+                    else
+                    {
+                        // A lock or other mark stays in the tilted drawing.
+                        blanked.Length -= taken;
+                        blanked.Append(panel, textAt, i - textAt);
+                    }
+
+                    x += taken * cellW;
+                    continue;
+                }
+
+                if (final == 'm')
+                    ApplySgr(paramSpan, ref fg, ref dim, ref fadeMilli);
+                continue;
+            }
+
+            int step = char.IsSurrogatePair(panel, i) ? 2 : 1;
+            blanked.Append(panel, i, step);
+            x += cellW;
+            i += step;
+        }
+
+        return blanked.ToString();
+    }
+
+    /// <summary>Draw room names upright on the tilted map, at the perspective position of their flat centers.</summary>
+    private static void DrawUprightMapLabels(
+        List<MapLabel> labels,
+        Font font,
+        float fontSize,
+        float spacing,
+        int srcX,
+        int srcY,
+        int sw,
+        int sh,
+        Rectangle dest,
+        float screenHeight,
+        byte alpha)
+    {
+        if (labels.Count == 0 || sw < 1 || sh < 1 || screenHeight < 1f)
+            return;
+
+        float scale = dest.Height / screenHeight;
+        int clipX = (int)MathF.Floor(dest.X);
+        int clipY = (int)MathF.Floor(dest.Y);
+        int clipW = Math.Max(1, (int)MathF.Ceiling(dest.Width));
+        int clipH = Math.Max(1, (int)MathF.Ceiling(dest.Height));
+        Raylib.BeginScissorMode(clipX, clipY, clipW, clipH);
+        foreach (MapLabel label in labels)
+        {
+            float srcU = (label.X + label.Width * 0.5f - srcX) / sw;
+            float srcV = (label.Y + label.Height * 0.5f - srcY) / sh;
+            if (srcU < -0.05f || srcU > 1.05f || srcV < -0.05f || srcV > 1.05f)
+                continue;
+
+            // The view texture is drawn flipped, so fragTexCoord.y is 1 at the top of the window.
+            float texY = 1f - srcV;
+            float v = texY / (MapTiltFarScale + texY * (1f - MapTiltFarScale));
+            float screenV = 1f - v;
+            float width = MapTiltFarScale / (MapTiltFarScale + (1f - MapTiltFarScale) * texY);
+            float screenU = 0.5f + (srcU - 0.5f) * width;
+            float size = fontSize * scale;
+            float gap = spacing * scale;
+            Vector2 ink = Raylib.MeasureTextEx(font, label.Text, size, gap);
+            float drawX = dest.X + screenU * dest.Width - ink.X * 0.5f;
+            float drawY = dest.Y + screenV * dest.Height - ink.Y * 0.5f;
+            Color color = label.Color;
+            color.A = alpha;
+            Raylib.DrawTextEx(font, label.Text, new Vector2(drawX, drawY), size, gap, color);
+        }
+
+        Raylib.EndScissorMode();
+    }
+
     /// <summary>The adventure main screen marks the mini-map with <see cref="Tav.AdventureLayout.GridSnapMark"/>.</summary>
     private static bool MapTiltReady()
     {
@@ -841,7 +1066,7 @@ internal static class AnsiConsoleRenderer
 
         float viewY = view.Texture.Height - sh;
         Raylib.SetTextureFilter(view.Texture, TextureFilter.TEXTURE_FILTER_BILINEAR);
-        Raylib.SetShaderValue(_mapTilt, _mapTiltFarLoc, 0.62f, ShaderUniformDataType.SHADER_UNIFORM_FLOAT);
+        Raylib.SetShaderValue(_mapTilt, _mapTiltFarLoc, MapTiltFarScale, ShaderUniformDataType.SHADER_UNIFORM_FLOAT);
         Raylib.BeginShaderMode(_mapTilt);
         Raylib.DrawTexturePro(
             view.Texture,
