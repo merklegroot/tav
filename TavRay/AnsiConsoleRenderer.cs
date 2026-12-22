@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Raylib_cs;
 
 namespace TavRay;
@@ -74,6 +75,40 @@ internal static class AnsiConsoleRenderer
     private static int _roomMapH;
     private static bool _roomMapReady;
 
+    /// <summary>Visible room-map window, copied so the tilt shader can sample a 0–1 image.</summary>
+    private static RenderTexture2D _mapView;
+    private static int _mapViewW;
+    private static int _mapViewH;
+    private static bool _mapViewReady;
+
+    private static Shader _mapTilt;
+    private static bool _mapTiltTried;
+    private static bool _mapTiltReady;
+    private static int _mapTiltFarLoc;
+
+    private const string MapTiltFragment = """
+        #version 330
+        in vec2 fragTexCoord;
+        in vec4 fragColor;
+        uniform sampler2D texture0;
+        uniform vec4 colDiffuse;
+        uniform float farScale;
+        out vec4 finalColor;
+
+        void main()
+        {
+            // The near edge stays full width. The far edge narrows, and rows compress toward it.
+            float v = fragTexCoord.y;
+            float srcY = (v * farScale) / max(0.0001, 1.0 - v * (1.0 - farScale));
+            float width = farScale / max(0.0001, farScale + (1.0 - farScale) * srcY);
+            float srcX = (fragTexCoord.x - 0.5) / width + 0.5;
+            if (srcX < 0.0 || srcX > 1.0 || srcY < 0.0 || srcY > 1.0)
+                discard;
+
+            finalColor = texture(texture0, vec2(srcX, srcY)) * colDiffuse * fragColor;
+        }
+        """;
+
     /// <summary>
     /// Draws a multi-line snapshot with margins; clips to the given area.
     /// Returns the drawn cell height-to-width ratio, or 0 when nothing was drawn.
@@ -108,6 +143,15 @@ internal static class AnsiConsoleRenderer
         float RowY(int li) => contentArea.Y + (li - startLine) * lineHeight;
 
         bool anyScroll = scroll.IsActive || scroll2.IsActive;
+        bool tiltMap = false;
+        for (int li = 0; li < lines.Length; li++)
+        {
+            if (!lines[li].Contains(Tav.AdventureLayout.GridSnapMark, StringComparison.Ordinal))
+                continue;
+
+            tiltMap = MapTiltReady();
+            break;
+        }
         var slack = new float[lines.Length];
         var halfRow = new bool[lines.Length];
         float runningSlack = 0f;
@@ -195,6 +239,21 @@ internal static class AnsiConsoleRenderer
 
                 if (!packedLine)
                 {
+                    int mapFirst = Tav.AdventureLayout.AdventureBodyStartRow + Tav.AdventureLayout.MainViewRightColumnLeadRows;
+                    int mapLast = mapFirst + Tav.AdventureLayout.MainViewRoomViewportRows - 1;
+                    if (tiltMap && li >= mapFirst && li <= mapLast)
+                    {
+                        string[] mapParts = SplitColumns(lines[li], 0, Tav.AdventureLayout.MainRoomOuterWidth);
+                        DrawLine(
+                            font,
+                            mapParts[2],
+                            new Vector2(contentArea.X + Tav.AdventureLayout.MainRoomOuterWidth * cellWidth, y),
+                            fontSize,
+                            spacing,
+                            contentArea);
+                        continue;
+                    }
+
                     DrawLine(font, lines[li], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
                     continue;
                 }
@@ -204,7 +263,8 @@ internal static class AnsiConsoleRenderer
                 string[] parts = SplitColumns(lines[li], panelX, panelX + panelW);
                 DrawLine(font, parts[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
                 float rightY = TopOf(li);
-                DrawLine(font, parts[1], new Vector2(contentArea.X + panelX * cellWidth, rightY), fontSize, spacing, contentArea, bar);
+                if (!tiltMap)
+                    DrawLine(font, parts[1], new Vector2(contentArea.X + panelX * cellWidth, rightY), fontSize, spacing, contentArea, bar);
                 DrawLine(font, parts[2], new Vector2(contentArea.X + (panelX + panelW) * cellWidth, y), fontSize, spacing, contentArea);
                 continue;
             }
@@ -251,26 +311,37 @@ internal static class AnsiConsoleRenderer
                 Raylib.EndScissorMode();
         }
 
-        if (!anyScroll)
+        if (anyScroll)
         {
-            DrawScaledPictures();
-            DrawPortraitNudge();
-            return ratio;
+            if (scroll.Fade > 0.001f && scroll.FadeLines is { Length: > 0 })
+                DrawRoomFade(scroll);
+            else
+                MaskScroll(scroll);
+            if (scroll2.Fade > 0.001f && scroll2.FadeLines is { Length: > 0 })
+                DrawRoomFade(scroll2);
+            else if (scroll2.IsActive)
+                DrawRoomMap(scroll2);
+            else
+                MaskScroll(scroll2);
         }
 
-        if (scroll.Fade > 0.001f && scroll.FadeLines is { Length: > 0 })
-            DrawRoomFade(scroll);
-        else
-            MaskScroll(scroll);
-        if (scroll2.Fade > 0.001f && scroll2.FadeLines is { Length: > 0 })
-            DrawRoomFade(scroll2);
-        else if (scroll2.IsActive)
-            DrawRoomMap(scroll2);
-        else
-            MaskScroll(scroll2);
+        if (tiltMap && !scroll2.IsActive)
+            DrawRoomMap(SettledRoomMap());
+
         DrawScaledPictures();
         DrawPortraitNudge();
         return ratio;
+
+        SmoothScrollRegion SettledRoomMap()
+        {
+            return new SmoothScrollRegion
+            {
+                FirstRow = Tav.AdventureLayout.AdventureBodyStartRow + Tav.AdventureLayout.MainViewRightColumnLeadRows,
+                RowCount = Tav.AdventureLayout.MainViewRoomViewportRows,
+                FirstColumn = 0,
+                ColumnCount = Tav.AdventureLayout.MainRoomOuterWidth,
+            };
+        }
 
         void MaskScroll(SmoothScrollRegion region)
         {
@@ -479,13 +550,17 @@ internal static class AnsiConsoleRenderer
             int contentBottom = pad + (int)MathF.Ceiling(mapBottom - gridY) + 4;
             int tw = Math.Max(contentRight, pad + (sx - gridX) + maxShiftX + sw);
             int th = Math.Max(contentBottom, pad + (sy - gridY) + maxShiftY + sh);
+            FramebufferState caller = FramebufferState.Save();
+            Rlgl.DrawRenderBatchActive();
             RenderTexture2D target = RoomMapTarget(tw, th);
+            caller.Restore();
             if (!Raylib.IsRenderTextureReady(target))
                 return;
 
             int Snap(float v) => (int)MathF.Floor(v + 0.5f);
             float originX = pad + (viewLeft - gridX);
             float RowYInTexture(float screenY) => pad + (screenY - gridY);
+            FramebufferState previous = FramebufferState.Save();
             Raylib.BeginTextureMode(target);
             Raylib.ClearBackground(Background);
             var texClip = new Rectangle(0, 0, tw, th);
@@ -510,18 +585,19 @@ internal static class AnsiConsoleRenderer
             }
 
             Raylib.EndTextureMode();
+            previous.Restore();
 
             int srcX = pad + (sx - gridX) + Math.Clamp(Snap(region.OffsetColumns * cellWidth), 0, maxShiftX);
             int srcY = pad + (sy - gridY) + Math.Clamp(Snap(ShiftY(region)), 0, maxShiftY);
-            // Render textures are stored bottom-up. Negative height flips this window right-side up.
-            float sourceY = th - srcY - sh;
-            Raylib.DrawTexturePro(
-                target.Texture,
-                new Rectangle(srcX, sourceY, sw, -sh),
+            BlitRoomMap(
+                target,
+                srcX,
+                srcY,
+                sw,
+                sh,
                 new Rectangle(sx, sy, sw, sh),
-                Vector2.Zero,
-                0f,
-                new Color((byte)255, (byte)255, (byte)255, (byte)255));
+                new Color((byte)255, (byte)255, (byte)255, (byte)255),
+                tiltMap);
         }
 
         // The floor you are leaving fades. Going down it grows; going up it shrinks. The next floor fades in at the same size.
@@ -557,7 +633,10 @@ internal static class AnsiConsoleRenderer
             const int pad = 8;
             int tw = pad + (int)MathF.Ceiling(viewLeft + viewW - gridX) + 4;
             int th = pad + (int)MathF.Ceiling(viewBottom - gridY) + 4;
+            FramebufferState caller = FramebufferState.Save();
+            Rlgl.DrawRenderBatchActive();
             RenderTexture2D target = RoomMapTarget(tw, th);
+            caller.Restore();
             if (!Raylib.IsRenderTextureReady(target))
                 return;
 
@@ -567,6 +646,7 @@ internal static class AnsiConsoleRenderer
 
             void Paint(bool incoming)
             {
+                FramebufferState previous = FramebufferState.Save();
                 Raylib.BeginTextureMode(target);
                 Raylib.ClearBackground(Background);
                 int rows = incoming ? Math.Min(count, region.FadeLines.Length) : limit - first + 1;
@@ -583,24 +663,27 @@ internal static class AnsiConsoleRenderer
                 }
 
                 Raylib.EndTextureMode();
+                previous.Restore();
             }
 
             void Blit(byte alpha, float scale)
             {
                 int srcX = pad + (sx - gridX);
                 int srcY = pad + (sy - gridY);
-                float sourceY = th - srcY - sh;
                 float dw = sw * scale;
                 float dh = sh * scale;
                 float dx = sx - (dw - sw) * 0.5f;
                 float dy = sy - (dh - sh) * 0.5f;
-                Raylib.DrawTexturePro(
-                    target.Texture,
-                    new Rectangle(srcX, sourceY, sw, -sh),
+                bool tilt = tiltMap && region.FirstColumn == 0;
+                BlitRoomMap(
+                    target,
+                    srcX,
+                    srcY,
+                    sw,
+                    sh,
                     new Rectangle(dx, dy, dw, dh),
-                    Vector2.Zero,
-                    0f,
-                    new Color((byte)255, (byte)255, (byte)255, alpha));
+                    new Color((byte)255, (byte)255, (byte)255, alpha),
+                    tilt);
             }
 
             float t = Math.Clamp(region.Fade, 0f, 1f);
@@ -613,6 +696,183 @@ internal static class AnsiConsoleRenderer
             Blit((byte)MathF.Round((1f - t) * 255f), leaveScale);
             Raylib.EndScissorMode();
         }
+    }
+
+    /// <summary>OpenGL framebuffer and viewport, so a nested room-map pass can return to the caller's target.</summary>
+    private struct FramebufferState
+    {
+        public int Id { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
+        public int Width { get; init; }
+        public int Height { get; init; }
+
+        public static FramebufferState Save()
+        {
+            if (!Gl.Ready)
+                return default;
+
+            int[] fbo = new int[1];
+            int[] viewport = new int[4];
+            Gl.GetIntegerv(0x8CA6, fbo);
+            Gl.GetIntegerv(0x0BA2, viewport);
+            return new FramebufferState
+            {
+                Id = fbo[0],
+                X = viewport[0],
+                Y = viewport[1],
+                Width = viewport[2],
+                Height = viewport[3],
+            };
+        }
+
+        public readonly void Restore()
+        {
+            if (!Gl.Ready || Width <= 0 || Height <= 0)
+                return;
+
+            Gl.BindFramebuffer(0x8D40, (uint)Id);
+            Rlgl.Viewport(X, Y, Width, Height);
+        }
+    }
+
+    private static class Gl
+    {
+        private static readonly bool Loaded;
+        private static readonly GetIntegervFn? GetIntegervProc;
+        private static readonly BindFramebufferFn? BindFramebufferProc;
+
+        public static bool Ready => Loaded;
+
+        static Gl()
+        {
+            string[] names = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                ? ["/System/Library/Frameworks/OpenGL.framework/OpenGL"]
+                : RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                    ? ["opengl32.dll"]
+                    : ["libGL.so.1", "libGL.so"];
+            foreach (string name in names)
+            {
+                if (!NativeLibrary.TryLoad(name, out IntPtr lib))
+                    continue;
+                if (!NativeLibrary.TryGetExport(lib, "glGetIntegerv", out IntPtr get)
+                    || !NativeLibrary.TryGetExport(lib, "glBindFramebuffer", out IntPtr bind))
+                    continue;
+
+                GetIntegervProc = Marshal.GetDelegateForFunctionPointer<GetIntegervFn>(get);
+                BindFramebufferProc = Marshal.GetDelegateForFunctionPointer<BindFramebufferFn>(bind);
+                Loaded = true;
+                return;
+            }
+        }
+
+        public static void GetIntegerv(int name, int[] values) => GetIntegervProc!(name, values);
+
+        public static void BindFramebuffer(int target, uint framebuffer) => BindFramebufferProc!(target, framebuffer);
+
+        private delegate void GetIntegervFn(int name, int[] values);
+
+        private delegate void BindFramebufferFn(int target, uint framebuffer);
+    }
+
+    /// <summary>The adventure main screen marks the mini-map with <see cref="Tav.AdventureLayout.GridSnapMark"/>.</summary>
+    private static bool MapTiltReady()
+    {
+        if (_mapTiltTried)
+            return _mapTiltReady;
+
+        _mapTiltTried = true;
+        FramebufferState previous = FramebufferState.Save();
+        _mapTilt = Raylib.LoadShaderFromMemory(null, MapTiltFragment);
+        previous.Restore();
+        _mapTiltReady = Raylib.IsShaderReady(_mapTilt);
+        if (!_mapTiltReady)
+            return false;
+
+        _mapTiltFarLoc = Raylib.GetShaderLocation(_mapTilt, "farScale");
+        return true;
+    }
+
+    /// <summary>Copy a room-map window to the screen, optionally tilted back in perspective.</summary>
+    private static void BlitRoomMap(
+        RenderTexture2D source,
+        int srcX,
+        int srcY,
+        int sw,
+        int sh,
+        Rectangle dest,
+        Color tint,
+        bool tilted)
+    {
+        if (sw < 1 || sh < 1)
+            return;
+
+        // Render textures are stored bottom-up. Negative height flips this window right-side up.
+        float sourceY = source.Texture.Height - srcY - sh;
+        var sourceRect = new Rectangle(srcX, sourceY, sw, -sh);
+        if (!tilted || !MapTiltReady())
+        {
+            Raylib.DrawTexturePro(source.Texture, sourceRect, dest, Vector2.Zero, 0f, tint);
+            return;
+        }
+
+        FramebufferState caller = FramebufferState.Save();
+        Rlgl.DrawRenderBatchActive();
+        RenderTexture2D view = MapViewTarget(sw, sh);
+        caller.Restore();
+        if (!Raylib.IsRenderTextureReady(view))
+        {
+            Raylib.DrawTexturePro(source.Texture, sourceRect, dest, Vector2.Zero, 0f, tint);
+            return;
+        }
+
+        FramebufferState previous = FramebufferState.Save();
+        Raylib.BeginTextureMode(view);
+        Raylib.ClearBackground(Background);
+        Raylib.DrawTexturePro(
+            source.Texture,
+            sourceRect,
+            new Rectangle(0, 0, sw, sh),
+            Vector2.Zero,
+            0f,
+            new Color((byte)255, (byte)255, (byte)255, (byte)255));
+        Raylib.EndTextureMode();
+        previous.Restore();
+
+        float viewY = view.Texture.Height - sh;
+        Raylib.SetTextureFilter(view.Texture, TextureFilter.TEXTURE_FILTER_BILINEAR);
+        Raylib.SetShaderValue(_mapTilt, _mapTiltFarLoc, 0.62f, ShaderUniformDataType.SHADER_UNIFORM_FLOAT);
+        Raylib.BeginShaderMode(_mapTilt);
+        Raylib.DrawTexturePro(
+            view.Texture,
+            new Rectangle(0, viewY, sw, -sh),
+            dest,
+            Vector2.Zero,
+            0f,
+            tint);
+        Raylib.EndShaderMode();
+        Raylib.SetTextureFilter(view.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+    }
+
+    /// <summary>Reuse one framebuffer for the visible room-map window.</summary>
+    private static RenderTexture2D MapViewTarget(int width, int height)
+    {
+        if (_mapViewReady && _mapViewW == width && _mapViewH == height && Raylib.IsRenderTextureReady(_mapView))
+            return _mapView;
+
+        if (_mapViewReady && Raylib.IsRenderTextureReady(_mapView))
+            Raylib.UnloadRenderTexture(_mapView);
+
+        _mapView = Raylib.LoadRenderTexture(width, height);
+        _mapViewW = width;
+        _mapViewH = height;
+        _mapViewReady = Raylib.IsRenderTextureReady(_mapView);
+        if (!_mapViewReady)
+            return _mapView;
+
+        Raylib.SetTextureFilter(_mapView.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+        Raylib.SetTextureWrap(_mapView.Texture, TextureWrap.TEXTURE_WRAP_CLAMP);
+        return _mapView;
     }
 
     /// <summary>Reuse one framebuffer for the room card. A new size replaces the previous one.</summary>
