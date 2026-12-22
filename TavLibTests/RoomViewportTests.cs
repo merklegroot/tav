@@ -7,7 +7,7 @@ namespace Tav.Tests;
 public class RoomViewportTests
 {
     [Fact]
-    public void Entrance_shows_a_sliver_of_each_bordering_room()
+    public void Entrance_shows_exit_arrows_instead_of_a_room_border()
     {
         var rooms = new RoomStore().LoadAll();
         Room entrance = rooms.Single(r => r.Id == "castle_entrance");
@@ -20,24 +20,38 @@ public class RoomViewportTests
 
         Assert.Equal(
             [
-                " └────┐ ┌─────┘ ",
-                "      │ │       ",
-                "┐┌────┘ └─────┐┌",
-                "└┘    Keep    └┘",
-                "┌┐  Entrance  ┌┐",
-                "┘└────────────┘└",
+                "                ",
+                "                ",
+                "        ↑       ",
+                "                ",
+                " ←            → ",
+                "                ",
                 "                ",
                 "                ",
             ],
             lines.Select(terminal.StripAnsi).ToArray());
 
-        Assert.Contains("\x1b[210;4;12;0;4mKeep\x1b[211m", lines[3], StringComparison.Ordinal);
-        Assert.Contains("\x1b[210;2;12;0;8mEntrance\x1b[211m", lines[4], StringComparison.Ordinal);
-        Assert.Contains("\x1b[32m", lines[0], StringComparison.Ordinal);
-        Assert.DoesNotContain("\x1b[1m", lines[0], StringComparison.Ordinal);
-        Assert.StartsWith("\x1b[36m\x1b[219;1m┐", lines[2], StringComparison.Ordinal);
-        Assert.Contains("\x1b[1m\x1b[32m", lines[2], StringComparison.Ordinal);
-        Assert.EndsWith("\x1b[32m\x1b[219;1m┌\x1b[0m", lines[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("─", string.Join('\n', lines.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.DoesNotContain("Keep", string.Join('\n', lines.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.Contains("\x1b[1m\x1b[32m↑", lines[2], StringComparison.Ordinal);
+        Assert.Contains("\x1b[1m\x1b[32m←", lines[4], StringComparison.Ordinal);
+        Assert.Contains("\x1b[1m\x1b[32m→", lines[4], StringComparison.Ordinal);
+        Assert.DoesNotContain("↓", string.Join('\n', lines.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+
+        string[] wide = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            entrance,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, wide.Length);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth, terminal.VisibleLength(wide[2]));
+        Assert.Equal('↑', terminal.StripAnsi(wide[2]).Trim()[0]);
+        Assert.DoesNotContain("Keep Entrance", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.Contains("←", terminal.StripAnsi(wide[10]), StringComparison.Ordinal);
+        Assert.Contains("→", terminal.StripAnsi(wide[10]), StringComparison.Ordinal);
+        Assert.DoesNotContain("↓", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -307,8 +321,14 @@ public class RoomViewportTests
         Assert.Equal(terminal.StripAnsi(to[7]), terminal.StripAnsi(step[3]));
         Assert.Equal(terminal.StripAnsi(from[3]), terminal.StripAnsi(step[4]));
         Assert.Equal(terminal.StripAnsi(from[6]), terminal.StripAnsi(step[7]));
-        // The shared wall is the entrance's own top, including the inn and the courtyard.
-        Assert.Equal(terminal.StripAnsi(from[2]), terminal.StripAnsi(to[7]));
+
+        Room hall = rooms.Single(r => r.Id == "great_hall");
+        string[] cobbleView = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, cobble, rooms, AdventureLayout.MapPanelOuterWidth);
+        string[] hallView = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, hall, rooms, AdventureLayout.MapPanelOuterWidth);
+        // The shared wall is the destination's own bottom, including the neighboring rooms.
+        Assert.Equal(terminal.StripAnsi(cobbleView[2]), terminal.StripAnsi(hallView[7]));
     }
 
     [Fact]

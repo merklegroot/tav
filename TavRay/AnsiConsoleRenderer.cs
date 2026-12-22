@@ -392,8 +392,6 @@ internal static class AnsiConsoleRenderer
         DrawPortraitNudge();
         return ratio;
 
-        bool RoomPictureHidesNames() => RoomPictureShowing(pictures);
-
         SmoothScrollRegion SettledRoomMap()
         {
             return new SmoothScrollRegion
@@ -566,10 +564,32 @@ internal static class AnsiConsoleRenderer
             if (scale <= 0f)
                 return;
 
-            float drawW = srcCols * cellWidth * scale;
+            int titleCount = 0;
+            if (!string.IsNullOrEmpty(picture.Title))
+                titleCount = Math.Clamp(picture.Title.Split('\n').Length, 1, 2);
+
+            float titleGap = lineHeight * 0.25f;
+            float titleH = titleCount * lineHeight;
+            int panelRows = Math.Max(2, picture.CellHeight - (Tav.AdventureLayout.MainViewNeighborPeekRows + Tav.AdventureLayout.RoomHallRows) * 2);
+            int cardTop = Tav.AdventureLayout.MainViewNeighborPeekRows + Tav.AdventureLayout.RoomHallRows;
+            int cardBottom = cardTop + panelRows - 1;
+            float topLimit = TopOf(Math.Min(lines.Length - 1, first + cardTop)) + lineHeight;
+            float bottomLimit = TopOf(Math.Min(lines.Length - 1, first + cardBottom));
+            float availH = bottomLimit - topLimit - titleH - titleGap;
             float drawH = srcRows * lineHeight * scale;
+            if (availH > 1f && drawH > availH)
+                scale *= availH / drawH;
+
+            float drawW = srcCols * cellWidth * scale;
+            drawH = srcRows * lineHeight * scale;
             float originX = viewLeft + screenU * viewW - drawW * 0.5f + (float)picture.OffsetColumns * cellWidth;
-            float originY = viewTop + screenV * viewH - drawH * 0.5f + (float)picture.OffsetRows * lineHeight;
+            float blockH = drawH + titleGap + titleH;
+            float originY = viewTop + screenV * viewH - blockH * 0.5f + (float)picture.OffsetRows * lineHeight;
+            if (originY < topLimit)
+                originY = topLimit;
+            if (originY + blockH > bottomLimit)
+                originY = bottomLimit - blockH;
+
             float step = lineHeight * scale;
             var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
             byte previousAlpha = _glyphAlpha;
@@ -596,6 +616,7 @@ internal static class AnsiConsoleRenderer
                     clip);
             }
 
+            DrawRoomPictureTitle(picture, font, fontSize, spacing, originX, originY + drawH + titleGap, drawW, clip);
             Raylib.EndScissorMode();
             _glyphAlpha = previousAlpha;
         }
@@ -708,7 +729,10 @@ internal static class AnsiConsoleRenderer
                 string panel = SplitColumns(lines[li], colStart, colEnd)[1];
                 float rowY = RowYInTexture(TopOf(li));
                 if (tiltMap)
+                {
                     panel = LiftMapLabels(panel, font, drawSize, drawSpacing, originX, rowY, labels);
+                    panel = LiftMapArrows(panel, font, drawSize, drawSpacing, originX, rowY, labels);
+                }
                 float bar = halfRow[li] ? lineHeight * 0.5f * raster : 0f;
                 DrawLine(font, panel, new Vector2(originX, rowY), drawSize, drawSpacing, texClip, bar);
             }
@@ -719,7 +743,10 @@ internal static class AnsiConsoleRenderer
                 float rowY = RowYInTexture(TopOf(limit) + SlotOf(limit));
                 string overflow = region.OverflowLine;
                 if (tiltMap)
+                {
                     overflow = LiftMapLabels(overflow, font, drawSize, drawSpacing, originX, rowY, labels);
+                    overflow = LiftMapArrows(overflow, font, drawSize, drawSpacing, originX, rowY, labels);
+                }
                 DrawLine(
                     font,
                     overflow,
@@ -745,7 +772,7 @@ internal static class AnsiConsoleRenderer
                 dest,
                 new Color((byte)255, (byte)255, (byte)255, (byte)255),
                 tiltMap);
-            if (tiltMap && !RoomPictureHidesNames())
+            if (tiltMap)
                 DrawUprightMapLabels(labels, font, fontSize, spacing, srcX, srcY, sw * raster, sh * raster, dest, sh, 255);
         }
 
@@ -816,7 +843,10 @@ internal static class AnsiConsoleRenderer
                         : SplitColumns(lines[li], colStart, colEnd)[1];
                     float rowY = RowYInTexture(TopOf(li));
                     if (hideLabels)
+                    {
                         panel = LiftMapLabels(panel, font, drawSize, drawSpacing, originX, rowY, labels);
+                        panel = LiftMapArrows(panel, font, drawSize, drawSpacing, originX, rowY, labels);
+                    }
                     float bar = halfRow[li] ? lineHeight * 0.5f * raster : 0f;
                     DrawLine(font, panel, new Vector2(originX, rowY), drawSize, drawSpacing, texClip, bar);
                 }
@@ -843,7 +873,7 @@ internal static class AnsiConsoleRenderer
                     dest,
                     new Color((byte)255, (byte)255, (byte)255, alpha),
                     tilt);
-                if (tilt && !RoomPictureHidesNames())
+                if (tilt)
                     DrawUprightMapLabels(labels, font, fontSize, spacing, srcX, srcY, sw * raster, sh * raster, dest, sh, alpha);
             }
 
@@ -1031,18 +1061,125 @@ internal static class AnsiConsoleRenderer
         return blanked.ToString();
     }
 
-    private static bool RoomPictureShowing(IReadOnlyList<Tav.ScaledPicture>? pictures)
+    /// <summary>Take exit arrows out of a map row so they can be drawn upright on the tilted map.</summary>
+    private static string LiftMapArrows(
+        string panel,
+        Font font,
+        float fontSize,
+        float spacing,
+        float originX,
+        float rowY,
+        List<MapLabel> labels)
     {
-        if (pictures is null)
-            return false;
+        if (string.IsNullOrEmpty(panel))
+            return panel;
 
-        foreach (Tav.ScaledPicture picture in pictures)
+        bool any = false;
+        foreach (char ch in panel)
         {
-            if (picture.UprightInRoom && picture.Lines.Length > 0)
-                return true;
+            if (ch is '↑' or '↓' or '←' or '→')
+            {
+                any = true;
+                break;
+            }
         }
 
-        return false;
+        if (!any)
+            return panel;
+
+        var blanked = new System.Text.StringBuilder(panel.Length);
+        Color fg = DefaultFg;
+        bool dim = false;
+        int fadeMilli = 1000;
+        float cellW = MeasureGlyphWidth(font, "M", fontSize, spacing);
+        float lineH = MeasureCellHeight(font, fontSize, spacing);
+        float x = originX;
+        int i = 0;
+        while (i < panel.Length)
+        {
+            int at = i;
+            if (TryConsumeCsi(panel, ref i, out char final, out ReadOnlySpan<char> paramSpan))
+            {
+                blanked.Append(panel, at, i - at);
+                if (final == 'm')
+                    ApplySgr(paramSpan, ref fg, ref dim, ref fadeMilli);
+                continue;
+            }
+
+            char ch = panel[i];
+            if (ch is '↑' or '↓' or '←' or '→')
+            {
+                labels.Add(new MapLabel
+                {
+                    Text = ch.ToString(),
+                    X = x,
+                    Y = rowY,
+                    Width = cellW,
+                    Height = lineH,
+                    Color = FadeTowardBackground(dim ? DimColor(fg) : fg, fadeMilli),
+                });
+                blanked.Append(' ');
+                x += cellW;
+                i++;
+                continue;
+            }
+
+            int step = char.IsSurrogatePair(panel, i) ? 2 : 1;
+            blanked.Append(panel, i, step);
+            x += cellW;
+            i += step;
+        }
+
+        return blanked.ToString();
+    }
+
+    /// <summary>Room title, upright and centered on the picture, sitting just under the art.</summary>
+    private static void DrawRoomPictureTitle(
+        Tav.ScaledPicture picture,
+        Font font,
+        float fontSize,
+        float spacing,
+        float originX,
+        float titleTop,
+        float drawW,
+        Rectangle clip)
+    {
+        if (string.IsNullOrEmpty(picture.Title))
+            return;
+
+        string[] titleLines = picture.Title.Split('\n');
+        float lineH = MeasureCellHeight(font, fontSize, spacing);
+        for (int i = 0; i < titleLines.Length; i++)
+        {
+            string line = titleLines[i];
+            if (string.IsNullOrEmpty(line))
+                continue;
+
+            string plain = VisibleAnsiText(line);
+            Vector2 ink = Raylib.MeasureTextEx(font, plain, fontSize, spacing);
+            float drawX = originX + drawW * 0.5f - ink.X * 0.5f;
+            DrawLine(font, line, new Vector2(drawX, titleTop + i * lineH), fontSize, spacing, clip);
+        }
+    }
+
+    private static string VisibleAnsiText(string line)
+    {
+        if (string.IsNullOrEmpty(line) || !line.Contains('\x1b'))
+            return line;
+
+        var plain = new System.Text.StringBuilder(line.Length);
+        int i = 0;
+        while (i < line.Length)
+        {
+            if (TryConsumeCsi(line, ref i, out _, out _))
+                continue;
+
+            int step = char.IsSurrogatePair(line, i) ? 2 : 1;
+            plain.Append(line, i, step);
+            i += step;
+        }
+
+        return plain.ToString();
     }
 
     /// <summary>Map a flat point in the room window to its place on the tilted map.</summary>
@@ -1078,9 +1215,11 @@ internal static class AnsiConsoleRenderer
         int clipY = (int)MathF.Floor(dest.Y);
         int clipW = Math.Max(1, (int)MathF.Ceiling(dest.Width));
         int clipH = Math.Max(1, (int)MathF.Ceiling(dest.Height));
+        var clip = new Rectangle(clipX, clipY, clipW, clipH);
         Raylib.BeginScissorMode(clipX, clipY, clipW, clipH);
         foreach (MapLabel label in labels)
         {
+            bool arrow = label.Text.Length == 1 && label.Text[0] is '↑' or '↓' or '←' or '→';
             float srcU = (label.X + label.Width * 0.5f - srcX) / sw;
             float srcV = (label.Y + label.Height * 0.5f - srcY) / sh;
             if (srcU < -0.05f || srcU > 1.05f || srcV < -0.05f || srcV > 1.05f)
@@ -1089,12 +1228,21 @@ internal static class AnsiConsoleRenderer
             MapTiltPoint(srcU, srcV, out float screenU, out float screenV, out _);
             float size = fontSize * scale;
             float gap = spacing * scale;
-            Vector2 ink = Raylib.MeasureTextEx(font, label.Text, size, gap);
-            float drawX = dest.X + screenU * dest.Width - ink.X * 0.5f;
-            float drawY = dest.Y + screenV * dest.Height - ink.Y * 0.5f;
             Color color = label.Color;
             color.A = alpha;
-            Raylib.DrawTextEx(font, label.Text, new Vector2(drawX, drawY), size, gap, color);
+            if (arrow && Cp437Bitmap(label.Text[0]) is byte[] bits)
+            {
+                float cellW = MeasureGlyphWidth(font, "M", size, gap);
+                float drawX = dest.X + screenU * dest.Width - cellW * 0.5f;
+                float drawY = dest.Y + screenV * dest.Height - size * 0.5f;
+                DrawBitmap(bits, drawX, drawY, cellW, size, color, clip);
+                continue;
+            }
+
+            Vector2 ink = Raylib.MeasureTextEx(font, label.Text, size, gap);
+            float nameX = dest.X + screenU * dest.Width - ink.X * 0.5f;
+            float nameY = dest.Y + screenV * dest.Height - ink.Y * 0.5f;
+            Raylib.DrawTextEx(font, label.Text, new Vector2(nameX, nameY), size, gap, color);
         }
 
         Raylib.EndScissorMode();

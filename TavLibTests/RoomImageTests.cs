@@ -22,6 +22,31 @@ public class RoomImageTests
     }
 
     [Fact]
+    public void Pictured_inn_marks_its_east_and_south_exits()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room inn = rooms.Single(r => r.Id == "inn");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            inn,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string text = string.Join('\n', lines.Select(terminal.StripAnsi));
+
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, lines.Length);
+        Assert.DoesNotContain("─", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("↑", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("←", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Roadside Inn", text, StringComparison.Ordinal);
+        Assert.Contains("→", terminal.StripAnsi(lines[10]), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(lines[17]), StringComparison.Ordinal);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[17]).IndexOf('↓'));
+    }
+
+    [Fact]
     public void Entrance_picture_is_marked_for_upright_drawing()
     {
         var rooms = new RoomStore().LoadAll();
@@ -35,6 +60,8 @@ public class RoomImageTests
         Assert.Equal(AdventureLayout.MainViewRoomViewportRows, picture.CellHeight);
         Assert.All(picture.Lines, line => Assert.StartsWith(AdventureLayout.TitleArtMark, line, StringComparison.Ordinal));
         Assert.True(picture.SourceColumns > AdventureLayout.MainRoomOuterWidth);
+        Assert.Equal("Keep Entrance", terminal.StripAnsi(picture.Title));
+        Assert.Contains("\x1b[1m\x1b[32mKeep Entrance", picture.Title, StringComparison.Ordinal);
     }
 
     [Fact]

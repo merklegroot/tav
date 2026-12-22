@@ -842,6 +842,9 @@ public static class AdventureLayout
             return BuildRoomPanel(
                 t, room, Math.Max(1, outerWidth), isCurrentRoom: true, throneRoomOpen: throneRoomOpen, rooms: allRooms);
 
+        if (RoomImages.Lines(room.Id).Length > 0)
+            return BuildPicturedRoomViewport(t, room, outerWidth, peekRows, panelRows);
+
         int cardWidth = outerWidth - 2;
         int margin = 1;
         string[] card = BuildRoomPanel(
@@ -899,6 +902,83 @@ public static class AdventureLayout
         for (int i = 0; i < peek; i++)
             lines[top + card.Length + RoomHallRows + i] = NorthSouthPeek(t, south, southRoom, allRooms, i, outerWidth, cardWidth, throneRoomOpen, panelRows);
         return lines;
+    }
+
+    /// <summary>
+    /// A room with its own picture keeps the same viewport size, without walls, halls, or neighbor slivers.
+    /// Each exit is an arrow on the side that door used to occupy.
+    /// </summary>
+    private static string[] BuildPicturedRoomViewport(
+        ITerminal t,
+        Room room,
+        int outerWidth,
+        int peekRows,
+        int panelRows)
+    {
+        int peek = Math.Max(1, peekRows);
+        int rows = panelRows + (peek + RoomHallRows) * 2;
+        string blank = new string(' ', Math.Max(0, outerWidth));
+        var lines = new string[rows];
+        for (int i = 0; i < rows; i++)
+            lines[i] = blank;
+
+        int cardTop = peek + RoomHallRows;
+        int cardBottom = cardTop + Math.Max(1, panelRows) - 1;
+        int mid = cardTop + Math.Max(1, panelRows) / 2;
+        int center = Math.Max(0, outerWidth / 2);
+        int tier = EncounterDifficulty.Of(room);
+
+        if (HasExit(room, 'n') && cardTop < rows)
+            lines[cardTop] = PlaceArrow(t, lines[cardTop], center, '↑', tier);
+        if (HasExit(room, 's') && cardBottom >= 0 && cardBottom < rows)
+            lines[cardBottom] = PlaceArrow(t, lines[cardBottom], center, '↓', tier);
+        if (HasExit(room, 'w') && mid < rows)
+            lines[mid] = PlaceArrow(t, lines[mid], 1, '←', tier);
+        if (HasExit(room, 'e') && mid < rows)
+            lines[mid] = PlaceArrow(t, lines[mid], Math.Max(0, outerWidth - 2), '→', tier);
+
+        return lines;
+    }
+
+    private static string PlaceArrow(ITerminal t, string line, int column, char arrow, int tier)
+    {
+        int width = t.VisibleLength(line);
+        if (column < 0 || column >= width)
+            return line;
+
+        string mark = t.UseAnsi ? t.RoomThreat(arrow.ToString(), tier, emphasize: true) : arrow.ToString();
+        var built = new StringBuilder(line.Length + mark.Length);
+        int vis = 0;
+        int i = 0;
+        while (i < line.Length)
+        {
+            if (line[i] == '\x1b')
+            {
+                int start = i;
+                i++;
+                if (i < line.Length && line[i] == '[')
+                {
+                    i++;
+                    while (i < line.Length && (line[i] < '@' || line[i] > '~'))
+                        i++;
+                    if (i < line.Length)
+                        i++;
+                }
+
+                built.Append(line, start, i - start);
+                continue;
+            }
+
+            int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
+            if (vis == column)
+                built.Append(mark);
+            else
+                built.Append(line, i, adv);
+            vis++;
+            i += adv;
+        }
+
+        return built.ToString();
     }
 
     /// <summary>Columns (east/west) or rows (north/south) between the settled view of one room and the next.</summary>
@@ -1835,6 +1915,20 @@ public static class AdventureLayout
             lines[i] = t.UseAnsi ? TitleArtMark + line : line;
         }
 
+        var titleLines = WrapText(room.Name, Math.Max(1, MainRoomOuterWidth - 2));
+        if (titleLines.Count > 2)
+        {
+            titleLines = titleLines.Take(2).ToList();
+            titleLines[^1] = WithEllipsis(titleLines[^1], Math.Max(1, MainRoomOuterWidth - 2));
+        }
+
+        int tier = EncounterDifficulty.Of(room);
+        for (int i = 0; i < titleLines.Count; i++)
+        {
+            string line = titleLines[i];
+            titleLines[i] = t.UseAnsi ? t.RoomThreat(line, tier, emphasize: true) : line;
+        }
+
         return new ScaledPicture
         {
             Column = 0,
@@ -1844,6 +1938,7 @@ public static class AdventureLayout
             Lines = lines,
             SourceColumns = sourceColumns,
             UprightInRoom = true,
+            Title = string.Join('\n', titleLines),
             OffsetColumns = offsetColumns,
             OffsetRows = offsetRows,
             Opacity = Math.Clamp(opacity, 0, 1),
@@ -1905,6 +2000,9 @@ public class ScaledPicture
 
     /// <summary>Draw the picture upright in the current room, over the map.</summary>
     public bool UprightInRoom { get; init; }
+
+    /// <summary>Room name drawn above an upright room picture. Empty for other pictures.</summary>
+    public string Title { get; init; } = "";
 
     /// <summary>Shift the upright room picture by this many columns. Positive moves right.</summary>
     public double OffsetColumns { get; init; }
