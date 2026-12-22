@@ -378,16 +378,16 @@ public class App(
     private void PrintScreen(GameState state, IReadOnlyList<MenuItem> menuItems, IReadOnlyList<Room> rooms)
     {
         int equipped = EquippedArmorRating(state);
-        int leftCol = AdventureLayout.LeftColumnWidth;
-        var leftLines = AdventureLayout.BuildMainViewLeftPanelLines(terminal, state, menuItems, leftCol);
+        var menuLines = AdventureLayout.BuildMainViewLeftPanelLines(
+            terminal, state, menuItems, AdventureLayout.MapPanelOuterWidth);
         int mapRows = MiniMap.RowCount(rooms);
-        int body = AdventureLayout.MainViewBodyHeight(leftLines.Count, mapRows);
+        int body = AdventureLayout.MainViewBodyHeight(menuLines.Count, mapRows);
 
         int rowCount;
         if (AdventureLayout.CanUseWideLayout(console, AdventureLayout.ScreenWidth))
             rowCount = 1 + AdventureLayout.AdventureBodyStartRow + body;
         else
-            rowCount = 1 + AdventureLayout.AdventureBodyStartRow + leftLines.Count + body;
+            rowCount = 1 + AdventureLayout.AdventureBodyStartRow + menuLines.Count + body;
 
         int titleWidth = terminal.VisibleLength(
             AdventureLayout.BuildAdventureTitleRow(
@@ -531,7 +531,7 @@ public class App(
     }
 
     /// <summary>
-    /// Scrolls from the leaving room's viewport to the arriving room's. The compass stays at the bottom, left of the mini-map.
+    /// Scrolls from the leaving room's viewport to the arriving room's.
     /// Neighbor slivers travel with the room they belong to. The first and last frames match the settled view.
     /// Left column uses description only (no menu), matching that layout.
     /// </summary>
@@ -542,33 +542,33 @@ public class App(
         GameState afterNavigate,
         char direction,
         IReadOnlyList<Room> allRooms,
+        IReadOnlyList<MenuItem> menuItems,
         int bodyHeight)
     {
         if (console.IsOutputRedirected)
             return;
 
-        int leftColWidth = AdventureLayout.LeftColumnWidth;
+        int leftColWidth = AdventureLayout.MainRoomOuterWidth;
         int panelOuter = AdventureLayout.MapPanelOuterWidth;
         int screenWidth = AdventureLayout.ScreenWidth;
 
         if (!AdventureLayout.CanUseWideLayout(console, screenWidth))
             return;
 
-        var newLeft = AdventureLayout.BuildLeftColumnLines(terminal, afterNavigate, leftColWidth);
+        var menuLines = AdventureLayout.BuildMainViewLeftPanelLines(terminal, afterNavigate, menuItems, panelOuter);
         int panelRows = oldPanel.Length;
-        const int rightPanelTopOffset = AdventureLayout.MainViewRightColumnLeadRows;
-        string[] compass = AdventureLayout.BuildCompassPanel(terminal, afterNavigate.CurrentRoom, panelOuter);
+        const int leftPanelTopOffset = AdventureLayout.MainViewRightColumnLeadRows;
         int mapRows = MiniMap.RowCount(allRooms);
         string[] map = new string[mapRows];
-        int H = Math.Max(bodyHeight, newLeft.Count);
+        int H = Math.Max(bodyHeight, leftPanelTopOffset + panelRows);
         int mapTop = H - mapRows;
-        string[] placedLeft = AdventureLayout.WithCompassLeftOfMap(
+        string[] placedLeft = AdventureLayout.BuildMainViewLeftLines(
             terminal,
-            newLeft,
-            compass,
-            H,
-            mapRows,
-            leftColWidth);
+            afterNavigate.CurrentRoom,
+            allRooms,
+            [],
+            leftColWidth,
+            afterNavigate.ThroneRoomOpen);
 
         string titleBarFirst = AdventureLayout.BuildAdventureTitleRow(
             terminal,
@@ -588,6 +588,9 @@ public class App(
                 return line;
             }
 
+            if (r >= 0 && r < menuLines.Count && r < mapTop)
+                return AdventureLayout.PadRightVisual(terminal, menuLines[r], panelOuter);
+
             return blankRight;
         }
 
@@ -597,7 +600,7 @@ public class App(
         bool goingDown = afterNavigate.CurrentRoom.Level < leavingRoom.Level;
         bool northSouth = direction is not 'e' and not 'w';
         int frameDelayMs = stair ? 22 : northSouth ? 14 : 18;
-        int travelSteps = AdventureLayout.RoomTravelSteps(direction, panelOuter);
+        int travelSteps = AdventureLayout.RoomTravelSteps(direction, leftColWidth, oldPanel.Length);
 
         for (int f = 0; f < frames; f++)
         {
@@ -609,7 +612,7 @@ public class App(
             RoomTravelMotion roomMotion = stair
                 ? AdventureLayout.BuildStairTravelMotion(oldPanel, newPanel, t, goingDown)
                 : console.SupportsSubCellScroll
-                    ? AdventureLayout.BuildRoomTravelMotion(oldPanel, newPanel, direction, t, panelOuter)
+                    ? AdventureLayout.BuildRoomTravelMotion(oldPanel, newPanel, direction, t, leftColWidth)
                     : new RoomTravelMotion
                     {
                         Lines = AdventureLayout.BuildRoomTravelFrame(
@@ -617,7 +620,7 @@ public class App(
                             newPanel,
                             direction,
                             (int)Math.Round(t * travelSteps),
-                            panelOuter),
+                            leftColWidth),
                     };
             MiniMapTravel travel = MiniMap.BuildTravel(
                 terminal,
@@ -628,14 +631,18 @@ public class App(
                 panelOuter);
             map = travel.Lines;
             string[] frame = roomMotion.Lines;
+            string[] leftFrame = placedLeft.ToArray();
+            for (int i = 0; i < frame.Length; i++)
+            {
+                int y = leftPanelTopOffset + i;
+                if (y >= 0 && y < leftFrame.Length)
+                    leftFrame[y] = AdventureLayout.PadRightVisual(terminal, frame[i], leftColWidth);
+            }
+
             for (int r = 0; r < H; r++)
             {
-                string left = r < placedLeft.Length ? placedLeft[r] : "";
-
-                int pi = r - rightPanelTopOffset;
+                string left = r < leftFrame.Length ? leftFrame[r] : "";
                 string right = RightWithMap(r);
-                if (pi >= 0 && pi < frame.Length)
-                    right = frame[pi];
 
                 AdventureLayout.DrawWideCompositeRow(
                     terminal,
@@ -660,7 +667,7 @@ public class App(
         ClearSmoothScroll();
     }
 
-    /// <summary>Glides the room card inside the right column by the sub-cell remainder of the walk.</summary>
+    /// <summary>Glides the room card inside the wide column by the sub-cell remainder of the walk.</summary>
     private void ApplyRoomScroll(
         ScreenBuffer buffer,
         RoomTravelMotion motion,
@@ -674,14 +681,14 @@ public class App(
             return;
         }
 
-        int panelX = AdventureLayout.RightPanelStartX;
+        int panelX = 0;
         int screenTop = AdventureLayout.AdventureBodyStartRow + AdventureLayout.MainViewRightColumnLeadRows;
         string overflow = motion.OffsetRows > 0 ? motion.OverflowRow : "";
         string restore = motion.OffsetRows > 0 ? restoreOverflowLine : "";
 
         if (motion.OffsetColumns > 0)
         {
-            int x = panelX + AdventureLayout.MapPanelOuterWidth;
+            int x = panelX + AdventureLayout.MainRoomOuterWidth;
             int rows = Math.Min(panelRows, motion.OverflowColumn.Length);
             for (int i = 0; i < rows; i++)
             {
@@ -696,7 +703,7 @@ public class App(
             panelRows,
             motion.OffsetRows,
             panelX,
-            AdventureLayout.MapPanelOuterWidth,
+            AdventureLayout.MainRoomOuterWidth,
             motion.OffsetColumns,
             restore,
             overflow,
@@ -3258,8 +3265,10 @@ public class App(
             terminal,
             leavingRoom,
             allRooms,
-            AdventureLayout.MapPanelOuterWidth,
-            state.ThroneRoomOpen);
+            AdventureLayout.MainRoomOuterWidth,
+            state.ThroneRoomOpen,
+            AdventureLayout.MainViewNeighborPeekRows,
+            AdventureLayout.MainViewRoomPanelRows);
         state.CurrentRoom = destRoom;
 
         var menuAfterMove = BuildMenuItems(monstersById, state, static () => { });
@@ -3268,7 +3277,7 @@ public class App(
                 terminal,
                 state,
                 menuAfterMove,
-                AdventureLayout.LeftColumnWidth).Count,
+                AdventureLayout.MapPanelOuterWidth).Count,
             MiniMap.RowCount(allRooms));
         AnimateRoomSlide(
             oldRoomPanel,
@@ -3276,12 +3285,15 @@ public class App(
                 terminal,
                 state.CurrentRoom,
                 allRooms,
-                AdventureLayout.MapPanelOuterWidth,
-                state.ThroneRoomOpen),
+                AdventureLayout.MainRoomOuterWidth,
+                state.ThroneRoomOpen,
+                AdventureLayout.MainViewNeighborPeekRows,
+                AdventureLayout.MainViewRoomPanelRows),
             leavingRoom,
             state,
             internalDirection,
             allRooms,
+            menuAfterMove,
             bodyHeight);
         if (state.VictoryPending)
             return true;

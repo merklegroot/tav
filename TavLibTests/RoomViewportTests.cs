@@ -41,7 +41,7 @@ public class RoomViewportTests
     }
 
     [Fact]
-    public void Shop_peeks_only_north_and_the_compass_stays_put()
+    public void Shop_peeks_only_north()
     {
         var rooms = new RoomStore().LoadAll();
         Room shop = rooms.Single(r => r.Id == "shop");
@@ -64,46 +64,39 @@ public class RoomViewportTests
         string throneCard = string.Join('\n', AdventureLayout.BuildRoomPanel(terminal, throne, 14, isCurrentRoom: true));
         Assert.Contains("\x1b[210;0;12;500;12mBaron's Hall\x1b[211m", throneCard, StringComparison.Ordinal);
 
+        string[] wide = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            shop,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, wide.Length);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth, terminal.VisibleLength(wide[2]));
+        Assert.Contains("Roadside", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.DoesNotContain("Inn", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.DoesNotContain("Roadside Inn", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+
+        string[] left = AdventureLayout.BuildMainViewLeftLines(
+            terminal,
+            shop,
+            rooms,
+            [],
+            AdventureLayout.MainRoomOuterWidth);
+        Assert.Equal(21, left.Length);
+        Assert.Equal(new string(' ', AdventureLayout.MainRoomOuterWidth), terminal.StripAnsi(left[0]));
+        Assert.Contains("Roadside", string.Join('\n', left.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+
         string[] right = AdventureLayout.BuildMainViewRightLines(
             terminal,
             shop,
             rooms,
             AdventureLayout.MapPanelOuterWidth,
-            leftLineCount: 10);
+            ["(I)nventory"]);
         Assert.Equal(21, right.Length);
-        Assert.Equal(new string(' ', AdventureLayout.MapPanelOuterWidth), terminal.StripAnsi(right[0]));
-        Assert.DoesNotContain("W", terminal.StripAnsi(right[9]), StringComparison.Ordinal);
-
-        string[] compass = AdventureLayout.BuildCompassPanel(
-            terminal,
-            shop,
-            AdventureLayout.MapPanelOuterWidth);
-        int mapRows = MiniMap.RowCount(rooms);
-        string[] placed = AdventureLayout.WithCompassLeftOfMap(
-            terminal,
-            [],
-            compass,
-            right.Length,
-            mapRows,
-            AdventureLayout.LeftColumnWidth);
-        int compassTop = AdventureLayout.CompassTopRow(right.Length, mapRows, compass.Length);
-        string north = terminal.StripAnsi(placed[compassTop]);
-        string arms = terminal.StripAnsi(placed[compassTop + 2]);
-        string south = terminal.StripAnsi(placed[^1]);
-        Assert.Equal(terminal.StripAnsi(compass[0]), north[^AdventureLayout.MapPanelOuterWidth..]);
-        Assert.Contains("-", arms, StringComparison.Ordinal);
-        Assert.Contains("S", south, StringComparison.Ordinal);
-        var menuRow = new string[compassTop + 1];
-        menuRow[compassTop] = "(F)ight";
-        string beside = terminal.StripAnsi(AdventureLayout.WithCompassLeftOfMap(
-            terminal,
-            menuRow,
-            compass,
-            right.Length,
-            mapRows,
-            AdventureLayout.LeftColumnWidth)[compassTop]);
-        Assert.StartsWith("(F)ight", beside, StringComparison.Ordinal);
-        Assert.EndsWith(terminal.StripAnsi(compass[0]), beside, StringComparison.Ordinal);
+        Assert.Equal("(I)nventory", terminal.StripAnsi(right[0]).Trim());
+        Assert.Contains("☺", terminal.StripAnsi(string.Join('\n', right)), StringComparison.Ordinal);
+        Assert.DoesNotContain("(W)", terminal.StripAnsi(string.Join('\n', right)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -154,7 +147,7 @@ public class RoomViewportTests
     }
 
     [Fact]
-    public void Long_room_description_is_cut_so_the_main_view_stays_on_the_grid()
+    public void Main_view_omits_the_room_description_and_keeps_the_menu()
     {
         var rooms = new RoomStore().LoadAll();
         Room hall = rooms.Single(r => r.Id == "great_hall");
@@ -169,11 +162,11 @@ public class RoomViewportTests
             terminal,
             state,
             menu,
-            AdventureLayout.LeftColumnWidth).ToArray();
+            AdventureLayout.MapPanelOuterWidth).ToArray();
         string barredText = terminal.StripAnsi(string.Join('\n', barred));
         Assert.True(barred.Length <= AdventureLayout.MainViewBodyRows);
-        Assert.Equal("", terminal.StripAnsi(barred[0]));
-        Assert.StartsWith("Timbers", terminal.StripAnsi(barred[1]), StringComparison.Ordinal);
+        Assert.DoesNotContain("Timbers", barredText, StringComparison.Ordinal);
+        Assert.Contains("(I)nventory", barredText, StringComparison.Ordinal);
         Assert.DoesNotContain("Floor:", barredText, StringComparison.Ordinal);
         string title = terminal.StripAnsi(
             AdventureLayout.BuildAdventureTitleRow(terminal, state, AdventureLayout.ScreenWidth, equippedArmorRating: 0));
@@ -195,21 +188,7 @@ public class RoomViewportTests
         Assert.True(entranceTitle.IndexOf("Floor: Ground", StringComparison.Ordinal)
                     > entranceTitle.IndexOf("Keep Entrance", StringComparison.Ordinal));
         Assert.InRange(terminal.VisibleLength(entranceTitle), 1, AdventureLayout.ScreenWidth);
-        Assert.Contains("Timbers", barredText, StringComparison.Ordinal);
         Assert.Contains("warden's key", barredText, StringComparison.Ordinal);
-
-        Room crowded = hall with
-        {
-            Description = hall.Description + " " + hall.Description + " " + hall.Description,
-        };
-        state.CurrentRoom = crowded;
-        string[] cut = AdventureLayout.BuildMainViewLeftPanelLines(
-            terminal,
-            state,
-            menu,
-            AdventureLayout.LeftColumnWidth).ToArray();
-        Assert.True(cut.Length <= AdventureLayout.MainViewBodyRows);
-        Assert.Contains("…", terminal.StripAnsi(string.Join('\n', cut)), StringComparison.Ordinal);
         state.CurrentRoom = hall;
         Assert.Equal(1000, AdventureLayout.LockedDoorNoticeBrightness(0));
         Assert.Equal(1000, AdventureLayout.LockedDoorNoticeBrightness(0.5));
@@ -224,12 +203,12 @@ public class RoomViewportTests
                 terminal,
                 state,
                 menu,
-                AdventureLayout.LeftColumnWidth,
+                AdventureLayout.MapPanelOuterWidth,
                 firstDip));
         Assert.Contains($"\x1b[93;213;{firstDip}m", dimmed, StringComparison.Ordinal);
         Assert.All(
             barred,
-            line => Assert.True(terminal.VisibleLength(line) <= AdventureLayout.LeftColumnWidth));
+            line => Assert.True(terminal.VisibleLength(line) <= AdventureLayout.MapPanelOuterWidth));
 
         state.CurrentRoom = rooms.Single(r => r.Id == "castle_entrance");
         state.EntranceNotice = null;
@@ -239,8 +218,10 @@ public class RoomViewportTests
                 terminal,
                 state,
                 menu,
-                AdventureLayout.LeftColumnWidth)));
-        Assert.DoesNotContain("…", openText, StringComparison.Ordinal);
+                AdventureLayout.MapPanelOuterWidth)));
+        Assert.DoesNotContain("Cold stone", openText, StringComparison.Ordinal);
+        Assert.Contains("(M)ap", openText, StringComparison.Ordinal);
+        Assert.True(openText.Split('\n').Length <= AdventureLayout.MainViewBodyRows);
     }
 
     private static MenuItem[] MainMenu() =>

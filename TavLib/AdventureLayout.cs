@@ -11,6 +11,9 @@ public static class AdventureLayout
     // Room panel: 16 chars wide. The box is 4 rows so the name fills it.
     public const int MapPanelOuterWidth = 16;
 
+    /// <summary>The drawn room is the main adventure view and uses the wide column.</summary>
+    public const int MainRoomOuterWidth = LeftColumnWidth;
+
     /// <summary>Monster/item portrait frame: two columns wider than the room/map panel.</summary>
     public const int PortraitCardOuterWidth = MapPanelOuterWidth + 2;
 
@@ -40,7 +43,7 @@ public static class AdventureLayout
     /// <summary>Rows the pixel host sizes its font for. Longer screens keep this size; room descriptions are cut instead.</summary>
     public const int ScreenRows = 22;
 
-    /// <summary>Screen row where the adventure body starts. The title spacer is gone so the compass can be taller.</summary>
+    /// <summary>Screen row where the adventure body starts.</summary>
     public const int AdventureBodyStartRow = 1;
 
     /// <summary>Body rows under the title line and trailing blank, inside <see cref="ScreenRows"/>.</summary>
@@ -49,10 +52,10 @@ public static class AdventureLayout
     /// <summary>Segment count for HP bars in the title row and monster portrait.</summary>
     public const int HealthBarWidth = 12;
 
-    /// <summary>First column of the right panel in wide layout (map, portrait, compass).</summary>
+    /// <summary>First column of the right panel in wide layout (room card, portrait).</summary>
     public const int RightPanelStartX = LeftColumnWidth + Gap;
 
-    /// <summary>Blank buffer rows between the room viewport and the compass. The half-row halls already open that gap.</summary>
+    /// <summary>Blank buffer rows under the room viewport. The half-row halls already open that gap.</summary>
     public const int MainViewRightPanelTopOffset = 0;
 
     /// <summary>
@@ -338,6 +341,18 @@ public static class AdventureLayout
         return t.TruncateVisible(before + hotkey + after, maxWidth);
     }
 
+    /// <summary>Menu text that does not fit the column continues on the next lines instead of being cut.</summary>
+    private static void AddMenuItem(ITerminal t, List<string> lines, MenuItem item, int maxWidth)
+    {
+        List<string> wrapped = WrapText(item.Text, Math.Max(1, maxWidth));
+        if (wrapped.Count == 0)
+            wrapped.Add(item.Text);
+
+        lines.Add(FormatMenuLine(t, wrapped[0], item.Key, maxWidth));
+        for (int i = 1; i < wrapped.Count; i++)
+            lines.Add(t.Muted(Truncate(wrapped[i], maxWidth)));
+    }
+
     public static List<string> BuildMainViewLeftPanelLines(
         ITerminal t,
         GameState state,
@@ -345,7 +360,6 @@ public static class AdventureLayout
         int leftColWidth,
         int noticeBrightnessMilli = 1000)
     {
-        var lines = new List<string> { "" };
         var tail = new List<string>();
         if (!string.IsNullOrEmpty(state.EntranceNotice))
         {
@@ -354,13 +368,7 @@ public static class AdventureLayout
         }
 
         AppendMainMenu(t, tail, menuItems, leftColWidth);
-
-        int roomForDescription = MainViewBodyRows - lines.Count - tail.Count;
-        lines.AddRange(
-            LimitLines(WrapText(ThroneDoor.RoomDescription(state), leftColWidth), roomForDescription, leftColWidth)
-                .Select(t.Muted));
-        lines.AddRange(tail);
-        return lines;
+        return tail;
     }
 
     private static void AppendMainMenu(
@@ -372,22 +380,56 @@ public static class AdventureLayout
         if (menuItems.Count == 0)
             return;
 
-        lines.Add("");
         int i = 0;
         if (IsGroundMenuLine(menuItems[0]))
         {
-            lines.Add(FormatMenuLine(t, menuItems[0].Text, menuItems[0].Key, leftColWidth));
+            AddMenuItem(t, lines, menuItems[0], leftColWidth);
             lines.Add("");
             i = 1;
+        }
+
+        if (leftColWidth >= 26)
+        {
+            AppendTwoColumnMenu(t, lines, menuItems, i, leftColWidth);
+            return;
         }
 
         for (; i < menuItems.Count; i++)
         {
             if (menuItems[i].Key == 'x')
                 lines.Add("");
-            lines.Add(FormatMenuLine(t, menuItems[i].Text, menuItems[i].Key, leftColWidth));
+            AddMenuItem(t, lines, menuItems[i], leftColWidth);
             if (menuItems[i].BlankLineAfter)
                 lines.Add("");
+        }
+    }
+
+    private static void AppendTwoColumnMenu(
+        ITerminal t,
+        List<string> lines,
+        IReadOnlyList<MenuItem> menuItems,
+        int start,
+        int width)
+    {
+        int col = Math.Max(12, width / 2);
+        int i = start;
+        while (i < menuItems.Count)
+        {
+            string left = FormatMenuLine(t, menuItems[i].Text, menuItems[i].Key, width);
+            bool leftFits = t.VisibleLength(left) <= col;
+            bool canPair = leftFits
+                && i + 1 < menuItems.Count
+                && t.VisibleLength(FormatMenuLine(t, menuItems[i + 1].Text, menuItems[i + 1].Key, width)) <= width - col;
+            if (!canPair)
+            {
+                lines.Add(left);
+                i++;
+                continue;
+            }
+
+            string right = FormatMenuLine(t, menuItems[i + 1].Text, menuItems[i + 1].Key, width - col);
+            lines.Add(PadRightVisual(t, left, col) + right);
+            i += 2;
         }
     }
 
@@ -500,13 +542,15 @@ public static class AdventureLayout
         bool openEast,
         int westStair,
         int eastStair,
-        int innerRowIndex)
+        int innerRowIndex,
+        int doorTop)
     {
-        int joint = innerRowIndex == 0 ? 3 : innerRowIndex == 1 ? 4 : 0;
+        int doorRow = innerRowIndex - doorTop;
+        int joint = doorRow == 0 ? 3 : doorRow == 1 ? 4 : 0;
         string left = westStair != 0
-            ? StairSide(t, 'w', westStair, innerRowIndex)
+            ? StairSide(t, 'w', westStair, doorRow)
             : openWest
-                ? innerRowIndex switch
+                ? doorRow switch
                 {
                     0 => HallJoint(t, '┘', joint),
                     1 => HallJoint(t, '┐', joint),
@@ -514,9 +558,9 @@ public static class AdventureLayout
                 }
                 : "│";
         string right = eastStair != 0
-            ? StairSide(t, 'e', eastStair, innerRowIndex)
+            ? StairSide(t, 'e', eastStair, doorRow)
             : openEast
-                ? innerRowIndex switch
+                ? doorRow switch
                 {
                     0 => HallJoint(t, '└', joint),
                     1 => HallJoint(t, '┌', joint),
@@ -525,6 +569,9 @@ public static class AdventureLayout
                 : "│";
         return left + paddedBody + right;
     }
+
+    /// <summary>First inner row of the two-row doorway. A taller room keeps that opening in the middle of the wall.</summary>
+    private static int DoorInnerTop(int innerRowCount) => Math.Max(0, (innerRowCount - 2) / 2);
 
     /// <summary>
     /// The step that belongs on this room's own wall. The flight descends toward the east:
@@ -646,9 +693,11 @@ public static class AdventureLayout
         bool throneRoomOpen = true,
         bool uniformHalls = false,
         IReadOnlyList<Room>? rooms = null,
-        bool markPlayer = false)
+        bool markPlayer = false,
+        int panelRows = RoomPanelRows)
     {
         int inner = outerWidth - 2;
+        int innerRowCount = Math.Max(2, panelRows - 2);
 
         bool n = HasExit(room, 'n');
         bool e = HasExit(room, 'e');
@@ -661,11 +710,10 @@ public static class AdventureLayout
         if (eastStair != 0)
             e = false;
 
-        const int innerRowCount = 2;
         var titleLines = WrapText(room.Name, Math.Max(1, inner));
-        if (titleLines.Count > innerRowCount)
+        if (titleLines.Count > 2)
         {
-            titleLines = titleLines.Take(innerRowCount).ToList();
+            titleLines = titleLines.Take(2).ToList();
             titleLines[^1] = WithEllipsis(titleLines[^1], Math.Max(1, inner));
         }
 
@@ -680,19 +728,32 @@ public static class AdventureLayout
 
         var innerRows = new List<string>(capacity: innerRowCount);
 
-        int titleCount = Math.Clamp(titleLines.Count, 1, innerRowCount);
-        // One line sits between the two rows. Two lines fill them.
-        int dyMilli = titleCount == 1 ? 500 : 0;
+        int titleCount = Math.Clamp(titleLines.Count, 1, Math.Min(2, innerRowCount));
+        int titleStart;
+        int dyMilli;
+        if (titleCount == 1 && innerRowCount % 2 == 0)
+        {
+            titleStart = innerRowCount / 2 - 1;
+            dyMilli = 500;
+        }
+        else
+        {
+            titleStart = (innerRowCount - titleCount) / 2;
+            dyMilli = 0;
+        }
+
+        int doorTop = DoorInnerTop(innerRowCount);
         int titleLineIndex = 0;
         for (int r = 0; r < innerRowCount; r++)
         {
-            string body = r < titleCount
+            bool titleRow = r >= titleStart && titleLineIndex < titleCount && r < titleStart + titleCount;
+            string body = titleRow
                 ? CenteredLabel(t, titleLines[titleLineIndex++], nameCols, dyMilli)
                 : new string(' ', nameCols);
             if (showPlayer)
                 body = (r == 0 ? "☺" : " ") + body;
 
-            innerRows.Add(BuildSideWallLine(t, body, w, e, westStair, eastStair, r));
+            innerRows.Add(BuildSideWallLine(t, body, w, e, westStair, eastStair, r, doorTop));
         }
 
         var plain = new List<string>(capacity: innerRowCount + 2) { top };
@@ -720,6 +781,9 @@ public static class AdventureLayout
 
     /// <summary>One text row of a neighboring room drawn around the main-view room card.</summary>
     public const int RoomNeighborPeekRows = 1;
+
+    /// <summary>The wide room map shows only the near wall of each neighboring room.</summary>
+    public const int MainViewNeighborPeekRows = RoomNeighborPeekRows;
 
     /// <summary>Corridor rows between the room card and each neighbor peek.</summary>
     public const int RoomHallRows = 1;
@@ -754,19 +818,22 @@ public static class AdventureLayout
     /// <summary>Both treads of a stair, drawn inside one mini-map cell. The flight descends to the right.</summary>
     public const string StairMiniMark = "\x1b[224m";
 
-    /// <summary>Room card, a hall, and a peek row above and below.</summary>
-    public const int MainViewRoomViewportRows = RoomPanelRows + (RoomNeighborPeekRows + RoomHallRows) * 2;
+    /// <summary>Room card, a hall, and a one-row peek of each neighboring room above and below.</summary>
+    public const int MainViewRoomViewportRows = MainViewRoomPanelRows + (MainViewNeighborPeekRows + RoomHallRows) * 2;
 
     /// <summary>
-    /// Main-view room card, one column narrower and with a one-row peek of each neighboring room when that exit exists.
-    /// The current room stays bold. A neighbor is only its near edge, in that room's threat color.
+    /// Main-view room card, one column narrower, with neighboring rooms drawn beyond each open hall.
+    /// The current room stays bold. A neighbor keeps its own threat color.
+    /// <paramref name="peekRows"/> is how many rows of that neighbor to show, from the wall that faces this room.
     /// </summary>
     public static string[] BuildMainViewRoomViewport(
         ITerminal t,
         Room room,
         IReadOnlyList<Room> allRooms,
         int outerWidth,
-        bool throneRoomOpen = true)
+        bool throneRoomOpen = true,
+        int peekRows = RoomNeighborPeekRows,
+        int panelRows = RoomPanelRows)
     {
         if (outerWidth < 5)
             return BuildRoomPanel(
@@ -775,15 +842,15 @@ public static class AdventureLayout
         int cardWidth = outerWidth - 2;
         int margin = 1;
         string[] card = BuildRoomPanel(
-            t, room, cardWidth, isCurrentRoom: true, throneRoomOpen: throneRoomOpen, uniformHalls: true, rooms: allRooms);
+            t, room, cardWidth, isCurrentRoom: true, throneRoomOpen: throneRoomOpen, uniformHalls: true, rooms: allRooms, panelRows: panelRows);
         Room? northRoom = SameFloorExit(room, allRooms, 'n');
         Room? southRoom = SameFloorExit(room, allRooms, 's');
         Room? westRoom = SameFloorExit(room, allRooms, 'w');
         Room? eastRoom = SameFloorExit(room, allRooms, 'e');
-        string[]? north = PeekPanel(t, northRoom, cardWidth, throneRoomOpen, allRooms);
-        string[]? south = PeekPanel(t, southRoom, cardWidth, throneRoomOpen, allRooms);
-        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen, allRooms);
-        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen, allRooms);
+        string[]? north = PeekPanel(t, northRoom, cardWidth, throneRoomOpen, allRooms, panelRows);
+        string[]? south = PeekPanel(t, southRoom, cardWidth, throneRoomOpen, allRooms, panelRows);
+        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen, allRooms, panelRows);
+        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen, allRooms, panelRows);
 
         string Hall(Room? other, bool otherIsAbove)
         {
@@ -807,10 +874,17 @@ public static class AdventureLayout
             return HalfRowMark + row;
         }
 
-        int top = RoomNeighborPeekRows + RoomHallRows;
-        var lines = new string[card.Length + top + RoomHallRows + RoomNeighborPeekRows];
-        lines[0] = NorthSouthPeek(t, north, northRoom, allRooms, north is null ? -1 : north.Length - 1, outerWidth, cardWidth, throneRoomOpen);
-        lines[1] = Hall(northRoom, otherIsAbove: true);
+        int peek = Math.Max(1, peekRows);
+        int top = peek + RoomHallRows;
+        var lines = new string[card.Length + top + RoomHallRows + peek];
+        int northFrom = north is null ? -1 : north.Length - peek;
+        for (int i = 0; i < peek; i++)
+        {
+            int row = north is null ? -1 : northFrom + i;
+            lines[i] = NorthSouthPeek(t, north, northRoom, allRooms, row, outerWidth, cardWidth, throneRoomOpen, panelRows);
+        }
+
+        lines[peek] = Hall(northRoom, otherIsAbove: true);
         for (int row = 0; row < card.Length; row++)
         {
             string westEdge = StairOrFacingEdge(t, room, allRooms, 'w', westRoom, west, row);
@@ -819,13 +893,23 @@ public static class AdventureLayout
         }
 
         lines[top + card.Length] = Hall(southRoom, otherIsAbove: false);
-        lines[^1] = NorthSouthPeek(t, south, southRoom, allRooms, 0, outerWidth, cardWidth, throneRoomOpen);
+        for (int i = 0; i < peek; i++)
+            lines[top + card.Length + RoomHallRows + i] = NorthSouthPeek(t, south, southRoom, allRooms, i, outerWidth, cardWidth, throneRoomOpen, panelRows);
         return lines;
     }
 
     /// <summary>Columns (east/west) or rows (north/south) between the settled view of one room and the next.</summary>
-    public static int RoomTravelSteps(char direction, int outerWidth) =>
-        direction is 'e' or 'w' ? Math.Max(1, outerWidth - 2) : RoomPanelRows + RoomHallRows;
+    public static int RoomTravelSteps(char direction, int outerWidth, int viewportRows = 0)
+    {
+        if (direction is 'e' or 'w')
+            return Math.Max(1, outerWidth - 2);
+
+        int rows = viewportRows > 0
+            ? viewportRows
+            : RoomPanelRows + (RoomNeighborPeekRows + RoomHallRows) * 2;
+        int cardRows = Math.Max(RoomPanelRows, rows - (RoomNeighborPeekRows + RoomHallRows) * 2);
+        return cardRows + RoomHallRows;
+    }
 
     /// <summary>
     /// One frame while walking from <paramref name="from"/> to <paramref name="to"/>.
@@ -839,7 +923,7 @@ public static class AdventureLayout
         int step,
         int outerWidth)
     {
-        int steps = RoomTravelSteps(direction, outerWidth);
+        int steps = RoomTravelSteps(direction, outerWidth, from.Length);
         if (step <= 0)
             return from;
         if (step >= steps)
@@ -862,7 +946,7 @@ public static class AdventureLayout
         double progress,
         int outerWidth)
     {
-        int steps = RoomTravelSteps(direction, outerWidth);
+        int steps = RoomTravelSteps(direction, outerWidth, from.Length);
         if (progress <= 0)
             return new RoomTravelMotion { Lines = from };
         if (progress >= 1)
@@ -1030,7 +1114,7 @@ public static class AdventureLayout
     private static string[] SlideNorthSouth(string[] from, string[] to, char direction, int step)
     {
         string[] strip = NorthSouthStrip(from, to, direction);
-        int steps = RoomPanelRows + RoomHallRows;
+        int steps = RoomTravelSteps(direction, from.Length, from.Length);
         int pos = direction == 'n' ? steps - step : step;
         int frameRows = direction == 'n' ? to.Length : from.Length;
         var frame = new string[frameRows];
@@ -1047,8 +1131,9 @@ public static class AdventureLayout
     {
         string[] northern = direction == 'n' ? to : from;
         string[] southern = direction == 'n' ? from : to;
-        // Drop the southern room's north peek, its hall, and its top wall. The northern room already ends with that edge.
-        int skip = RoomNeighborPeekRows + RoomHallRows + 1;
+        // Drop the southern room's north peek, its hall, and the part of its card already shown under the northern room.
+        int peek = RoomNeighborPeekRows;
+        int skip = RoomHallRows + peek * 2;
         int southCount = Math.Max(0, southern.Length - skip);
         var strip = new string[northern.Length + southCount];
         for (int i = 0; i < northern.Length; i++)
@@ -1161,7 +1246,8 @@ public static class AdventureLayout
         Room? neighbor,
         int cardWidth,
         bool throneRoomOpen,
-        IReadOnlyList<Room> allRooms)
+        IReadOnlyList<Room> allRooms,
+        int panelRows)
     {
         if (neighbor is null)
             return null;
@@ -1173,7 +1259,8 @@ public static class AdventureLayout
             isCurrentRoom: false,
             throneRoomOpen: throneRoomOpen,
             uniformHalls: true,
-            rooms: allRooms);
+            rooms: allRooms,
+            panelRows: panelRows);
     }
 
     /// <summary>
@@ -1188,15 +1275,16 @@ public static class AdventureLayout
         int row,
         int outerWidth,
         int cardWidth,
-        bool throneRoomOpen)
+        bool throneRoomOpen,
+        int panelRows)
     {
         if (panel is null || peeked is null || row < 0 || row >= panel.Length)
             return new string(' ', outerWidth);
 
         Room? westRoom = SameFloorExit(peeked, allRooms, 'w');
         Room? eastRoom = SameFloorExit(peeked, allRooms, 'e');
-        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen, allRooms);
-        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen, allRooms);
+        string[]? west = PeekPanel(t, westRoom, cardWidth, throneRoomOpen, allRooms, panelRows);
+        string[]? east = PeekPanel(t, eastRoom, cardWidth, throneRoomOpen, allRooms, panelRows);
         string westEdge = FacingEdge(t, westRoom, west, row, takeLastColumn: true);
         string eastEdge = FacingEdge(t, eastRoom, east, row, takeLastColumn: false);
         return PadRightVisual(t, westEdge + panel[row] + eastEdge, outerWidth);
@@ -1295,9 +1383,11 @@ public static class AdventureLayout
             return FacingEdge(t, neighbor, panel, cardRow, direction == 'w');
 
         int inner = cardRow - 1;
+        int doorTop = DoorInnerTop(Math.Max(2, (panel?.Length ?? RoomPanelRows) - 2));
+        int doorRow = inner - doorTop;
         bool highOnDoor = StairHighOnDoor(direction, delta);
-        bool high = !highOnDoor && inner == 0;
-        bool low = highOnDoor && inner == 1;
+        bool high = !highOnDoor && doorRow == 0;
+        bool low = highOnDoor && doorRow == 1;
         if (!high && !low)
             return " ";
 
@@ -1344,147 +1434,80 @@ public static class AdventureLayout
         return null;
     }
 
-    public static string[] BuildCompassPanel(ITerminal t, Room room, int outerWidth)
-    {
-        bool n = HasExit(room, 'n');
-        bool e = HasExit(room, 'e');
-        bool s = HasExit(room, 's');
-        bool w = HasExit(room, 'w');
-
-        // Closed exits keep the "(X)" footprint so letters don't shift with availability.
-        string DirLetter(bool open, char letter) =>
-            open ? t.MenuParenKey(letter) : " " + t.Muted(letter.ToString()) + " ";
-
-        string rowN = CenterVisual(t, DirLetter(n, 'W'), outerWidth);
-        string rowS = CenterVisual(t, DirLetter(s, 'S'), outerWidth);
-        // Side letters sit five columns off the hub. One pipe above and below is the taller
-        // arm that still leaves the three-room mini-map on the bottom row.
-        string rowWe = CenterVisual(
-            t,
-            DirLetter(w, 'A') + t.Muted(" -   - ") + DirLetter(e, 'D'),
-            outerWidth);
-        string pipe = CenterVisual(t, t.Muted("│"), outerWidth);
-
-        return
-        [
-            rowN,
-            pipe,
-            rowWe,
-            pipe,
-            rowS,
-        ];
-    }
-
     /// <summary>Lines in <see cref="BuildRoomPanel"/>.</summary>
     public const int RoomPanelRows = 4;
 
-    /// <summary>Lines in <see cref="BuildCompassPanel"/>.</summary>
-    public const int CompassRows = 5;
+    /// <summary>
+    /// Taller room card for the adventure map. It fills the left column.
+    /// Body is 21 rows and the lead row takes 1, leaving 20 for the drawing.
+    /// </summary>
+    public const int MainViewRoomPanelRows = 16;
 
     /// <summary>
-    /// Body rows for the adventure view. The room card stays at the top of the right column
-    /// and the mini-map on the last rows, which fill the screen. The compass sits beside that map.
+    /// Body rows for the adventure view. The room drawing fills the wide column.
+    /// The mini-map sits on the last rows of the right column.
     /// </summary>
     public static int MainViewBodyHeight(int leftLineCount, int mapRows)
     {
-        int right = MainViewRightColumnLeadRows + MainViewRoomViewportRows;
-        if (mapRows > 0)
-            right += mapRows;
+        int left = MainViewRightColumnLeadRows + MainViewRoomViewportRows;
+        int right = mapRows;
+        if (leftLineCount > 0)
+            right += leftLineCount + 1;
         int screenBody = ScreenRows - AdventureBodyStartRow;
-        return Math.Max(screenBody, Math.Max(leftLineCount, right));
-    }
-
-    /// <summary>First body row of the compass, bottom-aligned with the mini-map and clear of the room card.</summary>
-    public static int CompassTopRow(int bodyRows, int mapRows, int compassRows)
-    {
-        int belowRoom = MainViewRightColumnLeadRows + MainViewRoomViewportRows;
-        int mapTop = mapRows > 0 ? bodyRows - mapRows : bodyRows;
-        if (mapTop < belowRoom)
-            mapTop = belowRoom;
-        int top = mapTop + Math.Max(0, mapRows) - compassRows;
-        if (top < belowRoom)
-            top = belowRoom;
-        return top;
+        return Math.Max(screenBody, Math.Max(left, right));
     }
 
     /// <summary>
-    /// Puts the compass on the right edge of the left column, on the mini-map's bottom rows.
-    /// A long line on those rows keeps only the columns left of the compass.
+    /// Wide column for the adventure view. The room drawing stays under the title gap.
+    /// Description and menu sit under it, shortened to the rows that remain.
     /// </summary>
-    public static string[] WithCompassLeftOfMap(
-        ITerminal t,
-        IReadOnlyList<string> leftLines,
-        IReadOnlyList<string> compassLines,
-        int bodyRows,
-        int mapRows,
-        int leftColWidth)
-    {
-        if (compassLines.Count == 0 || bodyRows <= 0)
-            return leftLines.ToArray();
-
-        int compassTop = CompassTopRow(bodyRows, mapRows, compassLines.Count);
-        var lines = new string[bodyRows];
-        for (int i = 0; i < bodyRows; i++)
-        {
-            string left = i < leftLines.Count ? leftLines[i] : "";
-            int ci = i - compassTop;
-            if (ci < 0 || ci >= compassLines.Count)
-            {
-                lines[i] = left;
-                continue;
-            }
-
-            string compass = compassLines[ci];
-            if (ci == 0 && t.UseAnsi && compassTop < bodyRows - mapRows)
-                compass = GridSnapMark + compass;
-            lines[i] = PlaceOnRight(t, left, compass, leftColWidth);
-        }
-
-        return lines;
-    }
-
-    private static string PlaceOnRight(ITerminal t, string left, string block, int width)
-    {
-        int blockWidth = t.VisibleLength(block);
-        if (blockWidth >= width)
-            return t.TruncateVisible(block, width);
-
-        int start = width - blockWidth;
-        string kept = t.TruncateVisible(left, start);
-        return PadRightVisual(t, kept, start) + block;
-    }
-
-    /// <summary>
-    /// Right column for the adventure view. The room box stays under the title gap.
-    /// The mini-map is anchored to the last rows so it sits in the bottom-right of the screen.
-    /// </summary>
-    public static string[] BuildMainViewRightLines(
+    public static string[] BuildMainViewLeftLines(
         ITerminal t,
         Room room,
         IReadOnlyList<Room> allRooms,
+        IReadOnlyList<string> textLines,
         int outerWidth,
-        int leftLineCount,
         bool throneRoomOpen = true)
     {
-        string[] roomLines = BuildMainViewRoomViewport(t, room, allRooms, outerWidth, throneRoomOpen);
-        string[] mapLines = MiniMap.Build(t, allRooms, room, outerWidth);
-        int mapSlot = mapLines.Length;
-        int charted = MiniMap.RowCount(allRooms);
-        if (charted > mapSlot)
-            mapSlot = charted;
-        int body = MainViewBodyHeight(leftLineCount, mapSlot);
+        string[] roomLines = BuildMainViewRoomViewport(
+            t, room, allRooms, outerWidth, throneRoomOpen, MainViewNeighborPeekRows, MainViewRoomPanelRows);
+        int body = MainViewBodyHeight(textLines.Count, MiniMap.RowCount(allRooms));
         string blank = new string(' ', Math.Max(0, outerWidth));
         var lines = new string[Math.Max(1, body)];
         for (int i = 0; i < lines.Length; i++)
             lines[i] = blank;
 
         CopyLines(lines, MainViewRightColumnLeadRows, roomLines);
+        return lines;
+    }
+
+    /// <summary>
+    /// Right column for the adventure view. The menu is at the top.
+    /// The mini-map is anchored to the last rows.
+    /// </summary>
+    public static string[] BuildMainViewRightLines(
+        ITerminal t,
+        Room room,
+        IReadOnlyList<Room> allRooms,
+        int outerWidth,
+        IReadOnlyList<string> menuLines)
+    {
+        string[] mapLines = MiniMap.Build(t, allRooms, room, outerWidth);
+        int mapSlot = mapLines.Length;
+        int charted = MiniMap.RowCount(allRooms);
+        if (charted > mapSlot)
+            mapSlot = charted;
+        int body = MainViewBodyHeight(0, mapSlot);
+        string blank = new string(' ', Math.Max(0, outerWidth));
+        var lines = new string[Math.Max(1, body)];
+        for (int i = 0; i < lines.Length; i++)
+            lines[i] = blank;
+
+        int mapTop = mapLines.Length > 0 ? lines.Length - mapLines.Length : lines.Length;
+        for (int i = 0; i < menuLines.Count && i < mapTop; i++)
+            lines[i] = menuLines[i];
         if (mapLines.Length > 0)
         {
-            int mapTop = lines.Length - mapLines.Length;
-            int occupied = MainViewRightColumnLeadRows + roomLines.Length;
-            if (mapTop < occupied)
-                mapTop = occupied;
             CopyLines(lines, mapTop, mapLines);
             if (t.UseAnsi)
                 lines[mapTop] = GridSnapMark + lines[mapTop];
@@ -1502,28 +1525,6 @@ public static class AdventureLayout
                 continue;
             dest[y] = source[i];
         }
-    }
-
-    /// <summary>Room art, two blank rows, then the compass (see README).</summary>
-    public static string[] BuildMainViewRightPanel(
-        ITerminal t,
-        Room room,
-        int outerWidth,
-        bool isCurrentRoom = true,
-        bool throneRoomOpen = true)
-    {
-        string[] roomLines = BuildRoomPanel(t, room, outerWidth, isCurrentRoom, throneRoomOpen);
-        string[] compassLines = BuildCompassPanel(t, room, outerWidth);
-        string blankRow = new string(' ', outerWidth);
-        var combined = new string[roomLines.Length + 2 + compassLines.Length];
-        int c = 0;
-        for (int i = 0; i < roomLines.Length; i++)
-            combined[c++] = roomLines[i];
-        combined[c++] = blankRow;
-        combined[c++] = blankRow;
-        for (int i = 0; i < compassLines.Length; i++)
-            combined[c++] = compassLines[i];
-        return combined;
     }
 
     /// <summary>
@@ -1765,31 +1766,25 @@ public static class AdventureLayout
         int equippedArmorRating,
         int noticeBrightnessMilli = 1000)
     {
-        int leftColWidth = LeftColumnWidth;
+        int leftColWidth = MainRoomOuterWidth;
         int panelOuter = MapPanelOuterWidth;
         int screenWidth = ScreenWidth;
 
         string titleBarFirst = BuildAdventureTitleRow(t, state, screenWidth, equippedArmorRating);
-        var leftLines = BuildMainViewLeftPanelLines(t, state, menuItems, leftColWidth, noticeBrightnessMilli);
-
+        var menuLines = BuildMainViewLeftPanelLines(t, state, menuItems, panelOuter, noticeBrightnessMilli);
+        string[] leftLines = BuildMainViewLeftLines(
+            t,
+            state.CurrentRoom,
+            allRooms,
+            [],
+            leftColWidth,
+            state.ThroneRoomOpen);
         string[] right = BuildMainViewRightLines(
             t,
             state.CurrentRoom,
             allRooms,
             panelOuter,
-            leftLines.Count,
-            state.ThroneRoomOpen);
-        if (menuItems.Count > 0)
-        {
-            int mapRows = MiniMap.RowCount(allRooms);
-            leftLines = WithCompassLeftOfMap(
-                t,
-                leftLines,
-                BuildCompassPanel(t, state.CurrentRoom, panelOuter),
-                right.Length,
-                mapRows,
-                leftColWidth).ToList();
-        }
+            menuLines);
 
         buffer.DrawText(0, 0, titleBarFirst);
 
@@ -1812,7 +1807,7 @@ public static class AdventureLayout
         }
 
         DrawStackedTwoColumnFallback(buffer, AdventureBodyStartRow, leftLines, right, rightPanelTopOffset: 0);
-        buffer.DrawText(0, AdventureBodyStartRow + leftLines.Count + right.Length, "");
+        buffer.DrawText(0, AdventureBodyStartRow + leftLines.Length + right.Length, "");
     }
 }
 

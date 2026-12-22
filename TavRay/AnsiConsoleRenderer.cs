@@ -21,10 +21,10 @@ public struct SmoothScrollRegion
     /// <summary>After the shift, repaint a gray └─┘ on the overflow row so a map frame stays put.</summary>
     public bool RestoreOverflowRule { get; init; }
 
-    /// <summary>Redraw this text on the overflow row after the shift clears it. Keeps the compass letter under a scrolling room.</summary>
+    /// <summary>Redraw this text on the overflow row after the shift clears it.</summary>
     public string RestoreOverflowLine { get; init; }
 
-    /// <summary>Next room-card row, drawn under the compass letter instead of replacing it.</summary>
+    /// <summary>Next room-card row, drawn on the overflow row instead of replacing restored text.</summary>
     public string OverflowLine { get; init; }
 
     /// <summary>How much of <see cref="FadeLines"/> covers the room card. The card stays put.</summary>
@@ -116,7 +116,7 @@ internal static class AnsiConsoleRenderer
                 runningSlack = 0f;
             }
 
-            // Half a line, not a full one: the room's halls already take a line, and the compass sits just below them.
+            // Half a line, not a full one: the room's halls already take a line.
             slack[li] = snapped ? 0f : lift ? 0.5f : runningSlack;
             halfRow[li] = !snapped && line.Contains(Tav.AdventureLayout.HalfRowMark, StringComparison.Ordinal);
             if (halfRow[li] && !lift)
@@ -128,7 +128,7 @@ internal static class AnsiConsoleRenderer
             if (!region.IsActive || li < region.FirstRow)
                 return false;
 
-            // The extra row is the mini-map frame sliding under its border. A compass letter on that
+            // The extra row is the mini-map frame sliding under its border. Restored text on that
             // row stays put; its incoming room text is drawn separately.
             int last = region.FirstRow + region.RowCount - 1;
             if (region.OffsetRows > 0f && string.IsNullOrEmpty(region.RestoreOverflowLine))
@@ -197,12 +197,13 @@ internal static class AnsiConsoleRenderer
                     continue;
                 }
 
-                int panelX = Tav.AdventureLayout.RightPanelStartX;
-                string[] parts = SplitColumns(lines[li], panelX, panelX + Tav.AdventureLayout.MapPanelOuterWidth);
+                int panelX = 0;
+                int panelW = Tav.AdventureLayout.MainRoomOuterWidth;
+                string[] parts = SplitColumns(lines[li], panelX, panelX + panelW);
                 DrawLine(font, parts[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
                 float rightY = TopOf(li);
                 DrawLine(font, parts[1], new Vector2(contentArea.X + panelX * cellWidth, rightY), fontSize, spacing, contentArea, bar);
-                DrawLine(font, parts[2], new Vector2(contentArea.X + (panelX + Tav.AdventureLayout.MapPanelOuterWidth) * cellWidth, rightY), fontSize, spacing, contentArea);
+                DrawLine(font, parts[2], new Vector2(contentArea.X + (panelX + panelW) * cellWidth, y), fontSize, spacing, contentArea);
                 continue;
             }
 
@@ -453,8 +454,8 @@ internal static class AnsiConsoleRenderer
             }
 
             float mapBottom = TopOf(limit) + SlotOf(limit) + overflowSlot;
-            int compassRow = first + count;
-            float viewBottom = compassRow >= 0 && compassRow < lines.Length ? TopOf(compassRow) : mapBottom;
+            int overflowRow = first + count;
+            float viewBottom = overflowRow >= 0 && overflowRow < lines.Length ? TopOf(overflowRow) : mapBottom;
             if (viewBottom <= viewTop)
                 viewBottom = mapBottom;
 
@@ -535,9 +536,9 @@ internal static class AnsiConsoleRenderer
             float viewTop = TopOf(first);
             float viewLeft = contentArea.X + colStart * cellWidth;
             float viewW = region.ColumnCount * cellWidth;
-            int compassRow = first + count;
-            float viewBottom = compassRow >= 0 && compassRow < lines.Length
-                ? TopOf(compassRow)
+            int overflowRow = first + count;
+            float viewBottom = overflowRow >= 0 && overflowRow < lines.Length
+                ? TopOf(overflowRow)
                 : TopOf(limit) + SlotOf(limit);
             if (viewBottom <= viewTop)
                 viewBottom = TopOf(limit) + SlotOf(limit);

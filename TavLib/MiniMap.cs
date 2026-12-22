@@ -14,10 +14,14 @@ public static class MiniMap
     /// <summary>Room rows in the window. Pipes between them, plus a one-cell frame, are the text rows.</summary>
     private const int VisibleRoomRows = 3;
 
-    /// <summary>Cells of corridor between two neighboring rooms.</summary>
-    private const int HallLength = 1;
+    /// <summary>Cells of east–west corridor between two neighboring rooms.</summary>
+    private const int HallX = 1;
 
-    private const int Stride = HallLength + 1;
+    /// <summary>Cells of north–south corridor between two neighboring rooms.</summary>
+    private const int HallY = 1;
+
+    private const int StrideX = HallX + 1;
+    private const int StrideY = HallY + 1;
 
     private const char RoomMark = 'o';
     private const char HereMark = '☺';
@@ -35,7 +39,7 @@ public static class MiniMap
         if (shown <= 0)
             return 0;
 
-        return shown * Stride - HallLength + 2;
+        return shown * StrideY - HallY + 2;
     }
 
     public static string[] Build(ITerminal t, IReadOnlyList<Room> rooms, Room current, int outerWidth)
@@ -94,8 +98,8 @@ public static class MiniMap
         (int toTx, int toTy, _, _) = Window(plot, to, innerWidth);
         (int originTx, double fracX) = Track(fromTx, toTx, progress);
         (int originTy, double fracY) = Track(fromTy, toTy, progress);
-        int linkTx = HallText(fromX, toX, plot.MinX, progress);
-        int linkTy = HallText(fromY, toY, plot.MinY, progress);
+        int linkTx = HallText(fromX, toX, plot.MinX, progress, StrideX, HallX);
+        int linkTy = HallText(fromY, toY, plot.MinY, progress, StrideY, HallY);
         (originTx, fracX) = KeepLinkInView(originTx, fracX, linkTx, viewW);
         (originTy, fracY) = KeepLinkInView(originTy, fracY, linkTy, viewH);
         (originTx, viewW) = IncludeEdgeStairs(plot, originTx, originTy, viewW, viewH);
@@ -177,10 +181,10 @@ public static class MiniMap
         int roomRows = plot.MaxY - plot.MinY + 1;
         int roomCols = plot.MaxX - plot.MinX + 1;
         int visRows = Math.Min(VisibleRoomRows, roomRows);
-        int visCols = Math.Min(Math.Max(1, (outerWidth + HallLength) / Stride), roomCols);
+        int visCols = Math.Min(Math.Max(1, (outerWidth + HallX) / StrideX), roomCols);
         int row0 = Clamp(curY - plot.MinY - visRows / 2, 0, roomRows - visRows);
         int col0 = Clamp(curX - plot.MinX - visCols / 2, 0, roomCols - visCols);
-        return (col0 * Stride, row0 * Stride, visCols * Stride - HallLength, visRows * Stride - HallLength);
+        return (col0 * StrideX, row0 * StrideY, visCols * StrideX - HallX, visRows * StrideY - HallY);
     }
 
     private static string[] Render(
@@ -220,33 +224,36 @@ public static class MiniMap
         int linkTy,
         Room? linkRoom)
     {
-        int textCols = (plot.MaxX - plot.MinX) * Stride + 1;
-        int textRows = (plot.MaxY - plot.MinY) * Stride + 1;
+        int textCols = (plot.MaxX - plot.MinX) * StrideX + 1;
+        int textRows = (plot.MaxY - plot.MinY) * StrideY + 1;
         bool onLink = linkRoom is not null && tx == linkTx && ty == linkTy;
         if (ty < 0 || ty >= textRows || tx < -1 || tx > textCols)
             return " ";
         if (tx < 0 || tx == textCols)
             return EdgeStair(t, plot, tx, ty, onLink, linkRoom);
 
-        bool roomCol = tx % Stride == 0;
-        bool roomRow = ty % Stride == 0;
+        bool roomCol = Mod(tx, StrideX) == 0;
+        bool roomRow = Mod(ty, StrideY) == 0;
         if (!roomCol && !roomRow)
             return " ";
 
-        int x = plot.MinX + tx / Stride;
-        int y = plot.MinY + ty / Stride;
+        int x = plot.MinX + FloorDiv(tx, StrideX);
+        int y = plot.MinY + FloorDiv(ty, StrideY);
         if (roomCol && roomRow)
             return RoomCell(t, plot, x, y, emphasizeRoom);
 
         if (roomRow)
         {
             if (Linked(plot, x, y, x + 1, y, 'e', 'w'))
-                return LinkCell(t, plot, x, y, x + 1, y, EastWestExit, 'e', 'w', onLink, linkRoom);
+                return LinkCell(t, plot, x, y, x + 1, y, EastWestExit, 'e', 'w', onLink, linkRoom, Mod(tx, StrideX), HallX);
 
-            return StairCell(t, plot, x, y, x + 1, onLink, linkRoom);
+            if (Mod(tx, StrideX) == 1)
+                return StairCell(t, plot, x, y, x + 1, onLink, linkRoom);
+
+            return " ";
         }
 
-        return LinkCell(t, plot, x, y, x, y + 1, NorthSouthExit, 's', 'n', onLink, linkRoom);
+        return LinkCell(t, plot, x, y, x, y + 1, NorthSouthExit, 's', 'n', onLink, linkRoom, Mod(ty, StrideY), HallY);
     }
 
     /// <summary>The hall cell just past the rooms on this floor, when that side is a stair.</summary>
@@ -258,10 +265,10 @@ public static class MiniMap
         bool onLink,
         Room? linkRoom)
     {
-        if (ty % Stride != 0)
+        if (Mod(ty, StrideY) != 0)
             return " ";
 
-        int y = plot.MinY + ty / Stride;
+        int y = plot.MinY + FloorDiv(ty, StrideY);
         if (tx < 0)
         {
             if (!plot.Cells.TryGetValue((plot.MinX, y), out Room? room))
@@ -321,21 +328,21 @@ public static class MiniMap
         int lastTx = originTx + viewW - 1;
         for (int ty = originTy; ty < originTy + viewH; ty++)
         {
-            if (ty < 0 || ty % Stride != 0)
+            if (ty < 0 || Mod(ty, StrideY) != 0)
                 continue;
 
-            int y = plot.MinY + ty / Stride;
-            if (originTx % Stride == 0)
+            int y = plot.MinY + FloorDiv(ty, StrideY);
+            if (Mod(originTx, StrideX) == 0)
             {
-                int x = plot.MinX + originTx / Stride;
+                int x = plot.MinX + FloorDiv(originTx, StrideX);
                 if (plot.Cells.TryGetValue((x, y), out Room? west)
                     && AdventureLayout.ExitStairDelta(west, 'w', plot.Rooms) != 0)
                     growLeft = true;
             }
 
-            if (lastTx % Stride == 0)
+            if (Mod(lastTx, StrideX) == 0)
             {
-                int x = plot.MinX + lastTx / Stride;
+                int x = plot.MinX + FloorDiv(lastTx, StrideX);
                 if (plot.Cells.TryGetValue((x, y), out Room? east)
                     && AdventureLayout.ExitStairDelta(east, 'e', plot.Rooms) != 0)
                     growRight = true;
@@ -355,16 +362,30 @@ public static class MiniMap
     }
 
     /// <summary>Text cell of the room, or of the hall cell the walker is on while <paramref name="progress"/> is between the rooms.</summary>
-    private static int HallText(int from, int to, int min, double progress)
+    private static int HallText(int from, int to, int min, double progress, int stride, int hallLength)
     {
-        int fromText = (from - min) * Stride;
+        int fromText = (from - min) * stride;
         if (from == to)
             return fromText;
 
-        int step = (int)Math.Ceiling(progress * HallLength - 1e-9);
-        step = Math.Clamp(step, 1, HallLength);
+        int step = (int)Math.Ceiling(progress * hallLength - 1e-9);
+        step = Math.Clamp(step, 1, hallLength);
         int sign = to > from ? 1 : -1;
         return fromText + sign * step;
+    }
+
+    private static int FloorDiv(int value, int divisor)
+    {
+        int quotient = value / divisor;
+        if (value < 0 && value % divisor != 0)
+            quotient--;
+        return quotient;
+    }
+
+    private static int Mod(int value, int divisor)
+    {
+        int remainder = value % divisor;
+        return remainder < 0 ? remainder + divisor : remainder;
     }
 
     private static string RoomCell(ITerminal t, Plot plot, int x, int y, Room? emphasizeRoom)
@@ -392,7 +413,9 @@ public static class MiniMap
         char forward,
         char back,
         bool onLink,
-        Room? linkRoom)
+        Room? linkRoom,
+        int hallIndex,
+        int hallLength)
     {
         if (!Linked(plot, x0, y0, x1, y1, forward, back))
             return " ";
@@ -405,7 +428,11 @@ public static class MiniMap
         if (fromRoom is null || toRoom is null)
             return " ";
 
-        return AdventureLayout.SplitHallGlyph(t, glyph, EncounterDifficulty.Of(fromRoom), EncounterDifficulty.Of(toRoom));
+        if (hallLength <= 1 || hallIndex == (hallLength + 1) / 2)
+            return AdventureLayout.SplitHallGlyph(t, glyph, EncounterDifficulty.Of(fromRoom), EncounterDifficulty.Of(toRoom));
+
+        Room colored = hallIndex * 2 < hallLength + 1 ? fromRoom : toRoom;
+        return t.RoomThreat(glyph.ToString(), EncounterDifficulty.Of(colored), emphasize: false);
     }
 
     /// <summary>True when the room at <paramref name="x0"/>,<paramref name="y0"/> exits <paramref name="forward"/> into its neighbor, or the neighbor exits <paramref name="back"/>.</summary>
