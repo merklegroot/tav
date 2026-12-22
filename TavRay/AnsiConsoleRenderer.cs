@@ -582,13 +582,17 @@ internal static class AnsiConsoleRenderer
 
             float drawW = srcCols * cellWidth * scale;
             drawH = srcRows * lineHeight * scale;
-            float originX = viewLeft + screenU * viewW - drawW * 0.5f + (float)picture.OffsetColumns * cellWidth;
             float blockH = drawH + titleGap + titleH;
-            float originY = viewTop + screenV * viewH - blockH * 0.5f + (float)picture.OffsetRows * lineHeight;
-            if (originY < topLimit)
-                originY = topLimit;
-            if (originY + blockH > bottomLimit)
-                originY = bottomLimit - blockH;
+            float settledX = viewLeft + screenU * viewW - drawW * 0.5f;
+            float settledY = viewTop + screenV * viewH - blockH * 0.5f;
+            if (settledY < topLimit)
+                settledY = topLimit;
+            if (settledY + blockH > bottomLimit)
+                settledY = bottomLimit - blockH;
+
+            // Travel offsets stay outside the settled clamp so a leaving picture can slide off the map.
+            float originX = settledX + (float)picture.OffsetColumns * cellWidth;
+            float originY = settledY + (float)picture.OffsetRows * lineHeight;
 
             float step = lineHeight * scale;
             var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
