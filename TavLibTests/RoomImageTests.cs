@@ -21,6 +21,8 @@ public class RoomImageTests
         Assert.NotEmpty(RoomImages.Lines("inn"));
         Assert.NotEmpty(RoomImages.Lines("gatehouse"));
         Assert.NotEmpty(RoomImages.Lines("courtyard"));
+        Assert.NotEmpty(RoomImages.Lines("armory_lane"));
+        Assert.NotEmpty(RoomImages.Lines("collapsed_cell"));
         Assert.Empty(RoomImages.Lines("cobble_approach"));
     }
 
@@ -101,6 +103,55 @@ public class RoomImageTests
     }
 
     [Fact]
+    public void Pictured_armory_lane_marks_its_south_and_east_exits()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room armory = rooms.Single(r => r.Id == "armory_lane");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            armory,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string text = string.Join('\n', lines.Select(terminal.StripAnsi));
+
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, lines.Length);
+        Assert.DoesNotContain("─", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("↑", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("←", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Armory Lane", text, StringComparison.Ordinal);
+        Assert.Contains("→", terminal.StripAnsi(lines[10]), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(lines[17]), StringComparison.Ordinal);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[17]).IndexOf('↓'));
+    }
+
+    [Fact]
+    public void Pictured_collapsed_cell_marks_its_west_exit()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room cell = rooms.Single(r => r.Id == "collapsed_cell");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            cell,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string text = string.Join('\n', lines.Select(terminal.StripAnsi));
+
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, lines.Length);
+        Assert.DoesNotContain("─", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("↑", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("→", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("↓", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Collapsed Cell", text, StringComparison.Ordinal);
+        Assert.Contains("←", terminal.StripAnsi(lines[10]), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Entrance_picture_is_marked_for_upright_drawing()
     {
         var rooms = new RoomStore().LoadAll();
@@ -144,6 +195,13 @@ public class RoomImageTests
         Assert.False(gatehouse.FloorInRoom);
         Assert.False(RoomImages.IsFloor(["roof", "wall"]));
         Assert.True(RoomImages.IsFloor([AdventureLayout.RoomFloorMark + "yard"]));
+
+        ScaledPicture? armory = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "armory_lane"));
+        ScaledPicture? cell = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "collapsed_cell"));
+        Assert.NotNull(armory);
+        Assert.True(armory.FloorInRoom);
+        Assert.NotNull(cell);
+        Assert.True(cell.FloorInRoom);
     }
 
     [Fact]
@@ -153,19 +211,27 @@ public class RoomImageTests
         string[] inn = RoomImages.Lines("inn");
         string[] gatehouse = RoomImages.Lines("gatehouse");
         string[] courtyard = RoomImages.Lines("courtyard");
+        string[] armory = RoomImages.Lines("armory_lane");
+        string[] cell = RoomImages.Lines("collapsed_cell");
 
         Assert.Equal(6, RoomImages.GroundRow(entrance));
         Assert.Equal(8, RoomImages.GroundRow(inn));
         Assert.Equal(9, RoomImages.GroundRow(gatehouse));
         Assert.Equal(10, RoomImages.GroundRow(courtyard));
+        Assert.Equal(10, RoomImages.GroundRow(armory));
+        Assert.Equal(9, RoomImages.GroundRow(cell));
         Assert.True(RoomImages.GroundRow(entrance) < entrance.Length - 1);
         Assert.True(RoomImages.GroundRow(inn) < inn.Length - 1);
         Assert.True(RoomImages.GroundRow(gatehouse) < gatehouse.Length - 1);
         Assert.True(RoomImages.GroundRow(courtyard) < courtyard.Length - 1);
+        Assert.True(RoomImages.GroundRow(armory) < armory.Length - 1);
+        Assert.True(RoomImages.GroundRow(cell) < cell.Length - 1);
         Assert.Contains(AdventureLayout.RoomGroundMark, entrance[6], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, inn[8], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, gatehouse[9], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, courtyard[10], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, armory[10], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, cell[9], StringComparison.Ordinal);
         Assert.Equal(1, RoomImages.GroundRow(["roof", "wall"]));
         Assert.Equal(0, RoomImages.GroundRow([AdventureLayout.RoomGroundMark + "sill", "water"]));
     }
@@ -177,12 +243,16 @@ public class RoomImageTests
         string[] inn = RoomImages.Lines("inn");
         string[] gatehouse = RoomImages.Lines("gatehouse");
         string[] courtyard = RoomImages.Lines("courtyard");
+        string[] armory = RoomImages.Lines("armory_lane");
+        string[] cell = RoomImages.Lines("collapsed_cell");
         var terminal = new Terminal(new AlwaysAnsiConsole());
 
         Assert.Equal(25, RoomImages.CenterColumn(entrance, entrance.Max(terminal.VisibleLength)));
         Assert.Equal(14, RoomImages.CenterColumn(inn, inn.Max(terminal.VisibleLength)));
         Assert.Equal(17.5, RoomImages.CenterColumn(gatehouse, gatehouse.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(courtyard, courtyard.Max(terminal.VisibleLength)));
+        Assert.Equal(17, RoomImages.CenterColumn(armory, armory.Max(terminal.VisibleLength)));
+        Assert.Equal(17, RoomImages.CenterColumn(cell, cell.Max(terminal.VisibleLength)));
         Assert.Equal(2, RoomImages.CenterColumn(["roof", "wall"], 4));
         Assert.Equal(1, RoomImages.CenterColumn(["a" + AdventureLayout.RoomCenterMark + "bc"], 3));
     }
