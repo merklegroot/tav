@@ -238,6 +238,36 @@ public class RoomViewportTests
         Assert.True(openText.Split('\n').Length <= AdventureLayout.MainViewBodyRows);
     }
 
+    [Fact]
+    public void Adventure_menu_and_mini_map_line_up_with_the_title_bar()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        var state = new GameState(entrance, []);
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] menuLines = AdventureLayout.BuildMainViewLeftPanelLines(
+            terminal,
+            state,
+            MainMenu(),
+            AdventureLayout.MapPanelOuterWidth).ToArray();
+        string[] right = AdventureLayout.BuildMainViewRightLines(
+            terminal,
+            entrance,
+            rooms,
+            AdventureLayout.AdventureRightColumnWidth,
+            menuLines);
+
+        Assert.Equal(AdventureLayout.ScreenWidth, AdventureLayout.RightPanelStartX + AdventureLayout.AdventureRightColumnWidth);
+        Assert.All(right, line => Assert.Equal(AdventureLayout.AdventureRightColumnWidth, terminal.VisibleLength(line)));
+
+        string menu = terminal.StripAnsi(right[0]);
+        string map = terminal.StripAnsi(right[^1]);
+        Assert.StartsWith("(I)nventory", menu[AdventureLayout.AdventureRightColumnIndent..], StringComparison.Ordinal);
+        Assert.Equal('└', map[AdventureLayout.AdventureRightColumnIndent]);
+        Assert.Equal('┘', map[AdventureLayout.AdventureRightColumnIndent + AdventureLayout.MapPanelOuterWidth - 1]);
+        Assert.Equal(AdventureLayout.AdventureRightColumnIndent, menu.IndexOf("(I)nventory", StringComparison.Ordinal));
+    }
+
     private static MenuItem[] MainMenu() =>
     [
         new() { Text = "(I)nventory", Key = 'i', Action = static () => { } },

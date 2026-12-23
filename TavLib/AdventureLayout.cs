@@ -55,6 +55,12 @@ public static class AdventureLayout
     /// <summary>First column of the right panel in wide layout (room card, portrait).</summary>
     public const int RightPanelStartX = LeftColumnWidth + Gap;
 
+    /// <summary>Adventure right column fills the rest of the title-bar width.</summary>
+    public const int AdventureRightColumnWidth = ScreenWidth - RightPanelStartX;
+
+    /// <summary>Mini-map stays 16 wide; this indent lines the menu and map up with the title bar.</summary>
+    public const int AdventureRightColumnIndent = AdventureRightColumnWidth - MapPanelOuterWidth;
+
     /// <summary>Blank buffer rows under the room viewport. The half-row halls already open that gap.</summary>
     public const int MainViewRightPanelTopOffset = 0;
 
@@ -1584,7 +1590,8 @@ public static class AdventureLayout
         int outerWidth,
         IReadOnlyList<string> menuLines)
     {
-        string[] mapLines = MiniMap.Build(t, allRooms, room, outerWidth);
+        int mapWidth = Math.Min(Math.Max(0, outerWidth), MapPanelOuterWidth);
+        string[] mapLines = MiniMap.Build(t, allRooms, room, mapWidth);
         int mapSlot = mapLines.Length;
         int charted = MiniMap.RowCount(allRooms);
         if (charted > mapSlot)
@@ -1597,15 +1604,26 @@ public static class AdventureLayout
 
         int mapTop = mapLines.Length > 0 ? lines.Length - mapLines.Length : lines.Length;
         for (int i = 0; i < menuLines.Count && i < mapTop; i++)
-            lines[i] = menuLines[i];
+            lines[i] = PlaceAdventureRightLine(t, menuLines[i], outerWidth);
         if (mapLines.Length > 0)
         {
-            CopyLines(lines, mapTop, mapLines);
+            for (int i = 0; i < mapLines.Length; i++)
+                lines[mapTop + i] = PlaceAdventureRightLine(t, mapLines[i], outerWidth);
             if (t.UseAnsi)
                 lines[mapTop] = GridSnapMark + lines[mapTop];
         }
 
         return lines;
+    }
+
+    /// <summary>Places a menu or mini-map line in the adventure right column, flush with the title bar.</summary>
+    public static string PlaceAdventureRightLine(ITerminal t, string line, int outerWidth)
+    {
+        int indent = Math.Max(0, outerWidth - MapPanelOuterWidth);
+        if (indent == 0)
+            return PadRightVisual(t, line, outerWidth);
+
+        return PadRightVisual(t, new string(' ', indent) + line, outerWidth);
     }
 
     private static void CopyLines(string[] dest, int start, IReadOnlyList<string> source)
@@ -1859,11 +1877,11 @@ public static class AdventureLayout
         int noticeBrightnessMilli = 1000)
     {
         int leftColWidth = MainRoomOuterWidth;
-        int panelOuter = MapPanelOuterWidth;
+        int panelOuter = AdventureRightColumnWidth;
         int screenWidth = ScreenWidth;
 
         string titleBarFirst = BuildAdventureTitleRow(t, state, screenWidth, equippedArmorRating);
-        var menuLines = BuildMainViewLeftPanelLines(t, state, menuItems, panelOuter, noticeBrightnessMilli);
+        var menuLines = BuildMainViewLeftPanelLines(t, state, menuItems, MapPanelOuterWidth, noticeBrightnessMilli);
         string[] leftLines = BuildMainViewLeftLines(
             t,
             state.CurrentRoom,

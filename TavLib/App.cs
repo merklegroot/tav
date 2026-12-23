@@ -563,13 +563,13 @@ public class App(
             return;
 
         int leftColWidth = AdventureLayout.MainRoomOuterWidth;
-        int panelOuter = AdventureLayout.MapPanelOuterWidth;
+        int panelOuter = AdventureLayout.AdventureRightColumnWidth;
         int screenWidth = AdventureLayout.ScreenWidth;
 
         if (!AdventureLayout.CanUseWideLayout(console, screenWidth))
             return;
 
-        var menuLines = AdventureLayout.BuildMainViewLeftPanelLines(terminal, afterNavigate, menuItems, panelOuter);
+        var menuLines = AdventureLayout.BuildMainViewLeftPanelLines(terminal, afterNavigate, menuItems, AdventureLayout.MapPanelOuterWidth);
         int panelRows = oldPanel.Length;
         const int leftPanelTopOffset = AdventureLayout.MainViewRightColumnLeadRows;
         int mapRows = MiniMap.RowCount(allRooms);
@@ -596,14 +596,14 @@ public class App(
         {
             if (r >= mapTop && r < mapTop + map.Length)
             {
-                string line = map[r - mapTop];
+                string line = AdventureLayout.PlaceAdventureRightLine(terminal, map[r - mapTop], panelOuter);
                 if (r == mapTop && terminal.UseAnsi)
                     return AdventureLayout.GridSnapMark + line;
                 return line;
             }
 
             if (r >= 0 && r < menuLines.Count && r < mapTop)
-                return AdventureLayout.PadRightVisual(terminal, menuLines[r], panelOuter);
+                return AdventureLayout.PlaceAdventureRightLine(terminal, menuLines[r], panelOuter);
 
             return blankRight;
         }
@@ -642,7 +642,7 @@ public class App(
                 leavingRoom,
                 afterNavigate.CurrentRoom,
                 t,
-                panelOuter);
+                AdventureLayout.MapPanelOuterWidth);
             map = travel.Lines;
             string[] frame = roomMotion.Lines;
             string[] leftFrame = placedLeft.ToArray();
@@ -802,7 +802,7 @@ public class App(
                 screenTop,
                 travel.Lines.Length,
                 0,
-                AdventureLayout.RightPanelStartX,
+                AdventureLayout.RightPanelStartX + AdventureLayout.AdventureRightColumnIndent,
                 AdventureLayout.MapPanelOuterWidth,
                 0,
                 fade: travel.Fade,
@@ -826,7 +826,7 @@ public class App(
 
         int screenContent = AdventureLayout.AdventureBodyStartRow + mapTop + 1;
         int screenRule = AdventureLayout.AdventureBodyStartRow + mapTop + travel.Lines.Length - 1;
-        int innerX = AdventureLayout.RightPanelStartX + 1;
+        int innerX = AdventureLayout.RightPanelStartX + AdventureLayout.AdventureRightColumnIndent + 1;
         buffer.DrawText(innerX, screenRule, travel.OverflowInner);
         console.SetSmoothScrollRegion(
             screenContent,
