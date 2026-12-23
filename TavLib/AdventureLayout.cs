@@ -1555,7 +1555,7 @@ public static class AdventureLayout
         int left = MainViewRightColumnLeadRows + MainViewRoomViewportRows + MainViewCommonMenuRows;
         int right = mapRows;
         if (leftLineCount > 0)
-            right += leftLineCount + 1;
+            right += MainViewRightColumnLeadRows + leftLineCount + 1;
         int screenBody = ScreenRows - AdventureBodyStartRow;
         return Math.Max(screenBody, Math.Max(left, right));
     }
@@ -1615,8 +1615,9 @@ public static class AdventureLayout
             lines[i] = blank;
 
         int mapTop = mapLines.Length > 0 ? lines.Length - mapLines.Length : lines.Length;
-        for (int i = 0; i < menuLines.Count && i < mapTop; i++)
-            lines[i] = PlaceAdventureRightLine(t, menuLines[i], outerWidth);
+        int optionTop = MainViewRightColumnLeadRows;
+        for (int i = 0; i < menuLines.Count && optionTop + i < mapTop; i++)
+            lines[optionTop + i] = PlaceAdventureRightLine(t, menuLines[i], outerWidth);
         if (mapLines.Length > 0)
         {
             for (int i = 0; i < mapLines.Length; i++)

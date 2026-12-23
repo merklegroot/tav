@@ -108,7 +108,8 @@ public class RoomViewportTests
             AdventureLayout.MapPanelOuterWidth,
             ["(I)nventory"]);
         Assert.Equal(21, right.Length);
-        Assert.Equal("(I)nventory", terminal.StripAnsi(right[0]).Trim());
+        Assert.Equal("", terminal.StripAnsi(right[0]).Trim());
+        Assert.Equal("(I)nventory", terminal.StripAnsi(right[AdventureLayout.MainViewRightColumnLeadRows]).Trim());
         Assert.Contains("☺", terminal.StripAnsi(string.Join('\n', right)), StringComparison.Ordinal);
         Assert.DoesNotContain("(W)", terminal.StripAnsi(string.Join('\n', right)), StringComparison.Ordinal);
     }
@@ -304,6 +305,15 @@ public class RoomViewportTests
         Assert.Contains("(G)round", specificText, StringComparison.Ordinal);
         Assert.Contains("(R)est", specificText, StringComparison.Ordinal);
         Assert.DoesNotContain("(I)nventory", specificText, StringComparison.Ordinal);
+
+        string[] right = AdventureLayout.BuildMainViewRightLines(
+            terminal,
+            entrance,
+            rooms,
+            AdventureLayout.AdventureRightColumnWidth,
+            specific);
+        Assert.Equal("", terminal.StripAnsi(right[0]).Trim());
+        Assert.Contains("(G)round", terminal.StripAnsi(right[AdventureLayout.MainViewRightColumnLeadRows]), StringComparison.Ordinal);
 
         string common = terminal.StripAnsi(string.Join(
             '\n',

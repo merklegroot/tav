@@ -603,8 +603,9 @@ public class App(
                 return line;
             }
 
-            if (r >= 0 && r < menuLines.Count && r < mapTop)
-                return AdventureLayout.PlaceAdventureRightLine(terminal, menuLines[r], panelOuter);
+            int option = r - AdventureLayout.MainViewRightColumnLeadRows;
+            if (option >= 0 && option < menuLines.Count && r < mapTop)
+                return AdventureLayout.PlaceAdventureRightLine(terminal, menuLines[option], panelOuter);
 
             return blankRight;
         }
