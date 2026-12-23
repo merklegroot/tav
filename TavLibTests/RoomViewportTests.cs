@@ -406,12 +406,15 @@ public class RoomViewportTests
 
         Room cellar = rooms.Single(r => r.Id == "cellar");
         Room vault = rooms.Single(r => r.Id == "wine_vault");
-        string[] cellarView = AdventureLayout.BuildMainViewRoomViewport(
-            terminal, cellar, rooms, AdventureLayout.MapPanelOuterWidth);
-        string[] vaultView = AdventureLayout.BuildMainViewRoomViewport(
-            terminal, vault, rooms, AdventureLayout.MapPanelOuterWidth);
-        // The shared wall is the destination's own bottom, including the neighboring rooms.
-        Assert.Equal(terminal.StripAnsi(cellarView[2]), terminal.StripAnsi(vaultView[7]));
+        string[] cellarPanel = AdventureLayout.BuildRoomPanel(
+            terminal, cellar, AdventureLayout.MapPanelOuterWidth, panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string[] vaultPanel = AdventureLayout.BuildRoomPanel(
+            terminal, vault, AdventureLayout.MapPanelOuterWidth, panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string cellarNorth = terminal.StripAnsi(cellarPanel[0]);
+        string vaultSouth = terminal.StripAnsi(vaultPanel[^1]);
+        // The shared doorway keeps the same jamb columns on both sides of the wall.
+        Assert.Equal(cellarNorth.IndexOf('┘'), vaultSouth.IndexOf('┐'));
+        Assert.Equal(cellarNorth.LastIndexOf('└'), vaultSouth.LastIndexOf('┌'));
     }
 
     [Fact]
