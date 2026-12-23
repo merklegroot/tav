@@ -340,7 +340,8 @@ internal static class AnsiConsoleRenderer
             float drawY = packedRegion ? TopOf(li) : y;
             string[] pieces = SplitColumns(lines[li], colStart, colEnd);
             DrawLine(font, pieces[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
-            DrawLine(font, pieces[2], new Vector2(contentArea.X + colEnd * cellWidth, drawY), fontSize, spacing, contentArea);
+            // The menu and mini-map stay on the text grid. Packed TopOf is only for the sliding room.
+            DrawLine(font, pieces[2], new Vector2(contentArea.X + colEnd * cellWidth, y), fontSize, spacing, contentArea);
             // The room card and a fading mini-map are one image each, clipped to their panel.
             if (region.Fade > 0.001f && region.FadeLines is { Length: > 0 })
                 continue;
