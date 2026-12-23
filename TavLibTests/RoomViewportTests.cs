@@ -132,16 +132,15 @@ public class RoomViewportTests
             AdventureLayout.MapPanelOuterWidth,
             throneRoomOpen: false);
 
-        Assert.Contains("┐ ┌", terminal.StripAnsi(open[0]), StringComparison.Ordinal);
-        Assert.Contains("┘ └", terminal.StripAnsi(open[2]), StringComparison.Ordinal);
-        Assert.Contains("\x1b[91m\x1b[218m\x1b[93m│", open[1], StringComparison.Ordinal);
-        Assert.Contains("\x1b[93m\x1b[218m\x1b[32m│", open[6], StringComparison.Ordinal);
+        Assert.DoesNotContain("┐ ┌", terminal.StripAnsi(string.Join('\n', open)), StringComparison.Ordinal);
+        Assert.Contains("↑", terminal.StripAnsi(string.Join('\n', open)), StringComparison.Ordinal);
+        Assert.Contains("→", terminal.StripAnsi(string.Join('\n', open)), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(string.Join('\n', open)), StringComparison.Ordinal);
         Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', open)));
 
-        Assert.Contains("┐ ┌", terminal.StripAnsi(barred[0]), StringComparison.Ordinal);
-        Assert.Contains($"┘{ThroneDoor.MapMark}└", terminal.StripAnsi(barred[2]), StringComparison.Ordinal);
-        Assert.Contains($"\x1b[210;0;1;-500;1m{ThroneDoor.MapMark}\x1b[211m", barred[2], StringComparison.Ordinal);
-        Assert.Equal(1, terminal.StripAnsi(string.Join('\n', barred)).Count(c => c == ThroneDoor.MapMark));
+        Assert.DoesNotContain("┐ ┌", terminal.StripAnsi(string.Join('\n', barred)), StringComparison.Ordinal);
+        Assert.Contains("↑", terminal.StripAnsi(string.Join('\n', barred)), StringComparison.Ordinal);
+        Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', barred)));
 
         Room throne = rooms.Single(r => r.Id == "throne_room");
         string[] fromThrone = AdventureLayout.BuildMainViewRoomViewport(
@@ -407,14 +406,14 @@ public class RoomViewportTests
         Assert.Equal(terminal.StripAnsi(from[3]), terminal.StripAnsi(step[4]));
         Assert.Equal(terminal.StripAnsi(from[6]), terminal.StripAnsi(step[7]));
 
-        Room hall = rooms.Single(r => r.Id == "great_hall");
-        Room throne = rooms.Single(r => r.Id == "throne_room");
-        string[] hallView = AdventureLayout.BuildMainViewRoomViewport(
-            terminal, hall, rooms, AdventureLayout.MapPanelOuterWidth);
-        string[] throneView = AdventureLayout.BuildMainViewRoomViewport(
-            terminal, throne, rooms, AdventureLayout.MapPanelOuterWidth);
+        Room passage = rooms.Single(r => r.Id == "servants_passage");
+        Room kitchen = rooms.Single(r => r.Id == "kitchen");
+        string[] passageView = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, passage, rooms, AdventureLayout.MapPanelOuterWidth);
+        string[] kitchenView = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, kitchen, rooms, AdventureLayout.MapPanelOuterWidth);
         // The shared wall is the destination's own bottom, including the neighboring rooms.
-        Assert.Equal(terminal.StripAnsi(hallView[2]), terminal.StripAnsi(throneView[7]));
+        Assert.Equal(terminal.StripAnsi(passageView[2]), terminal.StripAnsi(kitchenView[7]));
     }
 
     [Fact]
