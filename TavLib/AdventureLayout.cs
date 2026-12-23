@@ -812,6 +812,9 @@ public static class AdventureLayout
     /// <summary>Marks the room-picture column that sits on the room's horizontal center. The mark's visible column is that center.</summary>
     public const string RoomCenterMark = "\x1b[228m";
 
+    /// <summary>Marks a floor picture. The art lies on the tilted ground. Unmarked pictures stand as facades.</summary>
+    public const string RoomFloorMark = "\x1b[229m";
+
     /// <summary>
     /// The next hall glyph is two colors. The color already in effect is the end toward the first room
     /// (top of a vertical bar, left of a horizontal bar). The color that follows is the other end.
@@ -1900,7 +1903,7 @@ public static class AdventureLayout
         buffer.DrawText(0, AdventureBodyStartRow + leftLines.Length + right.Length, "");
     }
 
-    /// <summary>The current room's picture, drawn upright over the map. Null when that room has no image.</summary>
+    /// <summary>The current room's picture, drawn over the map. Null when that room has no image.</summary>
     public static ScaledPicture? BuildRoomPicture(
         ITerminal t,
         Room room,
@@ -1946,6 +1949,7 @@ public static class AdventureLayout
             GroundRow = RoomImages.GroundRow(art),
             CenterColumn = RoomImages.CenterColumn(art, sourceColumns),
             UprightInRoom = true,
+            FloorInRoom = RoomImages.IsFloor(art),
             Title = string.Join('\n', titleLines),
             OffsetColumns = offsetColumns,
             OffsetRows = offsetRows,
@@ -2012,16 +2016,19 @@ public class ScaledPicture
     /// <summary>Column that sits on the room center. Negative uses the middle of <see cref="SourceColumns"/>.</summary>
     public double CenterColumn { get; init; } = -1;
 
-    /// <summary>Draw the picture upright in the current room, over the map.</summary>
+    /// <summary>Draw the picture in the current room, over the map.</summary>
     public bool UprightInRoom { get; init; }
 
-    /// <summary>Room name drawn above an upright room picture. Empty for other pictures.</summary>
+    /// <summary>Lie the picture on the tilted ground. False stands it as a facade.</summary>
+    public bool FloorInRoom { get; init; }
+
+    /// <summary>Room name drawn with a room picture. Empty for other pictures.</summary>
     public string Title { get; init; } = "";
 
-    /// <summary>Shift the upright room picture by this many columns. Positive moves right.</summary>
+    /// <summary>Shift the room picture by this many columns. Positive moves right.</summary>
     public double OffsetColumns { get; init; }
 
-    /// <summary>Shift the upright room picture by this many rows. Positive moves down.</summary>
+    /// <summary>Shift the room picture by this many rows. Positive moves down.</summary>
     public double OffsetRows { get; init; }
 
     /// <summary>1 is fully drawn. Stair travel fades the leaving and arriving pictures.</summary>

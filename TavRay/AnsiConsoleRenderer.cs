@@ -102,6 +102,15 @@ internal static class AnsiConsoleRenderer
     private static bool _mapTiltReady;
     private static int _mapTiltFarLoc;
 
+    private static RenderTexture2D _floorPicture;
+    private static int _floorPictureW;
+    private static int _floorPictureH;
+    private static bool _floorPictureReady;
+    private static Shader _floorTilt;
+    private static bool _floorTiltTried;
+    private static bool _floorTiltReady;
+    private static int _floorTiltFarLoc;
+
     /// <summary>Far edge of the tilted map, as a fraction of the near edge.</summary>
     private const float MapTiltFarScale = 0.62f;
 
@@ -164,6 +173,46 @@ internal static class AnsiConsoleRenderer
                     }
                 }
             }
+
+            finalColor = best * colDiffuse * fragColor;
+        }
+        """;
+
+    private const string FloorTiltFragment = """
+        #version 330
+        in vec2 fragTexCoord;
+        in vec4 fragColor;
+        uniform sampler2D texture0;
+        uniform vec4 colDiffuse;
+        uniform float farScale;
+        out vec4 finalColor;
+
+        vec4 sampleMap(vec2 uv)
+        {
+            vec2 size = vec2(textureSize(texture0, 0));
+            vec2 coord = uv * size - 0.5;
+            vec2 f = fract(coord);
+            vec2 texel = 1.0 / size;
+            vec2 base = (floor(coord) + 0.5) * texel;
+            vec4 c00 = texture(texture0, base);
+            vec4 c10 = texture(texture0, base + vec2(texel.x, 0.0));
+            vec4 c01 = texture(texture0, base + vec2(0.0, texel.y));
+            vec4 c11 = texture(texture0, base + texel);
+            return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+        }
+
+        void main()
+        {
+            float v = fragTexCoord.y;
+            float srcY = (v * farScale) / max(0.0001, 1.0 - v * (1.0 - farScale));
+            float width = farScale / max(0.0001, farScale + (1.0 - farScale) * srcY);
+            float srcX = (fragTexCoord.x - 0.5) / width + 0.5;
+            if (srcX < 0.0 || srcX > 1.0 || srcY < 0.0 || srcY > 1.0)
+                discard;
+
+            vec4 best = sampleMap(vec2(srcX, srcY));
+            if (best.a < 0.04)
+                discard;
 
             finalColor = best * colDiffuse * fragColor;
         }
@@ -496,7 +545,7 @@ internal static class AnsiConsoleRenderer
         }
 
         // Half-size glyphs. The debug list scales the fight portrait instead of keeping it on the cell grid.
-        // A room picture stays upright and sits in the room, over the map.
+        // A facade picture stays upright. A floor picture lies on the tilted ground.
         void DrawScaledPictures()
         {
             if (pictures is null || pictures.Count == 0)
@@ -539,6 +588,12 @@ internal static class AnsiConsoleRenderer
             int srcRows = picture.Lines.Length;
             if (cellWidth <= 0f || lineHeight <= 0f)
                 return;
+
+            if (picture.FloorInRoom && tiltMap && FloorTiltReady())
+            {
+                DrawFloorRoomPicture(picture);
+                return;
+            }
 
             int first = picture.Row;
             int last = first + picture.CellHeight - 1;
@@ -644,6 +699,131 @@ internal static class AnsiConsoleRenderer
             DrawRoomPictureTitle(picture, font, fontSize, spacing, titleCenterX, titleTop, clip);
             Raylib.EndScissorMode();
             _glyphAlpha = previousAlpha;
+        }
+
+        void DrawFloorRoomPicture(Tav.ScaledPicture picture)
+        {
+            int srcCols = Math.Max(1, picture.SourceColumns);
+            int srcRows = picture.Lines.Length;
+            int first = picture.Row;
+            int last = first + picture.CellHeight - 1;
+            float viewTop = RowY(first);
+            float viewBottom = last + 1 < lines.Length ? RowY(last + 1) : RowY(last) + lineHeight;
+            float viewLeft = contentArea.X + picture.Column * cellWidth;
+            float viewW = picture.CellWidth * cellWidth;
+            float viewH = viewBottom - viewTop;
+            if (viewW < 1f || viewH < 1f)
+                return;
+
+            float fitCols = Math.Max(1f, picture.CellWidth - 6);
+            float fitRows = Math.Max(1f, Tav.AdventureLayout.MainViewRoomPanelRows - 4);
+            float centerCol = picture.CenterColumn >= 0 ? (float)picture.CenterColumn : srcCols * 0.5f;
+            float halfCols = Math.Max(centerCol, srcCols - centerCol);
+            float scale = Math.Min(1f, Math.Min(fitCols / Math.Max(1f, halfCols * 2f), fitRows / srcRows));
+            if (scale <= 0f)
+                return;
+
+            int titleCount = 0;
+            if (!string.IsNullOrEmpty(picture.Title))
+                titleCount = Math.Clamp(picture.Title.Split('\n').Length, 1, 2);
+
+            float titleGap = lineHeight * 0.25f;
+            float titleH = titleCount * lineHeight;
+            int panelRows = Math.Max(2, picture.CellHeight - (Tav.AdventureLayout.MainViewNeighborPeekRows + Tav.AdventureLayout.RoomHallRows) * 2);
+            int cardTop = Tav.AdventureLayout.MainViewNeighborPeekRows + Tav.AdventureLayout.RoomHallRows;
+            int cardBottom = cardTop + panelRows - 1;
+            float topLimit = RowY(Math.Min(lines.Length - 1, first + cardTop)) + lineHeight;
+            float southSrcV = (cardBottom + 0.5f) / Math.Max(1, picture.CellHeight);
+            float southScreenV = southSrcV;
+            MapTiltPoint(0.5f, southSrcV, out _, out southScreenV, out _);
+            float southArrowTop = viewTop + southScreenV * viewH - lineHeight * 0.5f;
+            float titleTopSettled = southArrowTop - lineHeight * 0.2f - titleH;
+            int groundRow = picture.GroundRow >= 0 && picture.GroundRow < srcRows
+                ? picture.GroundRow
+                : srcRows - 1;
+            int rowsBelowGround = srcRows - groundRow - 1;
+            float groundScreenY = titleTopSettled - titleGap - lineHeight * 2f;
+            float groundScreenV = Math.Clamp((groundScreenY - viewTop) / viewH, 0.02f, 0.98f);
+            float groundFlatV = FlatSrcVFromScreenV(groundScreenV);
+            float groundLine = viewTop + groundFlatV * viewH;
+            float topFlatV = FlatSrcVFromScreenV(Math.Clamp((topLimit - viewTop) / viewH, 0.02f, 0.98f));
+            float topFlat = viewTop + topFlatV * viewH;
+            float aboveH = (groundRow + 1) * lineHeight * scale;
+            float belowH = rowsBelowGround * lineHeight * scale;
+            float availAbove = groundLine - topFlat;
+            float titleFlatV = FlatSrcVFromScreenV(Math.Clamp((titleTopSettled - titleGap - viewTop) / viewH, 0.02f, 0.98f));
+            float titleFlat = viewTop + titleFlatV * viewH;
+            float availBelow = titleFlat - groundLine;
+            if (availAbove > 1f && aboveH > availAbove)
+                scale *= availAbove / aboveH;
+            belowH = rowsBelowGround * lineHeight * scale;
+            if (availBelow > 1f && belowH > availBelow)
+                scale *= availBelow / belowH;
+
+            float stepSettled = lineHeight * scale;
+            float settledX = viewLeft + 0.5f * viewW - centerCol * cellWidth * scale;
+            float settledY = groundLine - (groundRow + 1) * stepSettled;
+            if (settledY < topFlat)
+                settledY = topFlat;
+
+            float originX = settledX + (float)picture.OffsetColumns * cellWidth;
+            float originY = settledY + (float)picture.OffsetRows * lineHeight;
+            float titleTop = titleTopSettled + (float)picture.OffsetRows * lineHeight;
+            float titleCenterX = viewLeft + 0.5f * viewW + (float)picture.OffsetColumns * cellWidth;
+
+            int sx = (int)MathF.Floor(viewLeft);
+            int sy = (int)MathF.Floor(viewTop);
+            int sw = Math.Max(1, (int)MathF.Ceiling(viewLeft + viewW) - sx);
+            int sh = Math.Max(1, (int)MathF.Floor(viewBottom) - sy);
+            int raster = MapTiltRaster;
+            int tw = sw * raster;
+            int th = sh * raster;
+            FramebufferState caller = FramebufferState.Save();
+            Rlgl.DrawRenderBatchActive();
+            RenderTexture2D target = FloorPictureTarget(tw, th);
+            caller.Restore();
+            if (!Raylib.IsRenderTextureReady(target))
+                return;
+
+            byte alpha = (byte)Math.Clamp((int)MathF.Round((float)picture.Opacity * 255f), 0, 255);
+            if (alpha == 0)
+                return;
+
+            FramebufferState previous = FramebufferState.Save();
+            Raylib.BeginTextureMode(target);
+            Raylib.ClearBackground(new Color((byte)0, (byte)0, (byte)0, (byte)0));
+            var texClip = new Rectangle(0, 0, tw, th);
+            float step = lineHeight * scale * raster;
+            for (int i = 0; i < srcRows; i++)
+            {
+                DrawLine(
+                    font,
+                    picture.Lines[i],
+                    new Vector2((originX - sx) * raster, (originY - sy) * raster + i * step),
+                    fontSize * scale * raster,
+                    spacing * scale * raster,
+                    texClip);
+            }
+
+            Raylib.EndTextureMode();
+            previous.Restore();
+
+            var dest = new Rectangle(sx, sy, sw, sh);
+            var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
+            // Nested framebuffers keep the caller scissor, so tilt the picture before clipping the title.
+            BlitFloorPicture(
+                target,
+                tw,
+                th,
+                dest,
+                new Color((byte)255, (byte)255, (byte)255, alpha));
+            Raylib.BeginScissorMode(
+                (int)MathF.Floor(clip.X),
+                (int)MathF.Floor(clip.Y),
+                Math.Max(1, (int)MathF.Ceiling(clip.Width)),
+                Math.Max(1, (int)MathF.Ceiling(clip.Height)));
+            DrawRoomPictureTitle(picture, font, fontSize, spacing, titleCenterX, titleTop, clip);
+            Raylib.EndScissorMode();
         }
 
         // The monster card shifts sideways for its attack. The rest of the screen stays put.
@@ -1217,6 +1397,14 @@ internal static class AnsiConsoleRenderer
         screenU = 0.5f + (srcU - 0.5f) * width;
     }
 
+    /// <summary>Flat room V that lands on <paramref name="screenV"/> after the map tilt.</summary>
+    private static float FlatSrcVFromScreenV(float screenV)
+    {
+        float v = 1f - screenV;
+        float texY = (v * MapTiltFarScale) / Math.Max(0.0001f, 1f - v * (1f - MapTiltFarScale));
+        return 1f - texY;
+    }
+
     /// <summary>Draw room names upright on the tilted map, at the perspective position of their flat centers.</summary>
     private static void DrawUprightMapLabels(
         List<MapLabel> labels,
@@ -1349,6 +1537,92 @@ internal static class AnsiConsoleRenderer
             tint);
         Raylib.EndShaderMode();
         Raylib.SetTextureFilter(view.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+    }
+
+    /// <summary>Warp a flat floor picture onto the tilted ground. Empty pixels stay clear.</summary>
+    private static void BlitFloorPicture(
+        RenderTexture2D source,
+        int sw,
+        int sh,
+        Rectangle dest,
+        Color tint)
+    {
+        if (sw < 1 || sh < 1 || !FloorTiltReady())
+            return;
+
+        float sourceY = source.Texture.Height - sh;
+        var sourceRect = new Rectangle(0, sourceY, sw, -sh);
+        FramebufferState caller = FramebufferState.Save();
+        Rlgl.DrawRenderBatchActive();
+        RenderTexture2D view = MapViewTarget(sw, sh);
+        caller.Restore();
+        if (!Raylib.IsRenderTextureReady(view))
+            return;
+
+        FramebufferState previous = FramebufferState.Save();
+        Raylib.BeginTextureMode(view);
+        Raylib.ClearBackground(new Color((byte)0, (byte)0, (byte)0, (byte)0));
+        Raylib.DrawTexturePro(
+            source.Texture,
+            sourceRect,
+            new Rectangle(0, 0, sw, sh),
+            Vector2.Zero,
+            0f,
+            new Color((byte)255, (byte)255, (byte)255, (byte)255));
+        Raylib.EndTextureMode();
+        previous.Restore();
+
+        float viewY = view.Texture.Height - sh;
+        Raylib.SetTextureFilter(view.Texture, TextureFilter.TEXTURE_FILTER_BILINEAR);
+        Raylib.SetShaderValue(_floorTilt, _floorTiltFarLoc, MapTiltFarScale, ShaderUniformDataType.SHADER_UNIFORM_FLOAT);
+        Raylib.BeginShaderMode(_floorTilt);
+        Raylib.DrawTexturePro(
+            view.Texture,
+            new Rectangle(0, viewY, sw, -sh),
+            dest,
+            Vector2.Zero,
+            0f,
+            tint);
+        Raylib.EndShaderMode();
+        Raylib.SetTextureFilter(view.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+    }
+
+    /// <summary>Reuse one framebuffer for a floor picture before it is tilted.</summary>
+    private static RenderTexture2D FloorPictureTarget(int width, int height)
+    {
+        if (_floorPictureReady && _floorPictureW == width && _floorPictureH == height && Raylib.IsRenderTextureReady(_floorPicture))
+            return _floorPicture;
+
+        if (_floorPictureReady && Raylib.IsRenderTextureReady(_floorPicture))
+            Raylib.UnloadRenderTexture(_floorPicture);
+
+        _floorPicture = Raylib.LoadRenderTexture(width, height);
+        _floorPictureW = width;
+        _floorPictureH = height;
+        _floorPictureReady = Raylib.IsRenderTextureReady(_floorPicture);
+        if (!_floorPictureReady)
+            return _floorPicture;
+
+        Raylib.SetTextureFilter(_floorPicture.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+        Raylib.SetTextureWrap(_floorPicture.Texture, TextureWrap.TEXTURE_WRAP_CLAMP);
+        return _floorPicture;
+    }
+
+    private static bool FloorTiltReady()
+    {
+        if (_floorTiltTried)
+            return _floorTiltReady;
+
+        _floorTiltTried = true;
+        FramebufferState previous = FramebufferState.Save();
+        _floorTilt = Raylib.LoadShaderFromMemory(null, FloorTiltFragment);
+        previous.Restore();
+        _floorTiltReady = Raylib.IsShaderReady(_floorTilt);
+        if (!_floorTiltReady)
+            return false;
+
+        _floorTiltFarLoc = Raylib.GetShaderLocation(_floorTilt, "farScale");
+        return true;
     }
 
     /// <summary>Reuse one framebuffer for the visible room-map window.</summary>

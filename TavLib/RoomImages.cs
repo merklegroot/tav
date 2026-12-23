@@ -37,6 +37,18 @@ public static class RoomImages
         return Math.Max(1, sourceColumns) / 2.0;
     }
 
+    /// <summary>True when the picture is a floor plan. Unmarked pictures are facades.</summary>
+    public static bool IsFloor(string[] lines)
+    {
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].Contains(AdventureLayout.RoomFloorMark, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>Visible column of <paramref name="mark"/>, or -1 when the line has no such mark.</summary>
     public static int VisibleColumnOf(string line, string mark)
     {

@@ -56,13 +56,16 @@ public class AnsiPicture
     /// <summary>Column that sits on the room center. Negative means the middle of the picture.</summary>
     public double CenterColumn { get; set; } = -1;
 
+    /// <summary>True when the picture lies on the ground. False stands it as a facade.</summary>
+    public bool Floor { get; set; }
+
     public int Height => Rows.Count;
 
     public int Width => Rows.Count == 0 ? 0 : Rows[0].Count;
 
     public AnsiPicture Clone()
     {
-        var copy = new AnsiPicture { GroundRow = GroundRow, CenterColumn = CenterColumn };
+        var copy = new AnsiPicture { GroundRow = GroundRow, CenterColumn = CenterColumn, Floor = Floor };
         foreach (List<AnsiCell> row in Rows)
         {
             var cloned = new List<AnsiCell>(row.Count);
@@ -79,6 +82,7 @@ public class AnsiPicture
         Rows.Clear();
         GroundRow = other.GroundRow;
         CenterColumn = other.CenterColumn;
+        Floor = other.Floor;
         foreach (List<AnsiCell> row in other.Rows)
         {
             var cloned = new List<AnsiCell>(row.Count);
@@ -101,6 +105,9 @@ public class AnsiPicture
             int center = RoomImages.VisibleColumnOf(line, AdventureLayout.RoomCenterMark);
             if (center >= 0)
                 picture.CenterColumn = center;
+
+            if (line.Contains(AdventureLayout.RoomFloorMark, StringComparison.Ordinal))
+                picture.Floor = true;
 
             List<AnsiCell> row = ParseLine(line);
             width = Math.Max(width, row.Count);
@@ -258,6 +265,8 @@ public class AnsiPicture
                 end--;
 
             var sb = new System.Text.StringBuilder();
+            if (Floor && rowIndex == 0)
+                sb.Append(AdventureLayout.RoomFloorMark);
             if (rowIndex == GroundRow)
                 sb.Append(AdventureLayout.RoomGroundMark);
             int centerIndex = CenterColumn >= 0 && rowIndex == CenterMarkRow()

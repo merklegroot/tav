@@ -75,6 +75,27 @@ public class AnsiArtTests
     }
 
     [Fact]
+    public void Parse_keeps_a_floor_picture_through_a_save()
+    {
+        string[] source =
+        [
+            AdventureLayout.RoomFloorMark + "yard",
+            AdventureLayout.RoomGroundMark + "sill",
+        ];
+
+        AnsiPicture picture = AnsiPicture.Parse(source);
+        Assert.True(picture.Floor);
+        Assert.Equal('y', picture.Rows[0][0].Glyph);
+
+        string saved = picture.ToFileText();
+        Assert.Contains(AdventureLayout.RoomFloorMark, saved, StringComparison.Ordinal);
+        AnsiPicture again = AnsiPicture.Parse(ReadLines(saved));
+        Assert.True(again.Floor);
+        Assert.Equal('y', again.Rows[0][0].Glyph);
+        Assert.False(AnsiPicture.Parse(["roof", "wall"]).Floor);
+    }
+
+    [Fact]
     public void Copy_and_paste_keep_glyphs_and_colors()
     {
         AnsiPicture picture = AnsiPicture.Parse(

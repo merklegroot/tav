@@ -119,6 +119,31 @@ public class RoomImageTests
         Assert.Equal(6, picture.GroundRow);
         Assert.True(picture.GroundRow < picture.Lines.Length - 1);
         Assert.Equal(25, picture.CenterColumn);
+        Assert.False(picture.FloorInRoom);
+    }
+
+    [Fact]
+    public void Courtyard_picture_is_a_floor_and_facades_stay_upright()
+    {
+        var rooms = new RoomStore().LoadAll();
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        ScaledPicture? courtyard = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "courtyard"));
+        ScaledPicture? entrance = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "castle_entrance"));
+        ScaledPicture? inn = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "inn"));
+        ScaledPicture? gatehouse = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "gatehouse"));
+
+        Assert.NotNull(courtyard);
+        Assert.True(courtyard.FloorInRoom);
+        Assert.True(RoomImages.IsFloor(RoomImages.Lines("courtyard")));
+        Assert.Contains(AdventureLayout.RoomFloorMark, RoomImages.Lines("courtyard")[0], StringComparison.Ordinal);
+        Assert.NotNull(entrance);
+        Assert.False(entrance.FloorInRoom);
+        Assert.NotNull(inn);
+        Assert.False(inn.FloorInRoom);
+        Assert.NotNull(gatehouse);
+        Assert.False(gatehouse.FloorInRoom);
+        Assert.False(RoomImages.IsFloor(["roof", "wall"]));
+        Assert.True(RoomImages.IsFloor([AdventureLayout.RoomFloorMark + "yard"]));
     }
 
     [Fact]
