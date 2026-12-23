@@ -13,11 +13,14 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const int EraserLeft = 14;
     private const int ChartLeft = 21;
     private const string ChartLabel = "chart";
+    private const int DropperLeft = 28;
+    private const string DropperLabel = "drop";
     private const int ChartTop = 3;
     private const int ChartGlyphLeft = 3;
     private const int ArrowRepeatDelayMs = 320;
     private const int ArrowRepeatIntervalMs = 80;
     private const char EraserStamp = '\u0001';
+    private const char DropperStamp = '\u0002';
     private const string EraserLabel = "erase";
 
     private readonly AnsiSource _source = new();
@@ -123,6 +126,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         int scrollX = 0;
         int scrollY = 0;
         int palette = 1;
+        AnsiSwatch? sampled = null;
         char? stamp = null;
         bool dirty = false;
         bool painting = false;
@@ -134,7 +138,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         while (true)
         {
             KeepCursorVisible(picture, cursorX, cursorY, ref scrollX, ref scrollY);
-            DrawEditor(relativePath, picture, cursorX, cursorY, scrollX, scrollY, palette, stamp, dirty, status);
+            DrawEditor(relativePath, picture, cursorX, cursorY, scrollX, scrollY, palette, sampled, stamp, dirty, status);
             console.SetCursorVisible(true);
             status = "";
 
@@ -162,6 +166,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                         ref cursorX,
                         ref cursorY,
                         ref palette,
+                        ref sampled,
                         ref stamp,
                         ref painting,
                         ref dirty);
@@ -183,6 +188,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                     ref cursorX,
                     ref cursorY,
                     ref palette,
+                    ref sampled,
                     ref stamp,
                     ref dirty,
                     ref status,
@@ -203,6 +209,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 ref cursorX,
                 ref cursorY,
                 ref palette,
+                ref sampled,
                 ref stamp,
                 ref dirty,
                 ref status,
@@ -222,6 +229,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         ref int cursorX,
         ref int cursorY,
         ref int palette,
+        ref AnsiSwatch? sampled,
         ref char? stamp,
         ref bool dirty,
         ref string status,
@@ -292,6 +300,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         if (key.Key == ConsoleKey.Tab)
         {
+            sampled = null;
             palette = key.Modifiers.HasFlag(ConsoleModifiers.Shift)
                 ? (palette + Palette.Length - 1) % Palette.Length
                 : (palette + 1) % Palette.Length;
@@ -300,7 +309,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 'g')
         {
-            palette = PaletteIndex(picture.Rows[cursorY][cursorX]);
+            SampleColor(picture.Rows[cursorY][cursorX], ref palette, ref sampled);
             return;
         }
 
@@ -338,7 +347,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
 
         Remember(undo, redo, picture);
-        Paint(picture, cursorX, cursorY, glyph, Palette[palette]);
+        Paint(picture, cursorX, cursorY, glyph, CurrentInk(palette, sampled));
         stamp = null;
         dirty = true;
         if (cursorX + 1 >= picture.Width)
@@ -356,6 +365,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         ref int cursorX,
         ref int cursorY,
         ref int palette,
+        ref AnsiSwatch? sampled,
         ref char? stamp,
         ref bool painting,
         ref bool dirty)
@@ -369,6 +379,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
+        if (!hit.Dragging && TryPickDropper(hit.Column, hit.Row))
+        {
+            stamp = DropperStamp;
+            return;
+        }
+
         if (!hit.Dragging && TryPickGlyph(hit.Column, hit.Row, out char glyph))
         {
             stamp = glyph;
@@ -378,6 +394,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (!hit.Dragging && TryPickColor(hit.Column, hit.Row, out int picked))
         {
             palette = picked;
+            sampled = null;
             return;
         }
 
@@ -394,8 +411,27 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
 
         bool erasing = stamp == EraserStamp;
-        if (!erasing && (canvasX >= picture.Width || canvasY >= picture.Height))
+        bool dropping = stamp == DropperStamp;
+        if (!erasing && !dropping && (canvasX >= picture.Width || canvasY >= picture.Height))
             picture.EnsureSize(Math.Max(picture.Width, canvasX + 1), Math.Max(picture.Height, canvasY + 1));
+
+        if (dropping)
+        {
+            if (canvasX >= picture.Width || canvasY >= picture.Height)
+            {
+                cursorX = Math.Min(canvasX, picture.Width - 1);
+                cursorY = Math.Min(canvasY, picture.Height - 1);
+                return;
+            }
+
+            if (hit.Dragging)
+                return;
+
+            SampleCell(picture.Rows[canvasY][canvasX], ref palette, ref sampled, ref stamp);
+            cursorX = canvasX;
+            cursorY = canvasY;
+            return;
+        }
 
         if (erasing)
         {
@@ -434,7 +470,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (!hit.Dragging)
         {
             Remember(undo, redo, picture);
-            Paint(picture, canvasX, canvasY, paint, Palette[palette]);
+            Paint(picture, canvasX, canvasY, paint, CurrentInk(palette, sampled));
             cursorX = canvasX;
             cursorY = canvasY;
             painting = true;
@@ -442,7 +478,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
-        PaintLine(picture, cursorX, cursorY, canvasX, canvasY, paint, Palette[palette]);
+        PaintLine(picture, cursorX, cursorY, canvasX, canvasY, paint, CurrentInk(palette, sampled));
         cursorX = canvasX;
         cursorY = canvasY;
         dirty = true;
@@ -543,6 +579,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         int scrollX,
         int scrollY,
         int palette,
+        AnsiSwatch? sampled,
         char? stamp,
         bool dirty,
         string status)
@@ -567,13 +604,16 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         buffer.DrawText(viewX, viewY, terminal.UseAnsi ? "\x1b[38;5;214m" + shown + "\x1b[0m" : shown.ToString());
 
         DrawGlyphPalette(buffer, stamp);
-        DrawColorPalette(buffer, palette);
+        int highlight = sampled is null ? palette : PaletteMatch(sampled);
+        DrawColorPalette(buffer, highlight);
 
-        AnsiSwatch swatch = Palette[palette];
+        AnsiSwatch swatch = CurrentInk(palette, sampled);
         string stampText = stamp == EraserStamp
             ? "  eraser"
-            : stamp is char chosen ? "  stamp " + chosen : "";
-        string help = "Ctrl+Z undo  Ctrl+Y redo  click glyph/color/erase  Ctrl+S save";
+            : stamp == DropperStamp
+                ? "  dropper"
+                : stamp is char chosen ? "  stamp " + chosen : "";
+        string help = "Ctrl+Z undo  Ctrl+Y redo  glyph/color/erase/drop  Ctrl+S save";
         buffer.DrawText(
             0,
             AdventureLayout.ScreenRows - 3,
@@ -603,6 +643,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         string eraser = stamp == EraserStamp ? terminal.Accent(EraserLabel) : terminal.Muted(EraserLabel);
         buffer.DrawText(EraserLeft, CharRow + GlyphRows.Length - 1, eraser);
         buffer.DrawText(ChartLeft, CharRow + GlyphRows.Length - 1, terminal.Muted(ChartLabel));
+        string dropper = stamp == DropperStamp ? terminal.Accent(DropperLabel) : terminal.Muted(DropperLabel);
+        buffer.DrawText(DropperLeft, CharRow + GlyphRows.Length - 1, dropper);
     }
 
     private char? PickCp437(char? stamp)
@@ -696,7 +738,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
     private static int IndexOfCp437(char? stamp)
     {
-        if (stamp is not char glyph || glyph == EraserStamp)
+        if (stamp is not char glyph || glyph == EraserStamp || glyph == DropperStamp)
             return 0;
 
         for (int code = 0; code < 256; code++)
@@ -921,6 +963,11 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         && column >= EraserLeft
         && column < EraserLeft + EraserLabel.Length;
 
+    private static bool TryPickDropper(int column, int row) =>
+        row == CharRow + GlyphRows.Length - 1
+        && column >= DropperLeft
+        && column < DropperLeft + DropperLabel.Length;
+
     private static bool TryPickGlyph(int column, int row, out char glyph)
     {
         glyph = '\0';
@@ -1020,15 +1067,49 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         scrollY = Math.Clamp(scrollY, 0, Math.Max(0, picture.Height - 1));
     }
 
-    private static int PaletteIndex(AnsiCell cell)
+    private static void SampleCell(AnsiCell cell, ref int palette, ref AnsiSwatch? sampled, ref char? stamp)
+    {
+        SampleColor(cell, ref palette, ref sampled);
+        if (cell.Glyph != ' ')
+            stamp = cell.Glyph;
+    }
+
+    private static void SampleColor(AnsiCell cell, ref int palette, ref AnsiSwatch? sampled)
+    {
+        int match = PaletteMatch(cell);
+        if (match >= 0)
+        {
+            palette = match;
+            sampled = null;
+            return;
+        }
+
+        sampled = new AnsiSwatch
+        {
+            Name = "sampled",
+            ColorCode = cell.ColorCode,
+            Dim = cell.Dim,
+        };
+    }
+
+    private static AnsiSwatch CurrentInk(int palette, AnsiSwatch? sampled) =>
+        sampled ?? Palette[palette];
+
+    private static int PaletteMatch(AnsiCell cell) =>
+        PaletteMatch(cell.ColorCode, cell.Dim);
+
+    private static int PaletteMatch(AnsiSwatch swatch) =>
+        PaletteMatch(swatch.ColorCode, swatch.Dim);
+
+    private static int PaletteMatch(int colorCode, bool dim)
     {
         for (int i = 0; i < Palette.Length; i++)
         {
-            if (Palette[i].ColorCode == cell.ColorCode && Palette[i].Dim == cell.Dim)
+            if (Palette[i].ColorCode == colorCode && Palette[i].Dim == dim)
                 return i;
         }
 
-        return 0;
+        return -1;
     }
 
     private static IEnumerable<string> ReadLines(string text)
