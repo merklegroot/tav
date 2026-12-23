@@ -2041,6 +2041,15 @@ public class PortraitNudge
     public double OffsetColumns { get; init; }
 }
 
+/// <summary>A cell rectangle the pixel host draws as a selection highlight. Text consoles ignore it.</summary>
+public class SelectionOverlay
+{
+    public int Column { get; set; }
+    public int Row { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+}
+
 /// <summary>One room-card frame while walking. Offsets glide a hallway. <see cref="Fade"/> dissolves one floor into the next.</summary>
 public class RoomTravelMotion
 {

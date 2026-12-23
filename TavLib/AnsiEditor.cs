@@ -794,8 +794,6 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             buffer.DrawText(CanvasLeft, CanvasTop + row, picture.RenderLine(src, scrollX, CanvasColumns));
         }
 
-        DrawSelection(buffer, picture, selection, scrollX, scrollY);
-
         int viewX = CanvasLeft + (cursorX - scrollX);
         int viewY = CanvasTop + (cursorY - scrollY);
         AnsiCell under = picture.Rows[cursorY][cursorX];
@@ -825,7 +823,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             + terminal.Muted(swatch.Name + stampText));
         buffer.DrawText(0, AdventureLayout.ScreenRows - 2, terminal.Muted(status.Length > 0 ? status : help));
         buffer.DrawText(0, AdventureLayout.ScreenRows - 1, terminal.EscBackHint());
-        buffer.RenderToConsole();
+        buffer.RenderToConsole(selection: VisibleSelection(selection, scrollX, scrollY));
     }
 
     private void DrawGlyphPalette(ScreenBuffer buffer, char? stamp)
@@ -851,36 +849,25 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         buffer.DrawText(SelectLeft, CharRow + GlyphRows.Length - 1, select);
     }
 
-    private void DrawSelection(
-        ScreenBuffer buffer,
-        AnsiPicture picture,
-        AnsiSelection? selection,
-        int scrollX,
-        int scrollY)
+    private static SelectionOverlay? VisibleSelection(AnsiSelection? selection, int scrollX, int scrollY)
     {
         if (selection is null)
-            return;
+            return null;
 
-        for (int y = selection.Top; y <= selection.Bottom; y++)
+        int left = Math.Max(selection.Left - scrollX, 0);
+        int top = Math.Max(selection.Top - scrollY, 0);
+        int right = Math.Min(selection.Right - scrollX, CanvasColumns - 1);
+        int bottom = Math.Min(selection.Bottom - scrollY, CanvasRows - 1);
+        if (right < left || bottom < top)
+            return null;
+
+        return new SelectionOverlay
         {
-            int viewY = CanvasTop + (y - scrollY);
-            if (viewY < CanvasTop || viewY >= CanvasTop + CanvasRows || y < 0 || y >= picture.Height)
-                continue;
-
-            for (int x = selection.Left; x <= selection.Right; x++)
-            {
-                int viewX = CanvasLeft + (x - scrollX);
-                if (viewX < CanvasLeft || viewX >= CanvasLeft + CanvasColumns || x < 0 || x >= picture.Width)
-                    continue;
-
-                AnsiCell cell = picture.Rows[y][x];
-                char glyph = cell.Glyph == ' ' ? '·' : cell.Glyph;
-                string text = terminal.UseAnsi
-                    ? cell.OpenAnsi() + "\x1b[7m" + glyph + "\x1b[0m"
-                    : glyph.ToString();
-                buffer.DrawText(viewX, viewY, text);
-            }
-        }
+            Column = CanvasLeft + left,
+            Row = CanvasTop + top,
+            Width = right - left + 1,
+            Height = bottom - top + 1,
+        };
     }
 
     private char? PickCp437(char? stamp)

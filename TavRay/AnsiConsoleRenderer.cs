@@ -1458,6 +1458,25 @@ internal static class AnsiConsoleRenderer
         return [parts[0].ToString(), parts[1].ToString(), parts[2].ToString()];
     }
 
+    /// <summary>Draws a translucent cell rectangle over the current frame. Glyphs underneath stay visible.</summary>
+    public static void DrawSelectionOverlay(Font font, Rectangle contentArea, Tav.SelectionOverlay? selection)
+    {
+        if (selection is null || selection.Width <= 0 || selection.Height <= 0)
+            return;
+
+        MeasureGrid(font, contentArea, out float cellWidth, out float lineHeight);
+        if (cellWidth < 1f || lineHeight < 1f)
+            return;
+
+        var rect = new Rectangle(
+            contentArea.X + selection.Column * cellWidth,
+            contentArea.Y + selection.Row * lineHeight,
+            selection.Width * cellWidth,
+            selection.Height * lineHeight);
+        Raylib.DrawRectangleRec(rect, new Color((byte)214, (byte)170, (byte)60, (byte)55));
+        Raylib.DrawRectangleLinesEx(rect, 1f, new Color((byte)214, (byte)170, (byte)60, (byte)220));
+    }
+
     /// <summary>Cell size of the fixed reference grid, matching <see cref="DrawScreen"/>.</summary>
     public static void MeasureGrid(Font font, Rectangle contentArea, out float cellWidth, out float lineHeight)
     {

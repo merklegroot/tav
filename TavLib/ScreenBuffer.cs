@@ -154,7 +154,10 @@ public sealed class ScreenBuffer
     }
 
     /// <summary>Clears the screen, homes the cursor, writes the buffer in one pass, hides the cursor (interactive terminals only).</summary>
-    public void RenderToConsole(IReadOnlyList<ScaledPicture>? pictures = null, PortraitNudge? nudge = null)
+    public void RenderToConsole(
+        IReadOnlyList<ScaledPicture>? pictures = null,
+        PortraitNudge? nudge = null,
+        SelectionOverlay? selection = null)
     {
         if (_console.IsOutputRedirected)
         {
@@ -213,6 +216,7 @@ public sealed class ScreenBuffer
         if (pictures is not null)
             _console.SetScaledPictures(pictures);
         _console.SetPortraitNudge(nudge);
+        _console.SetSelectionOverlay(selection);
         _console.FlushOutput();
     }
 }

@@ -96,6 +96,14 @@ public interface IConsoleWrapper
     {
     }
 
+    /// <summary>
+    /// Draws a selection highlight on the next flushed frame. Pass null to clear it.
+    /// Text consoles ignore it. A frame that does not set an overlay draws none.
+    /// </summary>
+    void SetSelectionOverlay(SelectionOverlay? overlay)
+    {
+    }
+
     void FlushOutput();
 
     /// <summary>True when the host can report a click as a text cell.</summary>

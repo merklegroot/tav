@@ -68,6 +68,8 @@ public class RayConsoleWrapper : IConsoleWrapper
     private ScaledPicture[] _presentedPictures = [];
     private PortraitNudge? _pendingNudge;
     private PortraitNudge? _presentedNudge;
+    private SelectionOverlay? _pendingSelection;
+    private SelectionOverlay? _presentedSelection;
 
     public bool IsOutputRedirected => false;
 
@@ -282,6 +284,12 @@ public class RayConsoleWrapper : IConsoleWrapper
             _pendingNudge = nudge;
     }
 
+    public void SetSelectionOverlay(SelectionOverlay? overlay)
+    {
+        lock (_ioLock)
+            _pendingSelection = overlay;
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)
@@ -295,6 +303,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         _presentedScroll2 = _pendingScroll2;
         _presentedPictures = _pendingPictures;
         _presentedNudge = _pendingNudge;
+        _presentedSelection = _pendingSelection;
     }
 
     /// <summary>Last flushed screen text (ANSI), for CI snapshot dumps.</summary>
@@ -337,6 +346,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         SmoothScrollRegion scroll2;
         ScaledPicture[] pictures;
         PortraitNudge? nudge;
+        SelectionOverlay? selection;
         lock (_ioLock)
         {
             surface = _presented;
@@ -344,9 +354,11 @@ public class RayConsoleWrapper : IConsoleWrapper
             scroll2 = _presentedScroll2;
             pictures = _presentedPictures;
             nudge = _presentedNudge;
+            selection = _presentedSelection;
         }
 
         float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll, scroll2, pictures, nudge);
+        AnsiConsoleRenderer.DrawSelectionOverlay(RayMonoFont.Font, contentArea, selection);
         if (ratio > 0f)
             Volatile.Write(ref _cellHeightToWidthRatio, ratio);
 
@@ -373,6 +385,7 @@ public class RayConsoleWrapper : IConsoleWrapper
 
             _buffer.Clear();
             _pendingPictures = [];
+            _pendingSelection = null;
             value = string.Concat(value.AsSpan(0, idx), value.AsSpan(idx + HomeClearSequence.Length));
             if (value.Length == 0)
                 return;
