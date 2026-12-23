@@ -66,13 +66,9 @@ public class RoomViewportTests
             rooms,
             AdventureLayout.MapPanelOuterWidth);
 
-        // The inn's east wall is the entrance, so that sliver stays on the peek while the card scrolls.
-        Assert.Equal(" └────┐ ┌─────┘└", terminal.StripAnsi(lines[0]));
-        Assert.Contains("\x1b[36m", lines[0], StringComparison.Ordinal);
-        Assert.Contains("│ │", terminal.StripAnsi(lines[1]), StringComparison.Ordinal);
-        Assert.StartsWith(" ", lines[2], StringComparison.Ordinal);
-        Assert.Equal(new string(' ', 16), terminal.StripAnsi(lines[^1]));
-        Assert.Equal(new string(' ', 16), terminal.StripAnsi(lines[^2]));
+        Assert.DoesNotContain("─", terminal.StripAnsi(string.Join('\n', lines)), StringComparison.Ordinal);
+        Assert.Contains("↑", terminal.StripAnsi(string.Join('\n', lines)), StringComparison.Ordinal);
+        Assert.DoesNotContain("Roadside Shop", terminal.StripAnsi(string.Join('\n', lines)), StringComparison.Ordinal);
 
         Room throne = rooms.Single(r => r.Id == "throne_room");
         string throneCard = string.Join('\n', AdventureLayout.BuildRoomPanel(terminal, throne, 14, isCurrentRoom: true));
@@ -87,7 +83,8 @@ public class RoomViewportTests
             panelRows: AdventureLayout.MainViewRoomPanelRows);
         Assert.Equal(AdventureLayout.MainViewRoomViewportRows, wide.Length);
         Assert.Equal(AdventureLayout.MainRoomOuterWidth, terminal.VisibleLength(wide[2]));
-        Assert.Contains("Roadside", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.DoesNotContain("Roadside", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.Contains("↑", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
         Assert.DoesNotContain("Inn", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
         Assert.DoesNotContain("Roadside Inn", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
 
@@ -99,7 +96,8 @@ public class RoomViewportTests
             AdventureLayout.MainRoomOuterWidth);
         Assert.Equal(21, left.Length);
         Assert.Equal(new string(' ', AdventureLayout.MainRoomOuterWidth), terminal.StripAnsi(left[0]));
-        Assert.Contains("Roadside", string.Join('\n', left.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.DoesNotContain("Roadside", string.Join('\n', left.Select(terminal.StripAnsi)), StringComparison.Ordinal);
+        Assert.Contains("↑", string.Join('\n', left.Select(terminal.StripAnsi)), StringComparison.Ordinal);
 
         string[] right = AdventureLayout.BuildMainViewRightLines(
             terminal,
@@ -149,9 +147,9 @@ public class RoomViewportTests
             rooms,
             AdventureLayout.MapPanelOuterWidth,
             throneRoomOpen: false);
-        Assert.Contains("┐ ┌", terminal.StripAnsi(fromThrone[5]), StringComparison.Ordinal);
-        Assert.Contains($"┘{ThroneDoor.MapMark}└", terminal.StripAnsi(fromThrone[^1]), StringComparison.Ordinal);
-        Assert.Equal(1, terminal.StripAnsi(string.Join('\n', fromThrone)).Count(c => c == ThroneDoor.MapMark));
+        Assert.DoesNotContain("┐ ┌", terminal.StripAnsi(string.Join('\n', fromThrone)), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(string.Join('\n', fromThrone)), StringComparison.Ordinal);
+        Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', fromThrone)));
 
         string mapWall = terminal.StripAnsi(string.Join(
             '\n',
@@ -406,14 +404,14 @@ public class RoomViewportTests
         Assert.Equal(terminal.StripAnsi(from[3]), terminal.StripAnsi(step[4]));
         Assert.Equal(terminal.StripAnsi(from[6]), terminal.StripAnsi(step[7]));
 
-        Room passage = rooms.Single(r => r.Id == "servants_passage");
-        Room kitchen = rooms.Single(r => r.Id == "kitchen");
-        string[] passageView = AdventureLayout.BuildMainViewRoomViewport(
-            terminal, passage, rooms, AdventureLayout.MapPanelOuterWidth);
-        string[] kitchenView = AdventureLayout.BuildMainViewRoomViewport(
-            terminal, kitchen, rooms, AdventureLayout.MapPanelOuterWidth);
+        Room cellar = rooms.Single(r => r.Id == "cellar");
+        Room vault = rooms.Single(r => r.Id == "wine_vault");
+        string[] cellarView = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, cellar, rooms, AdventureLayout.MapPanelOuterWidth);
+        string[] vaultView = AdventureLayout.BuildMainViewRoomViewport(
+            terminal, vault, rooms, AdventureLayout.MapPanelOuterWidth);
         // The shared wall is the destination's own bottom, including the neighboring rooms.
-        Assert.Equal(terminal.StripAnsi(passageView[2]), terminal.StripAnsi(kitchenView[7]));
+        Assert.Equal(terminal.StripAnsi(cellarView[2]), terminal.StripAnsi(vaultView[7]));
     }
 
     [Fact]
@@ -474,7 +472,7 @@ public class RoomViewportTests
         Assert.Contains(AdventureLayout.StairHighMark, panel[1], StringComparison.Ordinal);
 
         string[] view = AdventureLayout.BuildMainViewRoomViewport(terminal, kitchen, rooms, width);
-        Assert.Contains(AdventureLayout.StairLowMark, view[4], StringComparison.Ordinal);
+        Assert.Contains("→", terminal.StripAnsi(string.Join('\n', view)), StringComparison.Ordinal);
         Assert.DoesNotContain("cellar", string.Join('\n', view.Select(terminal.StripAnsi)), StringComparison.OrdinalIgnoreCase);
 
         string[] tall = AdventureLayout.BuildMainViewRoomViewport(
@@ -484,12 +482,10 @@ public class RoomViewportTests
             AdventureLayout.MainRoomOuterWidth,
             peekRows: AdventureLayout.MainViewNeighborPeekRows,
             panelRows: AdventureLayout.MainViewRoomPanelRows);
-        int highAt = Array.FindIndex(tall, line => line.Contains(AdventureLayout.StairHighMark, StringComparison.Ordinal));
-        int lowAt = Array.FindIndex(tall, line => line.Contains(AdventureLayout.StairLowMark, StringComparison.Ordinal));
-        Assert.Equal(highAt + 1, lowAt);
-        Assert.InRange(highAt, 6, tall.Length - 8);
-        Assert.Equal(1, tall.Count(line => line.Contains(AdventureLayout.StairHighMark, StringComparison.Ordinal)));
-        Assert.Equal(1, tall.Count(line => line.Contains(AdventureLayout.StairLowMark, StringComparison.Ordinal)));
+        Assert.Contains("→", terminal.StripAnsi(tall[9]), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(tall[15]), StringComparison.Ordinal);
+        Assert.DoesNotContain(AdventureLayout.StairHighMark, string.Join('\n', tall), StringComparison.Ordinal);
+        Assert.DoesNotContain(AdventureLayout.StairLowMark, string.Join('\n', tall), StringComparison.Ordinal);
 
         string? gap = AdventureLayout.MapStairBeside(terminal, kitchen, 'e', upperRow: false, rooms);
         Assert.NotNull(gap);

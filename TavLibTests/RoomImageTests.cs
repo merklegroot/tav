@@ -17,13 +17,17 @@ public class RoomImageTests
     [Fact]
     public void Rooms_without_a_picture_stay_empty()
     {
-        Assert.Empty(RoomImages.Lines("shop"));
+        Assert.NotEmpty(RoomImages.Lines("shop"));
         Assert.NotEmpty(RoomImages.Lines("inn"));
         Assert.NotEmpty(RoomImages.Lines("gatehouse"));
         Assert.NotEmpty(RoomImages.Lines("courtyard"));
         Assert.NotEmpty(RoomImages.Lines("armory_lane"));
         Assert.NotEmpty(RoomImages.Lines("collapsed_cell"));
         Assert.NotEmpty(RoomImages.Lines("great_hall"));
+        Assert.NotEmpty(RoomImages.Lines("throne_room"));
+        Assert.NotEmpty(RoomImages.Lines("servants_passage"));
+        Assert.NotEmpty(RoomImages.Lines("kitchen"));
+        Assert.Empty(RoomImages.Lines("cellar"));
         Assert.Empty(RoomImages.Lines("cobble_approach"));
     }
 
@@ -181,6 +185,102 @@ public class RoomImageTests
     }
 
     [Fact]
+    public void Pictured_shop_marks_its_north_exit()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room shop = rooms.Single(r => r.Id == "shop");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            shop,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string text = string.Join('\n', lines.Select(terminal.StripAnsi));
+
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, lines.Length);
+        Assert.DoesNotContain("─", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("←", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("→", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("↓", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Roadside Shop", text, StringComparison.Ordinal);
+        Assert.Contains("↑", terminal.StripAnsi(lines[2]), StringComparison.Ordinal);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[2]).IndexOf('↑'));
+    }
+
+    [Fact]
+    public void Pictured_throne_room_marks_its_south_exit()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room throne = rooms.Single(r => r.Id == "throne_room");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            throne,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string text = string.Join('\n', lines.Select(terminal.StripAnsi));
+
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, lines.Length);
+        Assert.DoesNotContain("─", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("↑", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Baron's Hall", text, StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(lines[15]), StringComparison.Ordinal);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[15]).IndexOf('↓'));
+    }
+
+    [Fact]
+    public void Pictured_servants_passage_marks_its_west_and_north_exits()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room passage = rooms.Single(r => r.Id == "servants_passage");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            passage,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string text = string.Join('\n', lines.Select(terminal.StripAnsi));
+
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, lines.Length);
+        Assert.DoesNotContain("─", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("→", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("↓", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Servants' Passage", text, StringComparison.Ordinal);
+        Assert.Contains("↑", terminal.StripAnsi(lines[2]), StringComparison.Ordinal);
+        Assert.Contains("←", terminal.StripAnsi(lines[9]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Pictured_kitchen_marks_its_south_and_east_exits()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room kitchen = rooms.Single(r => r.Id == "kitchen");
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] lines = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            kitchen,
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string text = string.Join('\n', lines.Select(terminal.StripAnsi));
+
+        Assert.Equal(AdventureLayout.MainViewRoomViewportRows, lines.Length);
+        Assert.DoesNotContain("─", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("↑", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("←", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Kitchen", text, StringComparison.Ordinal);
+        Assert.Contains("→", terminal.StripAnsi(lines[9]), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(lines[15]), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Pictured_room_arrows_keep_one_color()
     {
         var rooms = new RoomStore().LoadAll();
@@ -255,12 +355,24 @@ public class RoomImageTests
         ScaledPicture? armory = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "armory_lane"));
         ScaledPicture? cell = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "collapsed_cell"));
         ScaledPicture? hall = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "great_hall"));
+        ScaledPicture? shop = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "shop"));
+        ScaledPicture? throne = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "throne_room"));
+        ScaledPicture? passage = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "servants_passage"));
+        ScaledPicture? kitchen = AdventureLayout.BuildRoomPicture(terminal, rooms.Single(r => r.Id == "kitchen"));
         Assert.NotNull(armory);
         Assert.True(armory.FloorInRoom);
         Assert.NotNull(cell);
         Assert.True(cell.FloorInRoom);
         Assert.NotNull(hall);
         Assert.True(hall.FloorInRoom);
+        Assert.NotNull(shop);
+        Assert.False(shop.FloorInRoom);
+        Assert.NotNull(throne);
+        Assert.True(throne.FloorInRoom);
+        Assert.NotNull(passage);
+        Assert.True(passage.FloorInRoom);
+        Assert.NotNull(kitchen);
+        Assert.True(kitchen.FloorInRoom);
     }
 
     [Fact]
@@ -273,6 +385,10 @@ public class RoomImageTests
         string[] armory = RoomImages.Lines("armory_lane");
         string[] cell = RoomImages.Lines("collapsed_cell");
         string[] hall = RoomImages.Lines("great_hall");
+        string[] shop = RoomImages.Lines("shop");
+        string[] throne = RoomImages.Lines("throne_room");
+        string[] passage = RoomImages.Lines("servants_passage");
+        string[] kitchen = RoomImages.Lines("kitchen");
 
         Assert.Equal(6, RoomImages.GroundRow(entrance));
         Assert.Equal(8, RoomImages.GroundRow(inn));
@@ -281,6 +397,10 @@ public class RoomImageTests
         Assert.Equal(10, RoomImages.GroundRow(armory));
         Assert.Equal(9, RoomImages.GroundRow(cell));
         Assert.Equal(10, RoomImages.GroundRow(hall));
+        Assert.Equal(7, RoomImages.GroundRow(shop));
+        Assert.Equal(10, RoomImages.GroundRow(throne));
+        Assert.Equal(10, RoomImages.GroundRow(passage));
+        Assert.Equal(10, RoomImages.GroundRow(kitchen));
         Assert.True(RoomImages.GroundRow(entrance) < entrance.Length - 1);
         Assert.True(RoomImages.GroundRow(inn) < inn.Length - 1);
         Assert.True(RoomImages.GroundRow(gatehouse) < gatehouse.Length - 1);
@@ -288,6 +408,10 @@ public class RoomImageTests
         Assert.True(RoomImages.GroundRow(armory) < armory.Length - 1);
         Assert.True(RoomImages.GroundRow(cell) < cell.Length - 1);
         Assert.True(RoomImages.GroundRow(hall) < hall.Length - 1);
+        Assert.True(RoomImages.GroundRow(shop) < shop.Length - 1);
+        Assert.True(RoomImages.GroundRow(throne) < throne.Length - 1);
+        Assert.True(RoomImages.GroundRow(passage) < passage.Length - 1);
+        Assert.True(RoomImages.GroundRow(kitchen) < kitchen.Length - 1);
         Assert.Contains(AdventureLayout.RoomGroundMark, entrance[6], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, inn[8], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, gatehouse[9], StringComparison.Ordinal);
@@ -295,6 +419,10 @@ public class RoomImageTests
         Assert.Contains(AdventureLayout.RoomGroundMark, armory[10], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, cell[9], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, hall[10], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, shop[7], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, throne[10], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, passage[10], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, kitchen[10], StringComparison.Ordinal);
         Assert.Equal(1, RoomImages.GroundRow(["roof", "wall"]));
         Assert.Equal(0, RoomImages.GroundRow([AdventureLayout.RoomGroundMark + "sill", "water"]));
     }
@@ -309,6 +437,10 @@ public class RoomImageTests
         string[] armory = RoomImages.Lines("armory_lane");
         string[] cell = RoomImages.Lines("collapsed_cell");
         string[] hall = RoomImages.Lines("great_hall");
+        string[] shop = RoomImages.Lines("shop");
+        string[] throne = RoomImages.Lines("throne_room");
+        string[] passage = RoomImages.Lines("servants_passage");
+        string[] kitchen = RoomImages.Lines("kitchen");
         var terminal = new Terminal(new AlwaysAnsiConsole());
 
         Assert.Equal(25, RoomImages.CenterColumn(entrance, entrance.Max(terminal.VisibleLength)));
@@ -318,6 +450,10 @@ public class RoomImageTests
         Assert.Equal(17, RoomImages.CenterColumn(armory, armory.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(cell, cell.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(hall, hall.Max(terminal.VisibleLength)));
+        Assert.Equal(15, RoomImages.CenterColumn(shop, shop.Max(terminal.VisibleLength)));
+        Assert.Equal(17, RoomImages.CenterColumn(throne, throne.Max(terminal.VisibleLength)));
+        Assert.Equal(17, RoomImages.CenterColumn(passage, passage.Max(terminal.VisibleLength)));
+        Assert.Equal(17, RoomImages.CenterColumn(kitchen, kitchen.Max(terminal.VisibleLength)));
         Assert.Equal(2, RoomImages.CenterColumn(["roof", "wall"], 4));
         Assert.Equal(1, RoomImages.CenterColumn(["a" + AdventureLayout.RoomCenterMark + "bc"], 3));
     }
