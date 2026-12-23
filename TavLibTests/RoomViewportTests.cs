@@ -33,9 +33,9 @@ public class RoomViewportTests
 
         Assert.DoesNotContain("─", string.Join('\n', lines.Select(terminal.StripAnsi)), StringComparison.Ordinal);
         Assert.DoesNotContain("Keep", string.Join('\n', lines.Select(terminal.StripAnsi)), StringComparison.Ordinal);
-        Assert.Contains("\x1b[1m\x1b[32m↑", lines[2], StringComparison.Ordinal);
-        Assert.Contains("\x1b[1m\x1b[32m←", lines[4], StringComparison.Ordinal);
-        Assert.Contains("\x1b[1m\x1b[32m→", lines[4], StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m↑", lines[2], StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m←", lines[4], StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m→", lines[4], StringComparison.Ordinal);
         Assert.DoesNotContain("↓", string.Join('\n', lines.Select(terminal.StripAnsi)), StringComparison.Ordinal);
 
         string[] wide = AdventureLayout.BuildMainViewRoomViewport(

@@ -640,7 +640,7 @@ internal static class AnsiConsoleRenderer
             float southScreenV = southSrcV;
             if (tiltMap)
                 MapTiltPoint(0.5f, southSrcV, out _, out southScreenV, out _);
-            float southArrowTop = viewTop + southScreenV * viewH - lineHeight * 0.5f;
+            float southArrowTop = viewTop + southScreenV * viewH - ExitArrowHeight(lineHeight) * 0.5f;
             float titleTopSettled = southArrowTop - lineHeight * 0.2f - titleH;
             int groundRow = picture.GroundRow >= 0 && picture.GroundRow < srcRows
                 ? picture.GroundRow
@@ -736,7 +736,7 @@ internal static class AnsiConsoleRenderer
             float southSrcV = (cardBottom + 0.5f) / Math.Max(1, picture.CellHeight);
             float southScreenV = southSrcV;
             MapTiltPoint(0.5f, southSrcV, out _, out southScreenV, out _);
-            float southArrowTop = viewTop + southScreenV * viewH - lineHeight * 0.5f;
+            float southArrowTop = viewTop + southScreenV * viewH - ExitArrowHeight(lineHeight) * 0.5f;
             float titleTopSettled = southArrowTop - lineHeight * 0.2f - titleH;
             int groundRow = picture.GroundRow >= 0 && picture.GroundRow < srcRows
                 ? picture.GroundRow
@@ -1405,6 +1405,85 @@ internal static class AnsiConsoleRenderer
         return 1f - texY;
     }
 
+    /// <summary>Pictured-room exit arrows are drawn larger than a text cell.</summary>
+    private static float ExitArrowHeight(float lineHeight) => Math.Max(24f, lineHeight * 1.55f);
+
+    /// <summary>Filled exit arrow. The tip points toward the neighboring room.</summary>
+    private static void DrawExitArrow(char direction, float cx, float cy, float height, Color color, Rectangle clip)
+    {
+        float halfH = height * 0.5f;
+        float halfW = height * 0.42f;
+        if (direction is '←' or '→')
+        {
+            halfH = height * 0.42f;
+            halfW = height * 0.5f;
+        }
+
+        cx = Math.Clamp(cx, clip.X + halfW + 1f, clip.X + clip.Width - halfW - 1f);
+        cy = Math.Clamp(cy, clip.Y + halfH + 1f, clip.Y + clip.Height - halfH - 1f);
+
+        Color outline = Background;
+        outline.A = color.A;
+        DrawExitArrowShape(direction, cx, cy, height + 3f, outline);
+        DrawExitArrowShape(direction, cx, cy, height, color);
+    }
+
+    private static void DrawExitArrowShape(char direction, float cx, float cy, float height, Color color)
+    {
+        float head = height * 0.52f;
+        float shaft = height * 0.34f;
+        if (direction == '↑')
+        {
+            float tipY = cy - height * 0.5f;
+            float baseY = tipY + head;
+            Raylib.DrawTriangle(
+                new Vector2(cx, tipY),
+                new Vector2(cx - height * 0.42f, baseY),
+                new Vector2(cx + height * 0.42f, baseY),
+                color);
+            Raylib.DrawRectangleRec(new Rectangle(cx - shaft * 0.5f, baseY - 1f, shaft, height - head + 1f), color);
+            return;
+        }
+
+        if (direction == '↓')
+        {
+            float tipY = cy + height * 0.5f;
+            float baseY = tipY - head;
+            Raylib.DrawTriangle(
+                new Vector2(cx, tipY),
+                new Vector2(cx + height * 0.42f, baseY),
+                new Vector2(cx - height * 0.42f, baseY),
+                color);
+            Raylib.DrawRectangleRec(new Rectangle(cx - shaft * 0.5f, cy - height * 0.5f, shaft, height - head + 1f), color);
+            return;
+        }
+
+        if (direction == '←')
+        {
+            float tipX = cx - height * 0.5f;
+            float baseX = tipX + head;
+            Raylib.DrawTriangle(
+                new Vector2(tipX, cy),
+                new Vector2(baseX, cy + height * 0.42f),
+                new Vector2(baseX, cy - height * 0.42f),
+                color);
+            Raylib.DrawRectangleRec(new Rectangle(baseX - 1f, cy - shaft * 0.5f, height - head + 1f, shaft), color);
+            return;
+        }
+
+        if (direction != '→')
+            return;
+
+        float eastTip = cx + height * 0.5f;
+        float eastBase = eastTip - head;
+        Raylib.DrawTriangle(
+            new Vector2(eastTip, cy),
+            new Vector2(eastBase, cy - height * 0.42f),
+            new Vector2(eastBase, cy + height * 0.42f),
+            color);
+        Raylib.DrawRectangleRec(new Rectangle(cx - height * 0.5f, cy - shaft * 0.5f, height - head + 1f, shaft), color);
+    }
+
     /// <summary>Draw room names upright on the tilted map, at the perspective position of their flat centers.</summary>
     private static void DrawUprightMapLabels(
         List<MapLabel> labels,
@@ -1442,12 +1521,12 @@ internal static class AnsiConsoleRenderer
             float gap = spacing * scale;
             Color color = label.Color;
             color.A = alpha;
-            if (arrow && Cp437Bitmap(label.Text[0]) is byte[] bits)
+            if (arrow)
             {
-                float cellW = MeasureGlyphWidth(font, "M", size, gap);
-                float drawX = dest.X + screenU * dest.Width - cellW * 0.5f;
-                float drawY = dest.Y + screenV * dest.Height - size * 0.5f;
-                DrawBitmap(bits, drawX, drawY, cellW, size, color, clip);
+                float arrowH = ExitArrowHeight(size);
+                float cx = dest.X + screenU * dest.Width;
+                float cy = dest.Y + screenV * dest.Height;
+                DrawExitArrow(label.Text[0], cx, cy, arrowH, color, clip);
                 continue;
             }
 

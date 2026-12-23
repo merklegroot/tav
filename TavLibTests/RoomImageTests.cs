@@ -149,6 +149,34 @@ public class RoomImageTests
         Assert.DoesNotContain("↓", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Collapsed Cell", text, StringComparison.Ordinal);
         Assert.Contains("←", terminal.StripAnsi(lines[10]), StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m←", lines[10], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Pictured_room_arrows_keep_one_color()
+    {
+        var rooms = new RoomStore().LoadAll();
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        string[] inn = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            rooms.Single(r => r.Id == "inn"),
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+        string[] cell = AdventureLayout.BuildMainViewRoomViewport(
+            terminal,
+            rooms.Single(r => r.Id == "collapsed_cell"),
+            rooms,
+            AdventureLayout.MainRoomOuterWidth,
+            peekRows: AdventureLayout.MainViewNeighborPeekRows,
+            panelRows: AdventureLayout.MainViewRoomPanelRows);
+
+        Assert.Contains("\x1b[97m→", inn[10], StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m↓", inn[17], StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m←", cell[10], StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[36m→", inn[10], StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[91m←", cell[10], StringComparison.Ordinal);
     }
 
     [Fact]

@@ -935,27 +935,26 @@ public static class AdventureLayout
         int cardBottom = cardTop + Math.Max(1, panelRows) - 1;
         int mid = cardTop + Math.Max(1, panelRows) / 2;
         int center = Math.Max(0, outerWidth / 2);
-        int tier = EncounterDifficulty.Of(room);
 
         if (HasExit(room, 'n') && cardTop < rows)
-            lines[cardTop] = PlaceArrow(t, lines[cardTop], center, '↑', tier);
+            lines[cardTop] = PlaceArrow(t, lines[cardTop], center, '↑');
         if (HasExit(room, 's') && cardBottom >= 0 && cardBottom < rows)
-            lines[cardBottom] = PlaceArrow(t, lines[cardBottom], center, '↓', tier);
+            lines[cardBottom] = PlaceArrow(t, lines[cardBottom], center, '↓');
         if (HasExit(room, 'w') && mid < rows)
-            lines[mid] = PlaceArrow(t, lines[mid], 1, '←', tier);
+            lines[mid] = PlaceArrow(t, lines[mid], 1, '←');
         if (HasExit(room, 'e') && mid < rows)
-            lines[mid] = PlaceArrow(t, lines[mid], Math.Max(0, outerWidth - 2), '→', tier);
+            lines[mid] = PlaceArrow(t, lines[mid], Math.Max(0, outerWidth - 2), '→');
 
         return lines;
     }
 
-    private static string PlaceArrow(ITerminal t, string line, int column, char arrow, int tier)
+    private static string PlaceArrow(ITerminal t, string line, int column, char arrow)
     {
         int width = t.VisibleLength(line);
         if (column < 0 || column >= width)
             return line;
 
-        string mark = t.UseAnsi ? t.RoomThreat(arrow.ToString(), tier, emphasize: true) : arrow.ToString();
+        string mark = t.UseAnsi ? t.PortraitArt(arrow.ToString()) : arrow.ToString();
         var built = new StringBuilder(line.Length + mark.Length);
         int vis = 0;
         int i = 0;
