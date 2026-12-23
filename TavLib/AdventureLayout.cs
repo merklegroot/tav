@@ -330,6 +330,10 @@ public static class AdventureLayout
     public static bool IsGroundMenuLine(MenuItem item) =>
         item.Key == 'g' && item.Text.StartsWith("(G)round", StringComparison.Ordinal);
 
+    /// <summary>Ground, rest, and trade belong to the current room. The other actions stay on every room.</summary>
+    public static bool IsRoomSpecificMenuItem(MenuItem item) =>
+        IsGroundMenuLine(item) || item.Key is 'r' or 't';
+
     public static string FormatMenuLine(ITerminal t, string text, char key, int maxWidth)
     {
         if (!t.UseAnsi)
@@ -373,69 +377,67 @@ public static class AdventureLayout
             tail.AddRange(WrapText(state.EntranceNotice, leftColWidth).Select(line => t.Warn(line, noticeBrightnessMilli)));
         }
 
-        AppendMainMenu(t, tail, menuItems, leftColWidth);
+        AppendSpecificMenu(t, tail, menuItems, leftColWidth);
         return tail;
     }
 
-    private static void AppendMainMenu(
+    /// <summary>Actions that appear in every room, packed onto the rows under the drawing.</summary>
+    public static List<string> BuildMainViewCommonMenuLines(
+        ITerminal t,
+        IReadOnlyList<MenuItem> menuItems,
+        int width)
+    {
+        var lines = new List<string>();
+        string current = "";
+        foreach (MenuItem item in menuItems)
+        {
+            if (IsRoomSpecificMenuItem(item))
+                continue;
+
+            string piece = FormatMenuLine(t, item.Text, item.Key, width);
+            if (current.Length == 0)
+            {
+                current = piece;
+                continue;
+            }
+
+            string joined = current + "  " + piece;
+            if (t.VisibleLength(joined) <= width)
+            {
+                current = joined;
+                continue;
+            }
+
+            lines.Add(current);
+            current = piece;
+        }
+
+        if (current.Length > 0)
+            lines.Add(current);
+
+        while (lines.Count < MainViewCommonMenuRows)
+            lines.Add("");
+
+        if (lines.Count > MainViewCommonMenuRows)
+            return lines.Take(MainViewCommonMenuRows).ToList();
+
+        return lines;
+    }
+
+    private static void AppendSpecificMenu(
         ITerminal t,
         List<string> lines,
         IReadOnlyList<MenuItem> menuItems,
         int leftColWidth)
     {
-        if (menuItems.Count == 0)
-            return;
-
-        int i = 0;
-        if (IsGroundMenuLine(menuItems[0]))
+        foreach (MenuItem item in menuItems)
         {
-            AddMenuItem(t, lines, menuItems[0], leftColWidth);
-            lines.Add("");
-            i = 1;
-        }
-
-        if (leftColWidth >= 26)
-        {
-            AppendTwoColumnMenu(t, lines, menuItems, i, leftColWidth);
-            return;
-        }
-
-        for (; i < menuItems.Count; i++)
-        {
-            if (menuItems[i].Key == 'x')
-                lines.Add("");
-            AddMenuItem(t, lines, menuItems[i], leftColWidth);
-            if (menuItems[i].BlankLineAfter)
-                lines.Add("");
-        }
-    }
-
-    private static void AppendTwoColumnMenu(
-        ITerminal t,
-        List<string> lines,
-        IReadOnlyList<MenuItem> menuItems,
-        int start,
-        int width)
-    {
-        int col = Math.Max(12, width / 2);
-        int i = start;
-        while (i < menuItems.Count)
-        {
-            string left = FormatMenuLine(t, menuItems[i].Text, menuItems[i].Key, width);
-            bool leftFits = t.VisibleLength(left) <= col;
-            bool canPair = leftFits
-                && i + 1 < menuItems.Count
-                && t.VisibleLength(FormatMenuLine(t, menuItems[i + 1].Text, menuItems[i + 1].Key, width)) <= width - col;
-            if (!canPair)
-            {
-                lines.Add(left);
-                i++;
+            if (!IsRoomSpecificMenuItem(item))
                 continue;
-            }
 
-            string right = FormatMenuLine(t, menuItems[i + 1].Text, menuItems[i + 1].Key, width - col);
-            lines.Add(PadRightVisual(t, left, col) + right);
-            i += 2;
+            AddMenuItem(t, lines, item, leftColWidth);
+            if (IsGroundMenuLine(item) || item.BlankLineAfter)
+                lines.Add("");
         }
     }
 
@@ -1537,9 +1539,12 @@ public static class AdventureLayout
 
     /// <summary>
     /// Taller room card for the adventure map. It fills the left column.
-    /// Body is 21 rows and the lead row takes 1, leaving 20 for the drawing.
+    /// Body is 21 rows: 1 lead row, 18 for the drawing, and 2 for the common menu.
     /// </summary>
-    public const int MainViewRoomPanelRows = 16;
+    public const int MainViewRoomPanelRows = 14;
+
+    /// <summary>Rows reserved under the room drawing for actions that appear in every room.</summary>
+    public const int MainViewCommonMenuRows = 2;
 
     /// <summary>
     /// Body rows for the adventure view. The room drawing fills the wide column.
@@ -1547,7 +1552,7 @@ public static class AdventureLayout
     /// </summary>
     public static int MainViewBodyHeight(int leftLineCount, int mapRows)
     {
-        int left = MainViewRightColumnLeadRows + MainViewRoomViewportRows;
+        int left = MainViewRightColumnLeadRows + MainViewRoomViewportRows + MainViewCommonMenuRows;
         int right = mapRows;
         if (leftLineCount > 0)
             right += leftLineCount + 1;
@@ -1576,11 +1581,18 @@ public static class AdventureLayout
             lines[i] = blank;
 
         CopyLines(lines, MainViewRightColumnLeadRows, roomLines);
+        if (textLines.Count > 0)
+        {
+            int menuTop = Math.Max(0, lines.Length - textLines.Count);
+            for (int i = 0; i < textLines.Count && menuTop + i < lines.Length; i++)
+                lines[menuTop + i] = PadRightVisual(t, textLines[i], outerWidth);
+        }
+
         return lines;
     }
 
     /// <summary>
-    /// Right column for the adventure view. The menu is at the top.
+    /// Right column for the adventure view. Room-specific options stay at the top.
     /// The mini-map is anchored to the last rows.
     /// </summary>
     public static string[] BuildMainViewRightLines(
@@ -1881,12 +1893,13 @@ public static class AdventureLayout
         int screenWidth = ScreenWidth;
 
         string titleBarFirst = BuildAdventureTitleRow(t, state, screenWidth, equippedArmorRating);
-        var menuLines = BuildMainViewLeftPanelLines(t, state, menuItems, MapPanelOuterWidth, noticeBrightnessMilli);
+        var specificLines = BuildMainViewLeftPanelLines(t, state, menuItems, MapPanelOuterWidth, noticeBrightnessMilli);
+        var commonLines = BuildMainViewCommonMenuLines(t, menuItems, leftColWidth);
         string[] leftLines = BuildMainViewLeftLines(
             t,
             state.CurrentRoom,
             allRooms,
-            [],
+            commonLines,
             leftColWidth,
             state.ThroneRoomOpen);
         string[] right = BuildMainViewRightLines(
@@ -1894,7 +1907,7 @@ public static class AdventureLayout
             state.CurrentRoom,
             allRooms,
             panelOuter,
-            menuLines);
+            specificLines);
 
         buffer.DrawText(0, 0, titleBarFirst);
 

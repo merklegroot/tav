@@ -47,9 +47,9 @@ public class RoomImageTests
         Assert.DoesNotContain("→", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Gatehouse", text, StringComparison.Ordinal);
         Assert.Contains("↑", terminal.StripAnsi(lines[2]), StringComparison.Ordinal);
-        Assert.Contains("↓", terminal.StripAnsi(lines[17]), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(lines[15]), StringComparison.Ordinal);
         Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[2]).IndexOf('↑'));
-        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[17]).IndexOf('↓'));
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[15]).IndexOf('↓'));
     }
 
     [Fact]
@@ -72,9 +72,9 @@ public class RoomImageTests
         Assert.DoesNotContain("↑", text, StringComparison.Ordinal);
         Assert.DoesNotContain("←", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Roadside Inn", text, StringComparison.Ordinal);
-        Assert.Contains("→", terminal.StripAnsi(lines[10]), StringComparison.Ordinal);
-        Assert.Contains("↓", terminal.StripAnsi(lines[17]), StringComparison.Ordinal);
-        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[17]).IndexOf('↓'));
+        Assert.Contains("→", terminal.StripAnsi(lines[9]), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(lines[15]), StringComparison.Ordinal);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[15]).IndexOf('↓'));
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class RoomImageTests
         Assert.DoesNotContain("↓", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Courtyard", text, StringComparison.Ordinal);
         Assert.Contains("↑", terminal.StripAnsi(lines[2]), StringComparison.Ordinal);
-        Assert.Contains("←", terminal.StripAnsi(lines[10]), StringComparison.Ordinal);
+        Assert.Contains("←", terminal.StripAnsi(lines[9]), StringComparison.Ordinal);
         Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[2]).IndexOf('↑'));
     }
 
@@ -122,9 +122,9 @@ public class RoomImageTests
         Assert.DoesNotContain("↑", text, StringComparison.Ordinal);
         Assert.DoesNotContain("←", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Armory Lane", text, StringComparison.Ordinal);
-        Assert.Contains("→", terminal.StripAnsi(lines[10]), StringComparison.Ordinal);
-        Assert.Contains("↓", terminal.StripAnsi(lines[17]), StringComparison.Ordinal);
-        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[17]).IndexOf('↓'));
+        Assert.Contains("→", terminal.StripAnsi(lines[9]), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(lines[15]), StringComparison.Ordinal);
+        Assert.Equal(AdventureLayout.MainRoomOuterWidth / 2, terminal.StripAnsi(lines[15]).IndexOf('↓'));
     }
 
     [Fact]
@@ -148,8 +148,8 @@ public class RoomImageTests
         Assert.DoesNotContain("→", text, StringComparison.Ordinal);
         Assert.DoesNotContain("↓", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Collapsed Cell", text, StringComparison.Ordinal);
-        Assert.Contains("←", terminal.StripAnsi(lines[10]), StringComparison.Ordinal);
-        Assert.Contains("\x1b[97m←", lines[10], StringComparison.Ordinal);
+        Assert.Contains("←", terminal.StripAnsi(lines[9]), StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m←", lines[9], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -172,11 +172,11 @@ public class RoomImageTests
             peekRows: AdventureLayout.MainViewNeighborPeekRows,
             panelRows: AdventureLayout.MainViewRoomPanelRows);
 
-        Assert.Contains("\x1b[97m→", inn[10], StringComparison.Ordinal);
-        Assert.Contains("\x1b[97m↓", inn[17], StringComparison.Ordinal);
-        Assert.Contains("\x1b[97m←", cell[10], StringComparison.Ordinal);
-        Assert.DoesNotContain("\x1b[36m→", inn[10], StringComparison.Ordinal);
-        Assert.DoesNotContain("\x1b[91m←", cell[10], StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m→", inn[9], StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m↓", inn[15], StringComparison.Ordinal);
+        Assert.Contains("\x1b[97m←", cell[9], StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[36m→", inn[9], StringComparison.Ordinal);
+        Assert.DoesNotContain("\x1b[91m←", cell[9], StringComparison.Ordinal);
     }
 
     [Fact]

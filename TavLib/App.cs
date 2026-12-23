@@ -570,6 +570,7 @@ public class App(
             return;
 
         var menuLines = AdventureLayout.BuildMainViewLeftPanelLines(terminal, afterNavigate, menuItems, AdventureLayout.MapPanelOuterWidth);
+        var commonLines = AdventureLayout.BuildMainViewCommonMenuLines(terminal, menuItems, leftColWidth);
         int panelRows = oldPanel.Length;
         const int leftPanelTopOffset = AdventureLayout.MainViewRightColumnLeadRows;
         int mapRows = MiniMap.RowCount(allRooms);
@@ -580,7 +581,7 @@ public class App(
             terminal,
             afterNavigate.CurrentRoom,
             allRooms,
-            [],
+            commonLines,
             leftColWidth,
             afterNavigate.ThroneRoomOpen);
 

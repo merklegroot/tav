@@ -252,6 +252,8 @@ internal static class AnsiConsoleRenderer
         float RowY(int li) => contentArea.Y + (li - startLine) * lineHeight;
 
         bool anyScroll = scroll.IsActive || scroll2.IsActive;
+        int mapFirst = Tav.AdventureLayout.AdventureBodyStartRow + Tav.AdventureLayout.MainViewRightColumnLeadRows;
+        int mapLast = mapFirst + Tav.AdventureLayout.MainViewRoomViewportRows - 1;
         bool tiltMap = false;
         for (int li = 0; li < lines.Length; li++)
         {
@@ -285,8 +287,11 @@ internal static class AnsiConsoleRenderer
 
             // The extra row is the mini-map frame sliding under its border. Restored text on that
             // row stays put; its incoming room text is drawn separately.
+            // The room map's next row is the common menu, so that row stays on the text grid.
             int last = region.FirstRow + region.RowCount - 1;
-            if (region.OffsetRows > 0f && string.IsNullOrEmpty(region.RestoreOverflowLine))
+            bool roomMap = region.FirstColumn == 0
+                && region.ColumnCount == Tav.AdventureLayout.MainRoomOuterWidth;
+            if (!roomMap && region.OffsetRows > 0f && string.IsNullOrEmpty(region.RestoreOverflowLine))
                 last++;
             return li <= last;
         }
@@ -348,8 +353,6 @@ internal static class AnsiConsoleRenderer
 
                 if (!packedLine)
                 {
-                    int mapFirst = Tav.AdventureLayout.AdventureBodyStartRow + Tav.AdventureLayout.MainViewRightColumnLeadRows;
-                    int mapLast = mapFirst + Tav.AdventureLayout.MainViewRoomViewportRows - 1;
                     if (tiltMap && li >= mapFirst && li <= mapLast)
                     {
                         string[] mapParts = SplitColumns(lines[li], 0, Tav.AdventureLayout.MainRoomOuterWidth);
@@ -372,8 +375,14 @@ internal static class AnsiConsoleRenderer
                 string[] parts = SplitColumns(lines[li], panelX, panelX + panelW);
                 DrawLine(font, parts[0], new Vector2(contentArea.X, y), fontSize, spacing, contentArea);
                 float rightY = TopOf(li);
-                if (!tiltMap)
-                    DrawLine(font, parts[1], new Vector2(contentArea.X + panelX * cellWidth, rightY), fontSize, spacing, contentArea, bar);
+                // Tilted rooms redraw the viewport. Rows under it, including the common menu, stay on the text grid.
+                bool tiltViewportRow = tiltMap && li >= mapFirst && li <= mapLast;
+                if (!tiltViewportRow)
+                {
+                    float leftY = tiltMap ? y : rightY;
+                    float leftBar = tiltMap ? 0f : bar;
+                    DrawLine(font, parts[1], new Vector2(contentArea.X + panelX * cellWidth, leftY), fontSize, spacing, contentArea, leftBar);
+                }
                 DrawLine(font, parts[2], new Vector2(contentArea.X + (panelX + panelW) * cellWidth, y), fontSize, spacing, contentArea);
                 continue;
             }
@@ -504,7 +513,9 @@ internal static class AnsiConsoleRenderer
                 }
             }
 
-            if (region.OffsetRows > 0f && regionLast >= startLine && regionLast < lines.Length)
+            bool roomMap = region.FirstColumn == 0
+                && region.ColumnCount == Tav.AdventureLayout.MainRoomOuterWidth;
+            if (!roomMap && region.OffsetRows > 0f && regionLast >= startLine && regionLast < lines.Length)
             {
                 float y = RowY(regionLast);
                 if (y + lineHeight <= bottom && pinFrame)

@@ -49,8 +49,8 @@ public class RoomViewportTests
         Assert.Equal(AdventureLayout.MainRoomOuterWidth, terminal.VisibleLength(wide[2]));
         Assert.Equal('↑', terminal.StripAnsi(wide[2]).Trim()[0]);
         Assert.DoesNotContain("Keep Entrance", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
-        Assert.Contains("←", terminal.StripAnsi(wide[10]), StringComparison.Ordinal);
-        Assert.Contains("→", terminal.StripAnsi(wide[10]), StringComparison.Ordinal);
+        Assert.Contains("←", terminal.StripAnsi(wide[9]), StringComparison.Ordinal);
+        Assert.Contains("→", terminal.StripAnsi(wide[9]), StringComparison.Ordinal);
         Assert.DoesNotContain("↓", string.Join('\n', wide.Select(terminal.StripAnsi)), StringComparison.Ordinal);
     }
 
@@ -180,7 +180,11 @@ public class RoomViewportTests
         string barredText = terminal.StripAnsi(string.Join('\n', barred));
         Assert.True(barred.Length <= AdventureLayout.MainViewBodyRows);
         Assert.DoesNotContain("Timbers", barredText, StringComparison.Ordinal);
-        Assert.Contains("(I)nventory", barredText, StringComparison.Ordinal);
+        Assert.DoesNotContain("(I)nventory", barredText, StringComparison.Ordinal);
+        string common = terminal.StripAnsi(string.Join(
+            '\n',
+            AdventureLayout.BuildMainViewCommonMenuLines(terminal, menu, AdventureLayout.MainRoomOuterWidth)));
+        Assert.Contains("(I)nventory", common, StringComparison.Ordinal);
         Assert.DoesNotContain("Floor:", barredText, StringComparison.Ordinal);
         string title = terminal.StripAnsi(
             AdventureLayout.BuildAdventureTitleRow(terminal, state, AdventureLayout.ScreenWidth, equippedArmorRating: 0));
@@ -234,7 +238,7 @@ public class RoomViewportTests
                 menu,
                 AdventureLayout.MapPanelOuterWidth)));
         Assert.DoesNotContain("Cold stone", openText, StringComparison.Ordinal);
-        Assert.Contains("(M)ap", openText, StringComparison.Ordinal);
+        Assert.DoesNotContain("(M)ap", openText, StringComparison.Ordinal);
         Assert.True(openText.Split('\n').Length <= AdventureLayout.MainViewBodyRows);
     }
 
@@ -260,12 +264,53 @@ public class RoomViewportTests
         Assert.Equal(AdventureLayout.ScreenWidth, AdventureLayout.RightPanelStartX + AdventureLayout.AdventureRightColumnWidth);
         Assert.All(right, line => Assert.Equal(AdventureLayout.AdventureRightColumnWidth, terminal.VisibleLength(line)));
 
-        string menu = terminal.StripAnsi(right[0]);
+        string rightText = terminal.StripAnsi(string.Join('\n', right));
         string map = terminal.StripAnsi(right[^1]);
-        Assert.StartsWith("(I)nventory", menu[AdventureLayout.AdventureRightColumnIndent..], StringComparison.Ordinal);
+        Assert.DoesNotContain("(I)nventory", rightText, StringComparison.Ordinal);
         Assert.Equal('└', map[AdventureLayout.AdventureRightColumnIndent]);
         Assert.Equal('┘', map[AdventureLayout.AdventureRightColumnIndent + AdventureLayout.MapPanelOuterWidth - 1]);
-        Assert.Equal(AdventureLayout.AdventureRightColumnIndent, menu.IndexOf("(I)nventory", StringComparison.Ordinal));
+
+        string[] left = AdventureLayout.BuildMainViewLeftLines(
+            terminal,
+            entrance,
+            rooms,
+            AdventureLayout.BuildMainViewCommonMenuLines(terminal, MainMenu(), AdventureLayout.MainRoomOuterWidth),
+            AdventureLayout.MainRoomOuterWidth);
+        string bottom = terminal.StripAnsi(string.Join('\n', left[^AdventureLayout.MainViewCommonMenuRows..]));
+        Assert.Contains("(I)nventory", bottom, StringComparison.Ordinal);
+        Assert.Contains("e(X)it", bottom, StringComparison.Ordinal);
+        Assert.DoesNotContain("(G)round", bottom, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Room_specific_options_stay_on_the_right()
+    {
+        var rooms = new RoomStore().LoadAll();
+        Room entrance = rooms.Single(r => r.Id == "castle_entrance");
+        var state = new GameState(entrance, []);
+        var terminal = new Terminal(new AlwaysAnsiConsole());
+        MenuItem[] menu =
+        [
+            new() { Text = "(G)round - apple", Key = 'g', Action = static () => { } },
+            new() { Text = "(R)est at the inn", Key = 'r', Action = static () => { } },
+            ..MainMenu(),
+        ];
+        string[] specific = AdventureLayout.BuildMainViewLeftPanelLines(
+            terminal,
+            state,
+            menu,
+            AdventureLayout.MapPanelOuterWidth).ToArray();
+        string specificText = terminal.StripAnsi(string.Join('\n', specific));
+        Assert.Contains("(G)round", specificText, StringComparison.Ordinal);
+        Assert.Contains("(R)est", specificText, StringComparison.Ordinal);
+        Assert.DoesNotContain("(I)nventory", specificText, StringComparison.Ordinal);
+
+        string common = terminal.StripAnsi(string.Join(
+            '\n',
+            AdventureLayout.BuildMainViewCommonMenuLines(terminal, menu, AdventureLayout.MainRoomOuterWidth)));
+        Assert.Contains("(I)nventory", common, StringComparison.Ordinal);
+        Assert.DoesNotContain("(G)round", common, StringComparison.Ordinal);
+        Assert.DoesNotContain("(R)est", common, StringComparison.Ordinal);
     }
 
     private static MenuItem[] MainMenu() =>
