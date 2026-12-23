@@ -35,6 +35,16 @@ public class AnsiCell
     }
 }
 
+/// <summary>A copied rectangle of ANSI cells, including each cell's color.</summary>
+public class AnsiClip
+{
+    public List<List<AnsiCell>> Rows { get; } = [];
+
+    public int Height => Rows.Count;
+
+    public int Width => Rows.Count == 0 ? 0 : Rows[0].Count;
+}
+
 /// <summary>A rectangular ANSI picture loaded from a <c>.ans</c> file.</summary>
 public class AnsiPicture
 {
@@ -124,6 +134,95 @@ public class AnsiPicture
             while (row.Count < target)
                 row.Add(new AnsiCell());
         }
+    }
+
+    /// <summary>Copies a rectangle of cells, including each cell's color.</summary>
+    public AnsiClip CopyRect(int left, int top, int width, int height)
+    {
+        var clip = new AnsiClip();
+        int copyWidth = Math.Max(1, width);
+        int copyHeight = Math.Max(1, height);
+        for (int y = 0; y < copyHeight; y++)
+        {
+            var row = new List<AnsiCell>(copyWidth);
+            for (int x = 0; x < copyWidth; x++)
+                row.Add(CellAt(left + x, top + y).Clone());
+            clip.Rows.Add(row);
+        }
+
+        return clip;
+    }
+
+    /// <summary>Clears a rectangle back to empty cells.</summary>
+    public void ClearRect(int left, int top, int width, int height)
+    {
+        int clearWidth = Math.Max(0, width);
+        int clearHeight = Math.Max(0, height);
+        for (int y = 0; y < clearHeight; y++)
+        {
+            int row = top + y;
+            if (row < 0 || row >= Height)
+                continue;
+
+            for (int x = 0; x < clearWidth; x++)
+            {
+                int column = left + x;
+                if (column < 0 || column >= Width)
+                    continue;
+
+                AnsiCell cell = Rows[row][column];
+                cell.Glyph = ' ';
+                cell.ColorCode = 0;
+                cell.Dim = false;
+            }
+        }
+    }
+
+    /// <summary>Writes a clip with its top-left at the given cell, growing the picture if needed.</summary>
+    public void PasteClip(int left, int top, AnsiClip clip)
+    {
+        if (clip.Width <= 0 || clip.Height <= 0)
+            return;
+
+        EnsureSize(Math.Max(Width, left + clip.Width), Math.Max(Height, top + clip.Height));
+        for (int y = 0; y < clip.Height; y++)
+        {
+            int row = top + y;
+            if (row < 0)
+                continue;
+
+            for (int x = 0; x < clip.Width; x++)
+            {
+                int column = left + x;
+                if (column < 0)
+                    continue;
+
+                AnsiCell source = clip.Rows[y][x];
+                AnsiCell dest = Rows[row][column];
+                dest.Glyph = source.Glyph;
+                dest.ColorCode = source.ColorCode;
+                dest.Dim = source.Dim;
+            }
+        }
+    }
+
+    /// <summary>Moves a rectangle to a new top-left. Overlap is safe because the cells are copied first.</summary>
+    public void MoveRect(int left, int top, int width, int height, int destLeft, int destTop)
+    {
+        if (left == destLeft && top == destTop)
+            return;
+
+        AnsiClip clip = CopyRect(left, top, width, height);
+        ClearRect(left, top, width, height);
+        PasteClip(destLeft, destTop, clip);
+    }
+
+    private AnsiCell CellAt(int column, int row)
+    {
+        if (row < 0 || row >= Height || column < 0 || column >= Width)
+            return new AnsiCell();
+
+        return Rows[row][column];
     }
 
     public string RenderLine(int row, int scrollX, int columns)

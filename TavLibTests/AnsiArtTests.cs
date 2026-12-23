@@ -75,6 +75,58 @@ public class AnsiArtTests
     }
 
     [Fact]
+    public void Copy_and_paste_keep_glyphs_and_colors()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "\x1b[90mab\x1b[0m",
+            "\x1b[31mcd\x1b[0m",
+        ]);
+
+        AnsiClip clip = picture.CopyRect(0, 0, 2, 2);
+        picture.PasteClip(2, 1, clip);
+
+        Assert.Equal('a', picture.Rows[1][2].Glyph);
+        Assert.Equal(90, picture.Rows[1][2].ColorCode);
+        Assert.Equal('d', picture.Rows[2][3].Glyph);
+        Assert.Equal(31, picture.Rows[2][3].ColorCode);
+        Assert.Equal('c', picture.Rows[1][0].Glyph);
+    }
+
+    [Fact]
+    public void Move_relocates_a_block_and_clears_the_source()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "ab..",
+            "cd..",
+            "....",
+        ]);
+
+        picture.MoveRect(0, 0, 2, 2, 2, 1);
+
+        Assert.Equal(' ', picture.Rows[0][0].Glyph);
+        Assert.Equal(' ', picture.Rows[1][1].Glyph);
+        Assert.Equal('a', picture.Rows[1][2].Glyph);
+        Assert.Equal('b', picture.Rows[1][3].Glyph);
+        Assert.Equal('c', picture.Rows[2][2].Glyph);
+        Assert.Equal('d', picture.Rows[2][3].Glyph);
+    }
+
+    [Fact]
+    public void Move_keeps_cells_when_the_destination_overlaps_the_source()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(["abcd"]);
+
+        picture.MoveRect(0, 0, 3, 1, 1, 0);
+
+        Assert.Equal(' ', picture.Rows[0][0].Glyph);
+        Assert.Equal('a', picture.Rows[0][1].Glyph);
+        Assert.Equal('b', picture.Rows[0][2].Glyph);
+        Assert.Equal('c', picture.Rows[0][3].Glyph);
+    }
+
+    [Fact]
     public void Source_root_is_the_repo_resource_folder()
     {
         string? root = AnsiSource.FindResRoot();

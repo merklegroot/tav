@@ -15,15 +15,19 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const string ChartLabel = "chart";
     private const int DropperLeft = 28;
     private const string DropperLabel = "drop";
+    private const int SelectLeft = 34;
+    private const string SelectLabel = "select";
     private const int ChartTop = 3;
     private const int ChartGlyphLeft = 3;
     private const int ArrowRepeatDelayMs = 320;
     private const int ArrowRepeatIntervalMs = 80;
     private const char EraserStamp = '\u0001';
     private const char DropperStamp = '\u0002';
+    private const char SelectStamp = '\u0003';
     private const string EraserLabel = "erase";
 
     private readonly AnsiSource _source = new();
+    private AnsiClip? _clip;
 
     public void Run()
     {
@@ -134,11 +138,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         string savedText = picture.ToFileText();
         var undo = new List<AnsiPicture>();
         var redo = new List<AnsiPicture>();
+        var clipState = new EditorClipState();
 
         while (true)
         {
             KeepCursorVisible(picture, cursorX, cursorY, ref scrollX, ref scrollY);
-            DrawEditor(relativePath, picture, cursorX, cursorY, scrollX, scrollY, palette, sampled, stamp, dirty, status);
+            DrawEditor(relativePath, picture, cursorX, cursorY, scrollX, scrollY, palette, sampled, stamp, clipState.Selection, dirty, status);
             console.SetCursorVisible(true);
             status = "";
 
@@ -169,7 +174,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                         ref sampled,
                         ref stamp,
                         ref painting,
-                        ref dirty);
+                        ref dirty,
+                        clipState);
                     handledPointer = true;
                 }
 
@@ -193,6 +199,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                     ref dirty,
                     ref status,
                     ref savedText,
+                    clipState,
                     out bool leaveFromPointer);
                 if (leaveFromPointer)
                     return;
@@ -214,6 +221,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 ref dirty,
                 ref status,
                 ref savedText,
+                clipState,
                 out bool leave);
             if (leave)
                 return;
@@ -234,6 +242,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         ref bool dirty,
         ref string status,
         ref string savedText,
+        EditorClipState clipState,
         out bool leave)
     {
         leave = false;
@@ -271,6 +280,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             undo.RemoveAt(undo.Count - 1);
             cursorX = Math.Min(cursorX, picture.Width - 1);
             cursorY = Math.Min(cursorY, picture.Height - 1);
+            clipState.Selection = ClampSelection(clipState.Selection, picture);
             dirty = picture.ToFileText() != savedText;
             return;
         }
@@ -285,6 +295,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             redo.RemoveAt(redo.Count - 1);
             cursorX = Math.Min(cursorX, picture.Width - 1);
             cursorY = Math.Min(cursorY, picture.Height - 1);
+            clipState.Selection = ClampSelection(clipState.Selection, picture);
             dirty = picture.ToFileText() != savedText;
             return;
         }
@@ -320,12 +331,79 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
+        if (IsCopy(key))
+        {
+            _clip = CopySelection(picture, clipState.Selection, cursorX, cursorY);
+            status = "Copied";
+            return;
+        }
+
+        if (IsCut(key))
+        {
+            if (clipState.Selection is not AnsiSelection cut)
+                return;
+
+            _clip = picture.CopyRect(cut.Left, cut.Top, cut.Width, cut.Height);
+            Remember(undo, redo, picture);
+            picture.ClearRect(cut.Left, cut.Top, cut.Width, cut.Height);
+            dirty = true;
+            status = "Cut";
+            return;
+        }
+
+        if (IsPaste(key))
+        {
+            if (_clip is null)
+                return;
+
+            Remember(undo, redo, picture);
+            picture.PasteClip(cursorX, cursorY, _clip);
+            clipState.Selection = AnsiSelection.FromRect(cursorX, cursorY, _clip.Width, _clip.Height);
+            dirty = true;
+            status = "Pasted";
+            return;
+        }
+
+        if (key.Modifiers.HasFlag(ConsoleModifiers.Shift) && IsArrow(key))
+        {
+            clipState.Selection ??= AnsiSelection.Point(cursorX, cursorY);
+            TryMove(key, picture, ref cursorX, ref cursorY);
+            clipState.Selection.EndX = cursorX;
+            clipState.Selection.EndY = cursorY;
+            return;
+        }
+
+        if (stamp == SelectStamp && clipState.Selection is AnsiSelection moving && IsArrow(key))
+        {
+            int dx = key.Key == ConsoleKey.LeftArrow ? -1 : key.Key == ConsoleKey.RightArrow ? 1 : 0;
+            int dy = key.Key == ConsoleKey.UpArrow ? -1 : key.Key == ConsoleKey.DownArrow ? 1 : 0;
+            int destLeft = Math.Max(0, moving.Left + dx);
+            int destTop = Math.Max(0, moving.Top + dy);
+            if (destLeft == moving.Left && destTop == moving.Top)
+                return;
+
+            Remember(undo, redo, picture);
+            picture.MoveRect(moving.Left, moving.Top, moving.Width, moving.Height, destLeft, destTop);
+            clipState.Selection = AnsiSelection.FromRect(destLeft, destTop, moving.Width, moving.Height);
+            cursorX = Math.Clamp(cursorX + (destLeft - moving.Left), 0, picture.Width - 1);
+            cursorY = Math.Clamp(cursorY + (destTop - moving.Top), 0, picture.Height - 1);
+            dirty = true;
+            return;
+        }
+
         if (TryMove(key, picture, ref cursorX, ref cursorY))
             return;
 
         if (key.Key is ConsoleKey.Backspace or ConsoleKey.Delete)
         {
             Remember(undo, redo, picture);
+            if (clipState.Selection is AnsiSelection clearing)
+            {
+                picture.ClearRect(clearing.Left, clearing.Top, clearing.Width, clearing.Height);
+                dirty = true;
+                return;
+            }
+
             ClearCell(picture, cursorX, cursorY);
             dirty = true;
             if (key.Key == ConsoleKey.Backspace && cursorX > 0)
@@ -349,6 +427,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         Remember(undo, redo, picture);
         Paint(picture, cursorX, cursorY, glyph, CurrentInk(palette, sampled));
         stamp = null;
+        clipState.Selection = null;
         dirty = true;
         if (cursorX + 1 >= picture.Width)
             picture.EnsureSize(picture.Width + 1, picture.Height);
@@ -368,14 +447,21 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         ref AnsiSwatch? sampled,
         ref char? stamp,
         ref bool painting,
-        ref bool dirty)
+        ref bool dirty,
+        EditorClipState clipState)
     {
         if (!hit.Dragging)
+        {
             painting = false;
+            clipState.Moving = false;
+            clipState.MoveBase = null;
+            clipState.MoveRemembered = false;
+        }
 
         if (!hit.Dragging && TryPickEraser(hit.Column, hit.Row))
         {
             stamp = EraserStamp;
+            clipState.Selection = null;
             return;
         }
 
@@ -385,9 +471,16 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
+        if (!hit.Dragging && TryPickSelect(hit.Column, hit.Row))
+        {
+            stamp = SelectStamp;
+            return;
+        }
+
         if (!hit.Dragging && TryPickGlyph(hit.Column, hit.Row, out char glyph))
         {
             stamp = glyph;
+            clipState.Selection = null;
             return;
         }
 
@@ -412,8 +505,33 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         bool erasing = stamp == EraserStamp;
         bool dropping = stamp == DropperStamp;
+        bool selecting = stamp == SelectStamp;
+        bool canMove = clipState.Selection is AnsiSelection existing
+            && existing.Contains(canvasX, canvasY)
+            && (selecting || stamp is null);
         if (!erasing && !dropping && (canvasX >= picture.Width || canvasY >= picture.Height))
             picture.EnsureSize(Math.Max(picture.Width, canvasX + 1), Math.Max(picture.Height, canvasY + 1));
+
+        if (canMove || selecting || clipState.Moving)
+        {
+            HandleSelectPointer(
+                picture,
+                hit,
+                undo,
+                redo,
+                canvasX,
+                canvasY,
+                selecting,
+                clipState,
+                ref cursorX,
+                ref cursorY,
+                ref painting,
+                ref dirty);
+            return;
+        }
+
+        if (!hit.Dragging)
+            clipState.Selection = null;
 
         if (dropping)
         {
@@ -555,6 +673,84 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         }
     }
 
+    private void HandleSelectPointer(
+        AnsiPicture picture,
+        PointerCell hit,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        int canvasX,
+        int canvasY,
+        bool selecting,
+        EditorClipState clipState,
+        ref int cursorX,
+        ref int cursorY,
+        ref bool painting,
+        ref bool dirty)
+    {
+        canvasX = Math.Clamp(canvasX, 0, picture.Width - 1);
+        canvasY = Math.Clamp(canvasY, 0, picture.Height - 1);
+
+        if (clipState.Moving
+            && hit.Dragging
+            && clipState.MoveBase is AnsiPicture moveBase
+            && clipState.Selection is AnsiSelection moving)
+        {
+            picture.ReplaceWith(moveBase);
+            int destLeft = Math.Max(0, canvasX - clipState.GrabX);
+            int destTop = Math.Max(0, canvasY - clipState.GrabY);
+            if (!clipState.MoveRemembered
+                && (destLeft != clipState.OriginLeft || destTop != clipState.OriginTop))
+            {
+                Remember(undo, redo, moveBase);
+                clipState.MoveRemembered = true;
+            }
+
+            picture.MoveRect(clipState.OriginLeft, clipState.OriginTop, moving.Width, moving.Height, destLeft, destTop);
+            clipState.Selection = AnsiSelection.FromRect(destLeft, destTop, moving.Width, moving.Height);
+            cursorX = canvasX;
+            cursorY = canvasY;
+            dirty = true;
+            return;
+        }
+
+        if (!hit.Dragging
+            && clipState.Selection is AnsiSelection current
+            && current.Contains(canvasX, canvasY))
+        {
+            clipState.Moving = true;
+            clipState.MoveBase = picture.Clone();
+            clipState.MoveRemembered = false;
+            clipState.OriginLeft = current.Left;
+            clipState.OriginTop = current.Top;
+            clipState.GrabX = canvasX - current.Left;
+            clipState.GrabY = canvasY - current.Top;
+            painting = true;
+            cursorX = canvasX;
+            cursorY = canvasY;
+            return;
+        }
+
+        if (!selecting)
+            return;
+
+        if (!hit.Dragging)
+        {
+            clipState.Selection = AnsiSelection.Point(canvasX, canvasY);
+            painting = true;
+            cursorX = canvasX;
+            cursorY = canvasY;
+            return;
+        }
+
+        if (clipState.Selection is not AnsiSelection selectingNow)
+            return;
+
+        selectingNow.EndX = canvasX;
+        selectingNow.EndY = canvasY;
+        cursorX = canvasX;
+        cursorY = canvasY;
+    }
+
     private void DrawFileList(string heading, IReadOnlyList<string> labels, int selected)
     {
         var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console);
@@ -581,6 +777,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         int palette,
         AnsiSwatch? sampled,
         char? stamp,
+        AnsiSelection? selection,
         bool dirty,
         string status)
     {
@@ -597,6 +794,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             buffer.DrawText(CanvasLeft, CanvasTop + row, picture.RenderLine(src, scrollX, CanvasColumns));
         }
 
+        DrawSelection(buffer, picture, selection, scrollX, scrollY);
+
         int viewX = CanvasLeft + (cursorX - scrollX);
         int viewY = CanvasTop + (cursorY - scrollY);
         AnsiCell under = picture.Rows[cursorY][cursorX];
@@ -612,12 +811,15 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             ? "  eraser"
             : stamp == DropperStamp
                 ? "  dropper"
-                : stamp is char chosen ? "  stamp " + chosen : "";
-        string help = "Ctrl+Z undo  Ctrl+Y redo  glyph/color/erase/drop  Ctrl+S save";
+                : stamp == SelectStamp
+                    ? "  select"
+                    : stamp is char chosen ? "  stamp " + chosen : "";
+        string selectText = selection is null ? "" : $"  {selection.Width}x{selection.Height}";
+        string help = "Ctrl+C/V  Ctrl+Z/Y  erase/drop/select  Ctrl+S save";
         buffer.DrawText(
             0,
             AdventureLayout.ScreenRows - 3,
-            terminal.Muted($"r{cursorY + 1} c{cursorX + 1}  ")
+            terminal.Muted($"r{cursorY + 1} c{cursorX + 1}{selectText}  ")
             + PaintSample(swatch)
             + " "
             + terminal.Muted(swatch.Name + stampText));
@@ -645,6 +847,40 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         buffer.DrawText(ChartLeft, CharRow + GlyphRows.Length - 1, terminal.Muted(ChartLabel));
         string dropper = stamp == DropperStamp ? terminal.Accent(DropperLabel) : terminal.Muted(DropperLabel);
         buffer.DrawText(DropperLeft, CharRow + GlyphRows.Length - 1, dropper);
+        string select = stamp == SelectStamp ? terminal.Accent(SelectLabel) : terminal.Muted(SelectLabel);
+        buffer.DrawText(SelectLeft, CharRow + GlyphRows.Length - 1, select);
+    }
+
+    private void DrawSelection(
+        ScreenBuffer buffer,
+        AnsiPicture picture,
+        AnsiSelection? selection,
+        int scrollX,
+        int scrollY)
+    {
+        if (selection is null)
+            return;
+
+        for (int y = selection.Top; y <= selection.Bottom; y++)
+        {
+            int viewY = CanvasTop + (y - scrollY);
+            if (viewY < CanvasTop || viewY >= CanvasTop + CanvasRows || y < 0 || y >= picture.Height)
+                continue;
+
+            for (int x = selection.Left; x <= selection.Right; x++)
+            {
+                int viewX = CanvasLeft + (x - scrollX);
+                if (viewX < CanvasLeft || viewX >= CanvasLeft + CanvasColumns || x < 0 || x >= picture.Width)
+                    continue;
+
+                AnsiCell cell = picture.Rows[y][x];
+                char glyph = cell.Glyph == ' ' ? '·' : cell.Glyph;
+                string text = terminal.UseAnsi
+                    ? cell.OpenAnsi() + "\x1b[7m" + glyph + "\x1b[0m"
+                    : glyph.ToString();
+                buffer.DrawText(viewX, viewY, text);
+            }
+        }
     }
 
     private char? PickCp437(char? stamp)
@@ -738,7 +974,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
     private static int IndexOfCp437(char? stamp)
     {
-        if (stamp is not char glyph || glyph == EraserStamp || glyph == DropperStamp)
+        if (stamp is not char glyph || glyph == EraserStamp || glyph == DropperStamp || glyph == SelectStamp)
             return 0;
 
         for (int code = 0; code < 256; code++)
@@ -933,6 +1169,18 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private static bool IsSave(ConsoleKeyInfo key) =>
         key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 's';
 
+    private static bool IsCopy(ConsoleKeyInfo key) =>
+        key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 'c';
+
+    private static bool IsCut(ConsoleKeyInfo key) =>
+        key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 'x';
+
+    private static bool IsPaste(ConsoleKeyInfo key) =>
+        key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 'v';
+
+    private static bool IsArrow(ConsoleKeyInfo key) =>
+        key.Key is ConsoleKey.LeftArrow or ConsoleKey.RightArrow or ConsoleKey.UpArrow or ConsoleKey.DownArrow;
+
     private static bool IsUndo(ConsoleKeyInfo key) =>
         key.Modifiers.HasFlag(ConsoleModifiers.Control)
         && !key.Modifiers.HasFlag(ConsoleModifiers.Shift)
@@ -967,6 +1215,34 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         row == CharRow + GlyphRows.Length - 1
         && column >= DropperLeft
         && column < DropperLeft + DropperLabel.Length;
+
+    private static bool TryPickSelect(int column, int row) =>
+        row == CharRow + GlyphRows.Length - 1
+        && column >= SelectLeft
+        && column < SelectLeft + SelectLabel.Length;
+
+    private static AnsiClip CopySelection(AnsiPicture picture, AnsiSelection? selection, int cursorX, int cursorY)
+    {
+        if (selection is AnsiSelection current)
+            return picture.CopyRect(current.Left, current.Top, current.Width, current.Height);
+
+        return picture.CopyRect(cursorX, cursorY, 1, 1);
+    }
+
+    private static AnsiSelection? ClampSelection(AnsiSelection? selection, AnsiPicture picture)
+    {
+        if (selection is null)
+            return null;
+
+        if (selection.Left >= picture.Width || selection.Top >= picture.Height)
+            return null;
+
+        selection.AnchorX = Math.Clamp(selection.AnchorX, 0, picture.Width - 1);
+        selection.AnchorY = Math.Clamp(selection.AnchorY, 0, picture.Height - 1);
+        selection.EndX = Math.Clamp(selection.EndX, 0, picture.Width - 1);
+        selection.EndY = Math.Clamp(selection.EndY, 0, picture.Height - 1);
+        return selection;
+    }
 
     private static bool TryPickGlyph(int column, int row, out char glyph)
     {
@@ -1143,6 +1419,51 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         new() { Name = "cyan", ColorCode = 36, Dim = false },
         new() { Name = "dim", ColorCode = 0, Dim = true },
     ];
+
+    private class EditorClipState
+    {
+        public AnsiSelection? Selection { get; set; }
+        public bool Moving { get; set; }
+        public int GrabX { get; set; }
+        public int GrabY { get; set; }
+        public int OriginLeft { get; set; }
+        public int OriginTop { get; set; }
+        public AnsiPicture? MoveBase { get; set; }
+        public bool MoveRemembered { get; set; }
+    }
+
+    private class AnsiSelection
+    {
+        public int AnchorX { get; set; }
+        public int AnchorY { get; set; }
+        public int EndX { get; set; }
+        public int EndY { get; set; }
+        public int Left => Math.Min(AnchorX, EndX);
+        public int Top => Math.Min(AnchorY, EndY);
+        public int Right => Math.Max(AnchorX, EndX);
+        public int Bottom => Math.Max(AnchorY, EndY);
+        public int Width => Right - Left + 1;
+        public int Height => Bottom - Top + 1;
+
+        public bool Contains(int x, int y) =>
+            x >= Left && x <= Right && y >= Top && y <= Bottom;
+
+        public static AnsiSelection Point(int x, int y) => new()
+        {
+            AnchorX = x,
+            AnchorY = y,
+            EndX = x,
+            EndY = y,
+        };
+
+        public static AnsiSelection FromRect(int left, int top, int width, int height) => new()
+        {
+            AnchorX = left,
+            AnchorY = top,
+            EndX = left + Math.Max(1, width) - 1,
+            EndY = top + Math.Max(1, height) - 1,
+        };
+    }
 
     private class FileListRepeat
     {
