@@ -1293,7 +1293,7 @@ internal static class AnsiConsoleRenderer
         bool any = false;
         foreach (char ch in panel)
         {
-            if (ch is '↑' or '↓' or '←' or '→')
+            if (ch is '↑' or '↓' or '←' or '→' || ch == LockCodepoint)
             {
                 any = true;
                 break;
@@ -1323,7 +1323,7 @@ internal static class AnsiConsoleRenderer
             }
 
             char ch = panel[i];
-            if (ch is '↑' or '↓' or '←' or '→')
+            if (ch is '↑' or '↓' or '←' or '→' || ch == LockCodepoint)
             {
                 labels.Add(new MapLabel
                 {
@@ -1538,6 +1538,15 @@ internal static class AnsiConsoleRenderer
                 float cx = dest.X + screenU * dest.Width;
                 float cy = dest.Y + screenV * dest.Height;
                 DrawExitArrow(label.Text[0], cx, cy, arrowH, color, clip);
+                continue;
+            }
+
+            if (label.Text.Length == 1 && label.Text[0] == LockCodepoint)
+            {
+                float lockH = ExitArrowHeight(size);
+                float cx = dest.X + screenU * dest.Width;
+                float cy = dest.Y + screenV * dest.Height;
+                DrawLockIcon(cx, cy, lockH, color, clip);
                 continue;
             }
 
@@ -1989,19 +1998,67 @@ internal static class AnsiConsoleRenderer
         _ => null,
     };
 
+    private static ReadOnlySpan<byte> LockBitmap =>
+    [
+        0x00, 0x00,
+        0x18, 0x24, 0x24,
+        0x7E, 0x7E,
+        0x66, 0x66, 0x66,
+        0x7E,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+
     /// <summary>Shackle, body, and keyhole. Anonymous Pro has no padlock, so the bitmap is stamped into the cell.</summary>
     private static void DrawLock(float x, float y, float cellW, float fontSize, Color color, Rectangle clip)
     {
-        ReadOnlySpan<byte> rows =
-        [
-            0x00, 0x00,
-            0x18, 0x24, 0x24,
-            0x7E, 0x7E,
-            0x66, 0x66, 0x66,
-            0x7E,
-            0x00, 0x00, 0x00, 0x00, 0x00,
-        ];
-        DrawBitmap(rows, x, y, cellW, fontSize, color, clip);
+        DrawBitmap(LockBitmap, x, y, cellW, fontSize, color, clip);
+    }
+
+    /// <summary>Padlock drawn beside a locked exit arrow, at a size that matches the arrow.</summary>
+    private static void DrawLockIcon(float cx, float cy, float height, Color color, Rectangle clip)
+    {
+        ReadOnlySpan<byte> rows = LockBitmap;
+        const int glyphW = 8;
+        float pixel = Math.Max(1f, height / rows.Length);
+        float markW = glyphW * pixel;
+        float markH = rows.Length * pixel;
+        float left = MathF.Round(cx - markW * 0.5f);
+        float top = MathF.Round(cy - markH * 0.5f);
+        Color outline = Background;
+        outline.A = color.A;
+        float outlinePixel = pixel + 1f;
+        float outlineLeft = MathF.Round(cx - glyphW * outlinePixel * 0.5f);
+        float outlineTop = MathF.Round(cy - rows.Length * outlinePixel * 0.5f);
+        DrawLockPixels(rows, outlineLeft, outlineTop, outlinePixel, outline, clip);
+        DrawLockPixels(rows, left, top, pixel, color, clip);
+    }
+
+    private static void DrawLockPixels(
+        ReadOnlySpan<byte> rows,
+        float left,
+        float top,
+        float pixel,
+        Color color,
+        Rectangle clip)
+    {
+        const int glyphW = 8;
+        for (int r = 0; r < rows.Length; r++)
+        {
+            byte bits = rows[r];
+            for (int c = 0; c < glyphW; c++)
+            {
+                if ((bits & (1 << (7 - c))) == 0)
+                    continue;
+
+                var rect = new Rectangle(left + c * pixel, top + r * pixel, pixel, pixel);
+                if (rect.X + rect.Width <= clip.X || rect.X >= clip.X + clip.Width)
+                    continue;
+                if (rect.Y + rect.Height <= clip.Y || rect.Y >= clip.Y + clip.Height)
+                    continue;
+
+                Raylib.DrawRectangleRec(rect, color);
+            }
+        }
     }
 
     private static void DrawBitmap(

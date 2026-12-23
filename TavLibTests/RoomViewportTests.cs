@@ -137,8 +137,11 @@ public class RoomViewportTests
         Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', open)));
 
         Assert.DoesNotContain("┐ ┌", terminal.StripAnsi(string.Join('\n', barred)), StringComparison.Ordinal);
-        Assert.Contains("↑", terminal.StripAnsi(string.Join('\n', barred)), StringComparison.Ordinal);
-        Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', barred)));
+        Assert.DoesNotContain("↑", terminal.StripAnsi(string.Join('\n', barred)), StringComparison.Ordinal);
+        Assert.Contains("→", terminal.StripAnsi(string.Join('\n', barred)), StringComparison.Ordinal);
+        Assert.Contains("↓", terminal.StripAnsi(string.Join('\n', barred)), StringComparison.Ordinal);
+        Assert.Contains(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', barred)));
+        Assert.Contains("\x1b[97m" + ThroneDoor.MapMark, string.Join('\n', barred), StringComparison.Ordinal);
 
         Room throne = rooms.Single(r => r.Id == "throne_room");
         string[] fromThrone = AdventureLayout.BuildMainViewRoomViewport(
@@ -148,8 +151,9 @@ public class RoomViewportTests
             AdventureLayout.MapPanelOuterWidth,
             throneRoomOpen: false);
         Assert.DoesNotContain("┐ ┌", terminal.StripAnsi(string.Join('\n', fromThrone)), StringComparison.Ordinal);
-        Assert.Contains("↓", terminal.StripAnsi(string.Join('\n', fromThrone)), StringComparison.Ordinal);
-        Assert.DoesNotContain(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', fromThrone)));
+        Assert.DoesNotContain("↓", terminal.StripAnsi(string.Join('\n', fromThrone)), StringComparison.Ordinal);
+        Assert.Contains(ThroneDoor.MapMark, terminal.StripAnsi(string.Join('\n', fromThrone)));
+        Assert.Contains("\x1b[97m" + ThroneDoor.MapMark, string.Join('\n', fromThrone), StringComparison.Ordinal);
 
         string mapWall = terminal.StripAnsi(string.Join(
             '\n',

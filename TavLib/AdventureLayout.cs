@@ -860,7 +860,7 @@ public static class AdventureLayout
                 t, room, Math.Max(1, outerWidth), isCurrentRoom: true, throneRoomOpen: throneRoomOpen, rooms: allRooms);
 
         if (RoomImages.Lines(room.Id).Length > 0)
-            return BuildPicturedRoomViewport(t, room, outerWidth, peekRows, panelRows);
+            return BuildPicturedRoomViewport(t, room, outerWidth, peekRows, panelRows, throneRoomOpen);
 
         int cardWidth = outerWidth - 2;
         int margin = 1;
@@ -924,13 +924,15 @@ public static class AdventureLayout
     /// <summary>
     /// A room with its own picture keeps the same viewport size, without walls, halls, or neighbor slivers.
     /// Each exit is an arrow on the side that door used to occupy.
+    /// A locked door shows the padlock in place of the arrow.
     /// </summary>
     private static string[] BuildPicturedRoomViewport(
         ITerminal t,
         Room room,
         int outerWidth,
         int peekRows,
-        int panelRows)
+        int panelRows,
+        bool throneRoomOpen)
     {
         int peek = Math.Max(1, peekRows);
         int rows = panelRows + (peek + RoomHallRows) * 2;
@@ -945,24 +947,27 @@ public static class AdventureLayout
         int center = Math.Max(0, outerWidth / 2);
 
         if (HasExit(room, 'n') && cardTop < rows)
-            lines[cardTop] = PlaceArrow(t, lines[cardTop], center, '↑');
+            lines[cardTop] = PlaceMark(t, lines[cardTop], center, ExitGlyph(room, 'n', '↑', throneRoomOpen));
         if (HasExit(room, 's') && cardBottom >= 0 && cardBottom < rows)
-            lines[cardBottom] = PlaceArrow(t, lines[cardBottom], center, '↓');
+            lines[cardBottom] = PlaceMark(t, lines[cardBottom], center, ExitGlyph(room, 's', '↓', throneRoomOpen));
         if (HasExit(room, 'w') && mid < rows)
-            lines[mid] = PlaceArrow(t, lines[mid], 1, '←');
+            lines[mid] = PlaceMark(t, lines[mid], 1, ExitGlyph(room, 'w', '←', throneRoomOpen));
         if (HasExit(room, 'e') && mid < rows)
-            lines[mid] = PlaceArrow(t, lines[mid], Math.Max(0, outerWidth - 2), '→');
+            lines[mid] = PlaceMark(t, lines[mid], Math.Max(0, outerWidth - 2), ExitGlyph(room, 'e', '→', throneRoomOpen));
 
         return lines;
     }
 
-    private static string PlaceArrow(ITerminal t, string line, int column, char arrow)
+    private static char ExitGlyph(Room room, char direction, char arrow, bool throneRoomOpen) =>
+        ThroneDoor.Blocks(room, direction, throneRoomOpen) ? ThroneDoor.MapMark : arrow;
+
+    private static string PlaceMark(ITerminal t, string line, int column, char glyph)
     {
         int width = t.VisibleLength(line);
         if (column < 0 || column >= width)
             return line;
 
-        string mark = t.UseAnsi ? t.PortraitArt(arrow.ToString()) : arrow.ToString();
+        string mark = t.UseAnsi ? t.PortraitArt(glyph.ToString()) : glyph.ToString();
         var built = new StringBuilder(line.Length + mark.Length);
         int vis = 0;
         int i = 0;
