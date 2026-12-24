@@ -112,6 +112,14 @@ public interface IConsoleWrapper
     {
     }
 
+    /// <summary>
+    /// Draws the editor canvas border and grid on the next flushed frame. Pass null to clear it.
+    /// Text consoles ignore it. A frame that does not set an overlay draws none.
+    /// </summary>
+    void SetEditorCanvasOverlay(EditorCanvasOverlay? overlay)
+    {
+    }
+
     void FlushOutput();
 
     /// <summary>True when the host can report a click as a text cell.</summary>
@@ -132,5 +140,6 @@ public class PointerCell
     public int Column { get; init; }
     public int Row { get; init; }
     public bool Dragging { get; init; }
+    public bool Right { get; init; }
 }
 

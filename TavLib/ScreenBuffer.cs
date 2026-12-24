@@ -158,7 +158,8 @@ public sealed class ScreenBuffer
         IReadOnlyList<ScaledPicture>? pictures = null,
         PortraitNudge? nudge = null,
         SelectionOverlay? selection = null,
-        EditorLayerOverlay? layers = null)
+        EditorLayerOverlay? layers = null,
+        EditorCanvasOverlay? canvas = null)
     {
         if (_console.IsOutputRedirected)
         {
@@ -219,6 +220,7 @@ public sealed class ScreenBuffer
         _console.SetPortraitNudge(nudge);
         _console.SetSelectionOverlay(selection);
         _console.SetEditorLayerOverlay(layers);
+        _console.SetEditorCanvasOverlay(canvas);
         _console.FlushOutput();
     }
 }

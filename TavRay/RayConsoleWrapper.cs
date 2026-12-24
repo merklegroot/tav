@@ -53,6 +53,9 @@ public class RayConsoleWrapper : IConsoleWrapper
     private bool _pointerHeld;
     private int _lastPointerColumn = -1;
     private int _lastPointerRow = -1;
+    private bool _rightPointerHeld;
+    private int _lastRightPointerColumn = -1;
+    private int _lastRightPointerRow = -1;
     private float _contentX = 16f;
     private float _contentY = 16f;
     private float _cellWidth = 8f;
@@ -72,6 +75,8 @@ public class RayConsoleWrapper : IConsoleWrapper
     private SelectionOverlay? _presentedSelection;
     private EditorLayerOverlay? _pendingLayers;
     private EditorLayerOverlay? _presentedLayers;
+    private EditorCanvasOverlay? _pendingCanvas;
+    private EditorCanvasOverlay? _presentedCanvas;
 
     public bool IsOutputRedirected => false;
 
@@ -298,6 +303,12 @@ public class RayConsoleWrapper : IConsoleWrapper
             _pendingLayers = overlay;
     }
 
+    public void SetEditorCanvasOverlay(EditorCanvasOverlay? overlay)
+    {
+        lock (_ioLock)
+            _pendingCanvas = overlay;
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)
@@ -313,6 +324,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         _presentedNudge = _pendingNudge;
         _presentedSelection = _pendingSelection;
         _presentedLayers = _pendingLayers;
+        _presentedCanvas = _pendingCanvas;
     }
 
     /// <summary>Last flushed screen text (ANSI), for CI snapshot dumps.</summary>
@@ -357,6 +369,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         PortraitNudge? nudge;
         SelectionOverlay? selection;
         EditorLayerOverlay? layers;
+        EditorCanvasOverlay? canvas;
         lock (_ioLock)
         {
             surface = _presented;
@@ -366,10 +379,12 @@ public class RayConsoleWrapper : IConsoleWrapper
             nudge = _presentedNudge;
             selection = _presentedSelection;
             layers = _presentedLayers;
+            canvas = _presentedCanvas;
         }
 
         float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll, scroll2, pictures, nudge);
         AnsiConsoleRenderer.DrawEditorLayerOverlay(RayMonoFont.Font, contentArea, layers);
+        AnsiConsoleRenderer.DrawEditorCanvasOverlay(RayMonoFont.Font, contentArea, canvas);
         AnsiConsoleRenderer.DrawSelectionOverlay(RayMonoFont.Font, contentArea, selection);
         if (ratio > 0f)
             Volatile.Write(ref _cellHeightToWidthRatio, ratio);
@@ -398,6 +413,8 @@ public class RayConsoleWrapper : IConsoleWrapper
             _buffer.Clear();
             _pendingPictures = [];
             _pendingSelection = null;
+            _pendingLayers = null;
+            _pendingCanvas = null;
             value = string.Concat(value.AsSpan(0, idx), value.AsSpan(idx + HomeClearSequence.Length));
             if (value.Length == 0)
                 return;
@@ -546,10 +563,24 @@ public class RayConsoleWrapper : IConsoleWrapper
 
     private void EnqueuePointerInput()
     {
-        bool pressed = Raylib.IsMouseButtonPressed(MouseButton.MOUSE_BUTTON_LEFT);
-        bool held = Raylib.IsMouseButtonDown(MouseButton.MOUSE_BUTTON_LEFT);
+        EnqueuePointerButton(MouseButton.MOUSE_BUTTON_LEFT, right: false);
+        EnqueuePointerButton(MouseButton.MOUSE_BUTTON_RIGHT, right: true);
+    }
+
+    private void EnqueuePointerButton(MouseButton button, bool right)
+    {
+        bool pressed = Raylib.IsMouseButtonPressed(button);
+        bool held = Raylib.IsMouseButtonDown(button);
         if (!held)
         {
+            if (right)
+            {
+                _rightPointerHeld = false;
+                _lastRightPointerColumn = -1;
+                _lastRightPointerRow = -1;
+                return;
+            }
+
             _pointerHeld = false;
             _lastPointerColumn = -1;
             _lastPointerRow = -1;
@@ -577,16 +608,29 @@ public class RayConsoleWrapper : IConsoleWrapper
         if (column < 0 || row < 0)
             return;
 
-        if (!pressed && column == _lastPointerColumn && row == _lastPointerRow)
+        int lastColumn = right ? _lastRightPointerColumn : _lastPointerColumn;
+        int lastRow = right ? _lastRightPointerRow : _lastPointerRow;
+        bool heldFlag = right ? _rightPointerHeld : _pointerHeld;
+        if (!pressed && column == lastColumn && row == lastRow)
             return;
 
-        bool dragging = _pointerHeld && !pressed;
-        _pointerHeld = true;
-        _lastPointerColumn = column;
-        _lastPointerRow = row;
+        bool dragging = heldFlag && !pressed;
+        if (right)
+        {
+            _rightPointerHeld = true;
+            _lastRightPointerColumn = column;
+            _lastRightPointerRow = row;
+        }
+        else
+        {
+            _pointerHeld = true;
+            _lastPointerColumn = column;
+            _lastPointerRow = row;
+        }
+
         lock (_keyLock)
         {
-            _clicks.Enqueue(new PointerCell { Column = column, Row = row, Dragging = dragging });
+            _clicks.Enqueue(new PointerCell { Column = column, Row = row, Dragging = dragging, Right = right });
             Monitor.PulseAll(_keyLock);
         }
     }

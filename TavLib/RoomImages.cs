@@ -28,8 +28,7 @@ public static class RoomImages
         {
             if (line.Contains(AdventureLayout.RoomLayerMark, StringComparison.Ordinal))
             {
-                if (current.Count > 0)
-                    layers.Add(current.ToArray());
+                layers.Add(current.ToArray());
                 current.Clear();
                 continue;
             }
@@ -37,7 +36,7 @@ public static class RoomImages
             current.Add(line);
         }
 
-        if (current.Count > 0)
+        if (current.Count > 0 || layers.Count > 0)
             layers.Add(current.ToArray());
 
         return layers.ToArray();

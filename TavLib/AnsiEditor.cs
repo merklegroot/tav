@@ -17,6 +17,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const string DropperLabel = "drop";
     private const int SelectLeft = 34;
     private const string SelectLabel = "select";
+    private const int AddLeft = 42;
+    private const string AddLabel = "add";
+    private const int DelLeft = 47;
+    private const string DelLabel = "del";
+    private const int FillLeft = 52;
+    private const string FillLabel = "fill";
     private const int ChartTop = 3;
     private const int ChartGlyphLeft = 3;
     private const int ArrowRepeatDelayMs = 320;
@@ -24,10 +30,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const char EraserStamp = '\u0001';
     private const char DropperStamp = '\u0002';
     private const char SelectStamp = '\u0003';
+    private const char FillStamp = '\u0004';
     private const string EraserLabel = "erase";
 
     private readonly AnsiSource _source = new();
     private AnsiClip? _clip;
+    private char? _fillGlyph;
 
     public void Run()
     {
@@ -159,10 +167,83 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 bool handledPointer = false;
                 while (console.TryReadPointer() is PointerCell hit)
                 {
+                    if (hit.Right)
+                    {
+                        ErasePointer(document, picture, hit, scrollX, scrollY, undo, redo, ref cursorX, ref cursorY, ref painting, ref dirty, clipState);
+                        handledPointer = true;
+                        continue;
+                    }
+
                     if (!hit.Dragging && TryPickChart(hit.Column, hit.Row))
                     {
                         if (PickCp437(stamp) is char chartGlyph)
+                        {
                             stamp = chartGlyph;
+                            _fillGlyph = chartGlyph;
+                        }
+                        handledPointer = true;
+                        continue;
+                    }
+
+                    if (!hit.Dragging && TryPickLayer(relativePath, document, dirty, layerIndex, hit.Column, hit.Row, out int pickedLayer))
+                    {
+                        if (pickedLayer != layerIndex)
+                        {
+                            layerIndex = pickedLayer;
+                            clipState.Selection = null;
+                            status = LayerLabel(document, layerIndex);
+                        }
+
+                        handledPointer = true;
+                        continue;
+                    }
+
+                    if (!hit.Dragging && status.Length == 0 && TryPickHelp(document, hit.Column, hit.Row, out HelpAction helpAction))
+                    {
+                        ApplyHelpAction(
+                            relativePath,
+                            document,
+                            picture,
+                            helpAction,
+                            undo,
+                            redo,
+                            ref layerIndex,
+                            ref cursorX,
+                            ref cursorY,
+                            ref palette,
+                            ref sampled,
+                            ref stamp,
+                            ref dirty,
+                            ref status,
+                            ref savedText,
+                            clipState);
+                        handledPointer = true;
+                        continue;
+                    }
+
+                    if (!hit.Dragging && hit.Row == AdventureLayout.ScreenRows - 1)
+                    {
+                        ApplyEditorKey(
+                            relativePath,
+                            document,
+                            picture,
+                            new ConsoleKeyInfo('\0', ConsoleKey.Escape, false, false, false),
+                            undo,
+                            redo,
+                            ref layerIndex,
+                            ref cursorX,
+                            ref cursorY,
+                            ref palette,
+                            ref sampled,
+                            ref stamp,
+                            ref dirty,
+                            ref status,
+                            ref savedText,
+                            clipState,
+                            out bool leaveFromEscClick);
+                        if (leaveFromEscClick)
+                            return;
+
                         handledPointer = true;
                         continue;
                     }
@@ -175,6 +256,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                         scrollY,
                         undo,
                         redo,
+                        ref layerIndex,
                         ref cursorX,
                         ref cursorY,
                         ref palette,
@@ -182,6 +264,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                         ref stamp,
                         ref painting,
                         ref dirty,
+                        ref status,
                         clipState);
                     handledPointer = true;
                 }
@@ -338,6 +421,18 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
+        if (TryAddLayer(key, out bool deeper))
+        {
+            AddLayer(document, undo, redo, deeper, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
+        if (IsDeleteLayer(key))
+        {
+            DeleteLayer(document, undo, redo, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
         if (key.Key == ConsoleKey.Tab)
         {
             sampled = null;
@@ -356,7 +451,10 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 't')
         {
             if (PickCp437(stamp) is char chartGlyph)
+            {
                 stamp = chartGlyph;
+                _fillGlyph = chartGlyph;
+            }
             return;
         }
 
@@ -456,6 +554,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         Remember(undo, redo, document);
         Paint(picture, cursorX, cursorY, glyph, CurrentInk(palette, sampled));
         stamp = null;
+        _fillGlyph = glyph;
         clipState.Selection = null;
         dirty = true;
         if (cursorX + 1 >= picture.Width)
@@ -471,6 +570,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         int scrollY,
         List<AnsiPicture> undo,
         List<AnsiPicture> redo,
+        ref int layerIndex,
         ref int cursorX,
         ref int cursorY,
         ref int palette,
@@ -478,6 +578,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         ref char? stamp,
         ref bool painting,
         ref bool dirty,
+        ref string status,
         EditorClipState clipState)
     {
         if (!hit.Dragging)
@@ -507,9 +608,29 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
+        if (!hit.Dragging && TryPickAdd(hit.Column, hit.Row))
+        {
+            AddLayer(document, undo, redo, deeper: true, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
+        if (!hit.Dragging && TryPickDel(hit.Column, hit.Row))
+        {
+            DeleteLayer(document, undo, redo, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
+        if (!hit.Dragging && TryPickFill(hit.Column, hit.Row))
+        {
+            stamp = FillStamp;
+            clipState.Selection = null;
+            return;
+        }
+
         if (!hit.Dragging && TryPickGlyph(hit.Column, hit.Row, out char glyph))
         {
             stamp = glyph;
+            _fillGlyph = glyph;
             clipState.Selection = null;
             return;
         }
@@ -536,10 +657,11 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         bool erasing = stamp == EraserStamp;
         bool dropping = stamp == DropperStamp;
         bool selecting = stamp == SelectStamp;
+        bool filling = stamp == FillStamp;
         bool canMove = clipState.Selection is AnsiSelection existing
             && existing.Contains(canvasX, canvasY)
             && (selecting || stamp is null);
-        if (!erasing && !dropping && (canvasX >= picture.Width || canvasY >= picture.Height))
+        if (!erasing && !dropping && !filling && (canvasX >= picture.Width || canvasY >= picture.Height))
             picture.EnsureSize(Math.Max(picture.Width, canvasX + 1), Math.Max(picture.Height, canvasY + 1));
 
         if (canMove || selecting || clipState.Moving)
@@ -564,6 +686,35 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (!hit.Dragging)
             clipState.Selection = null;
 
+        if (filling)
+        {
+            if (hit.Dragging)
+                return;
+            if (canvasX >= picture.Width || canvasY >= picture.Height)
+                return;
+
+            AnsiSwatch ink = CurrentInk(palette, sampled);
+            bool recolorOnly = _fillGlyph is null;
+            char fillGlyph = _fillGlyph ?? picture.Rows[canvasY][canvasX].Glyph;
+            AnsiPicture before = document.Clone();
+            if (!picture.FloodFill(canvasX, canvasY, fillGlyph, ink.ColorCode, ink.Color256, ink.Dim, recolorOnly))
+            {
+                cursorX = canvasX;
+                cursorY = canvasY;
+                return;
+            }
+
+            undo.Add(before);
+            if (undo.Count > 100)
+                undo.RemoveAt(0);
+            redo.Clear();
+            cursorX = canvasX;
+            cursorY = canvasY;
+            dirty = true;
+            status = "Filled";
+            return;
+        }
+
         if (dropping)
         {
             if (canvasX >= picture.Width || canvasY >= picture.Height)
@@ -584,28 +735,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         if (erasing)
         {
-            if (canvasX >= picture.Width || canvasY >= picture.Height)
-            {
-                cursorX = Math.Min(canvasX, picture.Width - 1);
-                cursorY = Math.Min(canvasY, picture.Height - 1);
-                return;
-            }
-
-            if (!hit.Dragging)
-            {
-                Remember(undo, redo, document);
-                ClearCell(picture, canvasX, canvasY);
-                cursorX = canvasX;
-                cursorY = canvasY;
-                painting = true;
-                dirty = true;
-                return;
-            }
-
-            EraseLine(picture, cursorX, cursorY, canvasX, canvasY);
-            cursorX = canvasX;
-            cursorY = canvasY;
-            dirty = true;
+            EraseAt(document, picture, hit, canvasX, canvasY, undo, redo, ref cursorX, ref cursorY, ref painting, ref dirty);
             return;
         }
 
@@ -670,6 +800,78 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 y += sy;
             }
         }
+    }
+
+    private static void ErasePointer(
+        AnsiPicture document,
+        AnsiPicture picture,
+        PointerCell hit,
+        int scrollX,
+        int scrollY,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int cursorX,
+        ref int cursorY,
+        ref bool painting,
+        ref bool dirty,
+        EditorClipState clipState)
+    {
+        if (!hit.Dragging)
+        {
+            painting = false;
+            clipState.Selection = null;
+        }
+
+        if (hit.Dragging && !painting)
+            return;
+
+        int canvasX = hit.Column - CanvasLeft + scrollX;
+        int canvasY = hit.Row - CanvasTop + scrollY;
+        if (hit.Row < CanvasTop || hit.Row >= CanvasTop + CanvasRows)
+            return;
+        if (hit.Column < CanvasLeft || hit.Column >= CanvasLeft + CanvasColumns)
+            return;
+        if (canvasY < 0 || canvasX < 0)
+            return;
+
+        EraseAt(document, picture, hit, canvasX, canvasY, undo, redo, ref cursorX, ref cursorY, ref painting, ref dirty);
+    }
+
+    private static void EraseAt(
+        AnsiPicture document,
+        AnsiPicture picture,
+        PointerCell hit,
+        int canvasX,
+        int canvasY,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int cursorX,
+        ref int cursorY,
+        ref bool painting,
+        ref bool dirty)
+    {
+        if (canvasX >= picture.Width || canvasY >= picture.Height)
+        {
+            cursorX = Math.Min(canvasX, picture.Width - 1);
+            cursorY = Math.Min(canvasY, picture.Height - 1);
+            return;
+        }
+
+        if (!hit.Dragging)
+        {
+            Remember(undo, redo, document);
+            ClearCell(picture, canvasX, canvasY);
+            cursorX = canvasX;
+            cursorY = canvasY;
+            painting = true;
+            dirty = true;
+            return;
+        }
+
+        EraseLine(picture, cursorX, cursorY, canvasX, canvasY);
+        cursorX = canvasX;
+        cursorY = canvasY;
+        dirty = true;
     }
 
     private static void EraseLine(AnsiPicture picture, int x0, int y0, int x1, int y1)
@@ -846,11 +1048,11 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 ? "  dropper"
                 : stamp == SelectStamp
                     ? "  select"
-                    : stamp is char chosen ? "  stamp " + chosen : "";
+                    : stamp == FillStamp
+                        ? "  fill"
+                        : stamp is char chosen ? "  stamp " + chosen : "";
         string selectText = selection is null ? "" : $"  {selection.Width}x{selection.Height}";
-        string help = document.LayerCount > 1
-            ? "PgUp/] deeper  PgDn/[ shallower  Ctrl+C/V  Ctrl+Z/Y  Ctrl+S"
-            : "Ctrl+C/V  Ctrl+Z/Y  erase/drop/select  Ctrl+S save";
+        string help = HelpText(document);
         buffer.DrawText(
             0,
             AdventureLayout.ScreenRows - 3,
@@ -862,7 +1064,14 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         buffer.DrawText(0, AdventureLayout.ScreenRows - 1, terminal.EscBackHint());
         buffer.RenderToConsole(
             selection: VisibleSelection(selection, scrollX, scrollY),
-            layers: VisibleLayers(document, layerIndex, scrollX, scrollY, cursorX, cursorY, picture));
+            layers: VisibleLayers(document, layerIndex, scrollX, scrollY, cursorX, cursorY, picture),
+            canvas: new EditorCanvasOverlay
+            {
+                Column = CanvasLeft,
+                Row = CanvasTop,
+                Width = CanvasColumns,
+                Height = CanvasRows,
+            });
     }
 
     private static EditorLayerOverlay? VisibleLayers(
@@ -923,6 +1132,10 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         buffer.DrawText(DropperLeft, CharRow + GlyphRows.Length - 1, dropper);
         string select = stamp == SelectStamp ? terminal.Accent(SelectLabel) : terminal.Muted(SelectLabel);
         buffer.DrawText(SelectLeft, CharRow + GlyphRows.Length - 1, select);
+        buffer.DrawText(AddLeft, CharRow + GlyphRows.Length - 1, terminal.Muted(AddLabel));
+        buffer.DrawText(DelLeft, CharRow + GlyphRows.Length - 1, terminal.Muted(DelLabel));
+        string fill = stamp == FillStamp ? terminal.Accent(FillLabel) : terminal.Muted(FillLabel);
+        buffer.DrawText(FillLeft, CharRow + GlyphRows.Length - 1, fill);
     }
 
     private static SelectionOverlay? VisibleSelection(AnsiSelection? selection, int scrollX, int scrollY)
@@ -961,7 +1174,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 while (console.TryReadPointer() is PointerCell hit)
                 {
                     handledPointer = true;
-                    if (hit.Dragging || !TryPickCp437(hit.Column, hit.Row, out int code))
+                    if (hit.Right || hit.Dragging || !TryPickCp437(hit.Column, hit.Row, out int code))
                         continue;
 
                     return Cp437.Glyph(code);
@@ -1037,7 +1250,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
     private static int IndexOfCp437(char? stamp)
     {
-        if (stamp is not char glyph || glyph == EraserStamp || glyph == DropperStamp || glyph == SelectStamp)
+        if (stamp is not char glyph || glyph == EraserStamp || glyph == DropperStamp || glyph == SelectStamp || glyph == FillStamp)
             return 0;
 
         for (int code = 0; code < 256; code++)
@@ -1070,7 +1283,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     {
         for (int i = 0; i < Palette.Length; i++)
         {
-            var cell = new AnsiCell { Glyph = '█', ColorCode = Palette[i].ColorCode, Dim = Palette[i].Dim };
+            var cell = new AnsiCell { Glyph = '█', ColorCode = Palette[i].ColorCode, Color256 = Palette[i].Color256, Dim = Palette[i].Dim };
             string open = cell.OpenAnsi();
             string block = !terminal.UseAnsi
                 ? "##"
@@ -1088,7 +1301,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
     private string PaintSample(AnsiSwatch swatch)
     {
-        var cell = new AnsiCell { Glyph = '#', ColorCode = swatch.ColorCode, Dim = swatch.Dim };
+        var cell = new AnsiCell { Glyph = '#', ColorCode = swatch.ColorCode, Color256 = swatch.Color256, Dim = swatch.Dim };
         string open = cell.OpenAnsi();
         if (!terminal.UseAnsi || open.Length == 0)
             return "#";
@@ -1116,6 +1329,32 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         while (true)
         {
+            if (console.SupportsPointer)
+            {
+                console.WaitForInput();
+                while (console.TryReadPointer() is PointerCell hit)
+                {
+                    if (hit.Right || hit.Dragging)
+                        continue;
+                    if (hit.Row == 4)
+                        return 's';
+                    if (hit.Row == 5)
+                        return 'd';
+                    if (hit.Row == AdventureLayout.ScreenRows - 1)
+                        return '\0';
+                }
+
+                if (!console.TryReadKey(out ConsoleKeyInfo pointerKey))
+                    continue;
+
+                if (pointerKey.Key == ConsoleKey.Escape)
+                    return '\0';
+                char pointerChoice = char.ToLowerInvariant(pointerKey.KeyChar);
+                if (pointerChoice is 'd' or 's')
+                    return pointerChoice;
+                continue;
+            }
+
             ConsoleKeyInfo key = ReadKey();
             if (key.Key == ConsoleKey.Escape)
                 return '\0';
@@ -1141,16 +1380,32 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return FileListChoice.Stay(selected);
         }
 
-        if (!console.SupportsHeldDirection)
+        if (!console.SupportsHeldDirection && !console.SupportsPointer)
             return FileListChoiceFromKey(count, selected, ReadKey());
 
         while (true)
         {
+            if (console.SupportsPointer && console.TryReadPointer() is PointerCell hit && !hit.Right && !hit.Dragging)
+            {
+                if (hit.Row == AdventureLayout.ScreenRows - 1)
+                    return FileListChoice.Back();
+
+                int index = hit.Row - 4;
+                if (index >= 0 && index < count && index < 16)
+                    return FileListChoice.Pick(index);
+            }
+
             if (console.TryReadKey(out ConsoleKeyInfo key))
             {
                 repeat.Direction = ArrowDirection(key);
                 repeat.NextAtMs = repeat.Clock.ElapsedMilliseconds + ArrowRepeatDelayMs;
                 return FileListChoiceFromKey(count, selected, key);
+            }
+
+            if (!console.SupportsHeldDirection)
+            {
+                console.WaitForInput();
+                continue;
             }
 
             int held = console.HeldVerticalArrow();
@@ -1231,11 +1486,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
     private static void EnsureEditorSize(AnsiPicture document)
     {
-        for (int i = 0; i < document.LayerCount; i++)
-        {
-            AnsiPicture layer = document.LayerAt(i);
-            layer.EnsureSize(Math.Max(8, layer.Width), Math.Max(4, layer.Height));
-        }
+        document.MatchLayerSizes(8, 4);
     }
 
     private static string LayerLabel(AnsiPicture document, int layerIndex)
@@ -1253,12 +1504,45 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     {
         var parts = new List<string>();
         for (int i = 0; i < document.LayerCount; i++)
-        {
-            string name = i == 0 ? "far" : i == document.LayerCount - 1 ? "near" : (i + 1).ToString();
-            parts.Add(i == layerIndex ? "[" + name + "]" : name);
-        }
+            parts.Add(LayerStripName(document, layerIndex, i));
 
         return LayerLabel(document, layerIndex) + "  " + string.Join(" ", parts);
+    }
+
+    private static string LayerStripName(AnsiPicture document, int layerIndex, int index)
+    {
+        string name = index == 0 ? "far" : index == document.LayerCount - 1 ? "near" : (index + 1).ToString();
+        return index == layerIndex ? "[" + name + "]" : name;
+    }
+
+    private static bool TryPickLayer(
+        string relativePath,
+        AnsiPicture document,
+        bool dirty,
+        int layerIndex,
+        int column,
+        int row,
+        out int layer)
+    {
+        layer = -1;
+        if (row != 0 || document.LayerCount < 2)
+            return false;
+
+        int start = "== ANSI ==".Length + 2 + relativePath.Length + (dirty ? 2 : 0) + 2;
+        start += LayerLabel(document, layerIndex).Length + 2;
+        for (int i = 0; i < document.LayerCount; i++)
+        {
+            string name = LayerStripName(document, layerIndex, i);
+            if (column >= start && column < start + name.Length)
+            {
+                layer = i;
+                return true;
+            }
+
+            start += name.Length + 1;
+        }
+
+        return false;
     }
 
     private static bool TryLayerStep(ConsoleKeyInfo key, out int step)
@@ -1333,6 +1617,229 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         row == CharRow + GlyphRows.Length - 1
         && column >= SelectLeft
         && column < SelectLeft + SelectLabel.Length;
+
+    private static bool TryPickAdd(int column, int row) =>
+        row == CharRow + GlyphRows.Length - 1
+        && column >= AddLeft
+        && column < AddLeft + AddLabel.Length + 1;
+
+    private static bool TryPickDel(int column, int row) =>
+        row == CharRow + GlyphRows.Length - 1
+        && column >= DelLeft
+        && column < DelLeft + DelLabel.Length + 1;
+
+    private static bool TryPickFill(int column, int row) =>
+        row == CharRow + GlyphRows.Length - 1
+        && column >= FillLeft
+        && column < FillLeft + FillLabel.Length + 1;
+
+    private static string HelpText(AnsiPicture document) =>
+        document.LayerCount > 1
+            ? "}{ add  ^Del del  ]/[ layer  Ctrl+Z/Y  Ctrl+S"
+            : "} deeper  { shallower  add a layer  Ctrl+S save";
+
+    private static bool TryPickHelp(AnsiPicture document, int column, int row, out HelpAction action)
+    {
+        action = HelpAction.None;
+        if (row != AdventureLayout.ScreenRows - 2)
+            return false;
+
+        string help = HelpText(document);
+        if (HitsHelp(help, column, "del") || HitsHelp(help, column, "^Del"))
+        {
+            action = HelpAction.Delete;
+            return true;
+        }
+
+        if (HitsHelp(help, column, "add") || HitsHelp(help, column, "}{") || HitsHelp(help, column, "} deeper"))
+        {
+            action = HelpAction.AddDeeper;
+            return true;
+        }
+
+        if (HitsHelp(help, column, "{ shallower"))
+        {
+            action = HelpAction.AddShallower;
+            return true;
+        }
+
+        if (HitsHelp(help, column, "]"))
+        {
+            action = HelpAction.Deeper;
+            return true;
+        }
+
+        if (HitsHelp(help, column, "["))
+        {
+            action = HelpAction.Shallower;
+            return true;
+        }
+
+        if (HitsHelp(help, column, "Ctrl+S"))
+        {
+            action = HelpAction.Save;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HitsHelp(string help, int column, string token)
+    {
+        int start = help.IndexOf(token, StringComparison.Ordinal);
+        return start >= 0 && column >= start && column < start + token.Length;
+    }
+
+    private void ApplyHelpAction(
+        string relativePath,
+        AnsiPicture document,
+        AnsiPicture picture,
+        HelpAction action,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int layerIndex,
+        ref int cursorX,
+        ref int cursorY,
+        ref int palette,
+        ref AnsiSwatch? sampled,
+        ref char? stamp,
+        ref bool dirty,
+        ref string status,
+        ref string savedText,
+        EditorClipState clipState)
+    {
+        if (action == HelpAction.Delete)
+        {
+            DeleteLayer(document, undo, redo, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
+        if (action == HelpAction.AddDeeper)
+        {
+            AddLayer(document, undo, redo, deeper: true, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
+        if (action == HelpAction.AddShallower)
+        {
+            AddLayer(document, undo, redo, deeper: false, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
+        if (action == HelpAction.Deeper || action == HelpAction.Shallower)
+        {
+            if (document.LayerCount <= 1)
+                return;
+
+            int step = action == HelpAction.Deeper ? -1 : 1;
+            int next = Math.Clamp(layerIndex + step, 0, document.LayerCount - 1);
+            if (next == layerIndex)
+                return;
+
+            layerIndex = next;
+            clipState.Selection = null;
+            status = LayerLabel(document, layerIndex);
+            return;
+        }
+
+        if (action == HelpAction.Save)
+        {
+            ApplyEditorKey(
+                relativePath,
+                document,
+                picture,
+                new ConsoleKeyInfo('s', ConsoleKey.S, false, false, true),
+                undo,
+                redo,
+                ref layerIndex,
+                ref cursorX,
+                ref cursorY,
+                ref palette,
+                ref sampled,
+                ref stamp,
+                ref dirty,
+                ref status,
+                ref savedText,
+                clipState,
+                out _);
+        }
+    }
+
+    private static bool TryAddLayer(ConsoleKeyInfo key, out bool deeper)
+    {
+        deeper = false;
+        if (key.KeyChar == '}')
+        {
+            deeper = true;
+            return true;
+        }
+
+        if (key.KeyChar == '{')
+            return true;
+
+        return false;
+    }
+
+    private static bool IsDeleteLayer(ConsoleKeyInfo key) =>
+        key.Modifiers.HasFlag(ConsoleModifiers.Control)
+        && key.Key is ConsoleKey.Delete or ConsoleKey.Backspace;
+
+    private static void AddLayer(
+        AnsiPicture document,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        bool deeper,
+        ref int layerIndex,
+        ref int cursorX,
+        ref int cursorY,
+        ref bool dirty,
+        ref string status,
+        EditorClipState clipState)
+    {
+        Remember(undo, redo, document);
+        int insertAt = deeper ? layerIndex : layerIndex + 1;
+        layerIndex = document.InsertBlankLayer(insertAt);
+        document.MatchLayerSizes(8, 4);
+        AnsiPicture picture = document.LayerAt(layerIndex);
+        cursorX = Math.Clamp(cursorX, 0, picture.Width - 1);
+        cursorY = Math.Clamp(cursorY, 0, picture.Height - 1);
+        clipState.Selection = null;
+        dirty = true;
+        status = deeper ? "Added deeper layer" : "Added shallower layer";
+    }
+
+    private static void DeleteLayer(
+        AnsiPicture document,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int layerIndex,
+        ref int cursorX,
+        ref int cursorY,
+        ref bool dirty,
+        ref string status,
+        EditorClipState clipState)
+    {
+        if (document.LayerCount <= 1)
+        {
+            Remember(undo, redo, document);
+            document.LayerAt(layerIndex).Clear();
+            clipState.Selection = null;
+            dirty = true;
+            status = "Cleared layer";
+            return;
+        }
+
+        Remember(undo, redo, document);
+        document.TryDeleteLayer(layerIndex);
+        layerIndex = Math.Clamp(layerIndex, 0, document.LayerCount - 1);
+        document.MatchLayerSizes(8, 4);
+        AnsiPicture picture = document.LayerAt(layerIndex);
+        cursorX = Math.Clamp(cursorX, 0, picture.Width - 1);
+        cursorY = Math.Clamp(cursorY, 0, picture.Height - 1);
+        clipState.Selection = null;
+        dirty = true;
+        status = "Deleted layer";
+    }
 
     private static AnsiClip CopySelection(AnsiPicture picture, AnsiSelection? selection, int cursorX, int cursorY)
     {
@@ -1425,6 +1932,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         AnsiCell cell = picture.Rows[y][x];
         cell.Glyph = glyph;
         cell.ColorCode = swatch.ColorCode;
+        cell.Color256 = swatch.Color256;
         cell.Dim = swatch.Dim;
     }
 
@@ -1433,6 +1941,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         AnsiCell cell = picture.Rows[y][x];
         cell.Glyph = ' ';
         cell.ColorCode = 0;
+        cell.Color256 = false;
         cell.Dim = false;
     }
 
@@ -1477,6 +1986,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         {
             Name = "sampled",
             ColorCode = cell.ColorCode,
+            Color256 = cell.Color256,
             Dim = cell.Dim,
         };
     }
@@ -1485,16 +1995,16 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         sampled ?? Palette[palette];
 
     private static int PaletteMatch(AnsiCell cell) =>
-        PaletteMatch(cell.ColorCode, cell.Dim);
+        PaletteMatch(cell.ColorCode, cell.Color256, cell.Dim);
 
     private static int PaletteMatch(AnsiSwatch swatch) =>
-        PaletteMatch(swatch.ColorCode, swatch.Dim);
+        PaletteMatch(swatch.ColorCode, swatch.Color256, swatch.Dim);
 
-    private static int PaletteMatch(int colorCode, bool dim)
+    private static int PaletteMatch(int colorCode, bool color256, bool dim)
     {
         for (int i = 0; i < Palette.Length; i++)
         {
-            if (Palette[i].ColorCode == colorCode && Palette[i].Dim == dim)
+            if (Palette[i].ColorCode == colorCode && Palette[i].Color256 == color256 && Palette[i].Dim == dim)
                 return i;
         }
 
@@ -1526,6 +2036,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         new() { Name = "bright red", ColorCode = 91, Dim = false },
         new() { Name = "yellow", ColorCode = 33, Dim = false },
         new() { Name = "gold", ColorCode = 93, Dim = false },
+        new() { Name = "brown", ColorCode = 130, Color256 = true, Dim = false },
         new() { Name = "white", ColorCode = 37, Dim = false },
         new() { Name = "bright white", ColorCode = 97, Dim = false },
         new() { Name = "green", ColorCode = 32, Dim = false },
@@ -1585,6 +2096,17 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         public System.Diagnostics.Stopwatch Clock { get; } = System.Diagnostics.Stopwatch.StartNew();
     }
 
+    private enum HelpAction
+    {
+        None,
+        AddDeeper,
+        AddShallower,
+        Delete,
+        Deeper,
+        Shallower,
+        Save,
+    }
+
     private class FileListChoice
     {
         public bool Leave { get; init; }
@@ -1602,5 +2124,6 @@ public class AnsiSwatch
 {
     public string Name { get; set; } = "";
     public int ColorCode { get; set; }
+    public bool Color256 { get; set; }
     public bool Dim { get; set; }
 }

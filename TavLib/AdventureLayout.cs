@@ -2118,6 +2118,15 @@ public class SelectionOverlay
     public int Height { get; set; }
 }
 
+/// <summary>Border and cell grid around the ANSI editor drawing area. Text consoles ignore it.</summary>
+public class EditorCanvasOverlay
+{
+    public int Column { get; init; }
+    public int Row { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+}
+
 /// <summary>
 /// Onion-skin composite of an ANSI editor canvas. The active layer stays solid.
 /// Other layers stay visible and fade with distance. Text consoles ignore it.

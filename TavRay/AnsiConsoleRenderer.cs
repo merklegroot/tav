@@ -2197,6 +2197,38 @@ internal static class AnsiConsoleRenderer
         }
     }
 
+    /// <summary>Draws a border and cell grid around the ANSI editor canvas.</summary>
+    public static void DrawEditorCanvasOverlay(Font font, Rectangle contentArea, Tav.EditorCanvasOverlay? canvas)
+    {
+        if (canvas is null || canvas.Width <= 0 || canvas.Height <= 0)
+            return;
+
+        MeasureGrid(font, contentArea, out float cellWidth, out float lineHeight);
+        if (cellWidth < 1f || lineHeight < 1f)
+            return;
+
+        float left = contentArea.X + canvas.Column * cellWidth;
+        float top = contentArea.Y + canvas.Row * lineHeight;
+        float width = canvas.Width * cellWidth;
+        float height = canvas.Height * lineHeight;
+        var grid = new Color((byte)90, (byte)90, (byte)90, (byte)110);
+        var border = new Color((byte)190, (byte)190, (byte)190, (byte)230);
+
+        for (int column = 1; column < canvas.Width; column++)
+        {
+            float x = left + column * cellWidth;
+            Raylib.DrawLineEx(new Vector2(x, top), new Vector2(x, top + height), 1f, grid);
+        }
+
+        for (int row = 1; row < canvas.Height; row++)
+        {
+            float y = top + row * lineHeight;
+            Raylib.DrawLineEx(new Vector2(left, y), new Vector2(left + width, y), 1f, grid);
+        }
+
+        Raylib.DrawRectangleLinesEx(new Rectangle(left - 2f, top - 2f, width + 4f, height + 4f), 2f, border);
+    }
+
     /// <summary>Draws a translucent cell rectangle over the current frame. Glyphs underneath stay visible.</summary>
     public static void DrawSelectionOverlay(Font font, Rectangle contentArea, Tav.SelectionOverlay? selection)
     {
@@ -3478,6 +3510,10 @@ internal static class AnsiConsoleRenderer
         // Title-bar gold (38;5;220), sampled as #F9D949 from the adventure-screen shot.
         if (idx == 220)
             return new Color((byte)249, (byte)217, (byte)73, (byte)255);
+
+        // Editor brown. The 256-color cube lands on orange, so this slot is a dusty brown.
+        if (idx == 130)
+            return new Color((byte)140, (byte)92, (byte)52, (byte)255);
 
         if (idx < 16)
             return idx < 8 ? Base8(idx, false) : Base8(idx - 8, true);

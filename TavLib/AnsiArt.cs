@@ -8,30 +8,35 @@ public class AnsiCell
     /// <summary>SGR foreground, or 0 for the default color. Dim is stored separately.</summary>
     public int ColorCode { get; set; }
 
+    /// <summary>True when <see cref="ColorCode"/> is an xterm 256-color index.</summary>
+    public bool Color256 { get; set; }
+
     public bool Dim { get; set; }
 
     public AnsiCell Clone() => new()
     {
         Glyph = Glyph,
         ColorCode = ColorCode,
+        Color256 = Color256,
         Dim = Dim,
     };
 
     public bool SameStyle(AnsiCell other) =>
-        ColorCode == other.ColorCode && Dim == other.Dim;
+        ColorCode == other.ColorCode && Color256 == other.Color256 && Dim == other.Dim;
 
     public string OpenAnsi()
     {
-        if (ColorCode == 0 && !Dim)
+        if (ColorCode == 0 && !Color256 && !Dim)
             return "";
 
-        if (Dim && ColorCode == 0)
+        string color = Color256
+            ? "\x1b[38;5;" + ColorCode + "m"
+            : ColorCode == 0 ? "" : "\x1b[" + ColorCode + "m";
+        if (Dim && color.Length == 0)
             return "\x1b[2m";
-
         if (Dim)
-            return "\x1b[2m\x1b[" + ColorCode + "m";
-
-        return "\x1b[" + ColorCode + "m";
+            return "\x1b[2m" + color;
+        return color;
     }
 }
 
@@ -76,6 +81,104 @@ public class AnsiPicture
             return BehindLayers[index];
 
         return this;
+    }
+
+    /// <summary>Inserts a blank plane at <paramref name="index"/>, far to near. Returns the new plane's index.</summary>
+    public int InsertBlankLayer(int index)
+    {
+        int at = Math.Clamp(index, 0, LayerCount);
+        List<AnsiPicture> planes = SnapshotPlanes();
+        var blank = new AnsiPicture();
+        blank.EnsureSize(Math.Max(1, SharedWidth()), Math.Max(1, SharedHeight()));
+        planes.Insert(at, blank);
+        AdoptPlanes(planes);
+        return at;
+    }
+
+    /// <summary>Removes one plane. The last remaining plane stays.</summary>
+    public bool TryDeleteLayer(int index)
+    {
+        if (LayerCount <= 1 || index < 0 || index >= LayerCount)
+            return false;
+
+        List<AnsiPicture> planes = SnapshotPlanes();
+        planes.RemoveAt(index);
+        AdoptPlanes(planes);
+        return true;
+    }
+
+    /// <summary>Clears every cell on this plane back to empty space.</summary>
+    public void Clear()
+    {
+        ClearRect(0, 0, Width, Height);
+    }
+
+    /// <summary>
+    /// Flood-fills the 4-connected region that matches the seed cell.
+    /// Spaces match other spaces. Other glyphs also match color and dim.
+    /// </summary>
+    public bool FloodFill(int x, int y, char glyph, int colorCode, bool color256, bool dim, bool recolorOnly)
+    {
+        if (y < 0 || y >= Height || x < 0 || x >= Width)
+            return false;
+
+        AnsiCell seed = Rows[y][x];
+        char seedGlyph = seed.Glyph;
+        int seedColor = seed.ColorCode;
+        bool seed256 = seed.Color256;
+        bool seedDim = seed.Dim;
+        bool changed = false;
+        var visited = new bool[Height, Width];
+        var pending = new Stack<(int X, int Y)>();
+        pending.Push((x, y));
+        while (pending.Count > 0)
+        {
+            (int cx, int cy) = pending.Pop();
+            if (cy < 0 || cy >= Height || cx < 0 || cx >= Width)
+                continue;
+            if (visited[cy, cx])
+                continue;
+
+            visited[cy, cx] = true;
+            AnsiCell cell = Rows[cy][cx];
+            if (!FillMatch(cell, seedGlyph, seedColor, seed256, seedDim))
+                continue;
+
+            char nextGlyph = recolorOnly ? cell.Glyph : glyph;
+            if (cell.Glyph != nextGlyph || cell.ColorCode != colorCode || cell.Color256 != color256 || cell.Dim != dim)
+                changed = true;
+
+            cell.Glyph = nextGlyph;
+            cell.ColorCode = colorCode;
+            cell.Color256 = color256;
+            cell.Dim = dim;
+
+            pending.Push((cx + 1, cy));
+            pending.Push((cx - 1, cy));
+            pending.Push((cx, cy + 1));
+            pending.Push((cx, cy - 1));
+        }
+
+        return changed;
+    }
+
+    private static bool FillMatch(AnsiCell cell, char glyph, int colorCode, bool color256, bool dim)
+    {
+        if (cell.Glyph != glyph)
+            return false;
+        if (glyph == ' ')
+            return true;
+
+        return cell.ColorCode == colorCode && cell.Color256 == color256 && cell.Dim == dim;
+    }
+
+    /// <summary>Grows every plane to the same width and height.</summary>
+    public void MatchLayerSizes(int minWidth, int minHeight)
+    {
+        int width = Math.Max(minWidth, SharedWidth());
+        int height = Math.Max(minHeight, SharedHeight());
+        for (int i = 0; i < LayerCount; i++)
+            LayerAt(i).EnsureSize(width, height);
     }
 
     public AnsiPicture Clone()
@@ -128,17 +231,9 @@ public class AnsiPicture
             chunks[^1].Add(line);
         }
 
-        while (chunks.Count > 1 && chunks[^1].Count == 0)
-            chunks.RemoveAt(chunks.Count - 1);
-
         AnsiPicture picture = ParsePlane(chunks[^1]);
         for (int i = 0; i < chunks.Count - 1; i++)
-        {
-            if (chunks[i].Count == 0)
-                continue;
-
             picture.BehindLayers.Add(ParsePlane(chunks[i]));
-        }
 
         return picture;
     }
@@ -231,6 +326,7 @@ public class AnsiPicture
                 AnsiCell cell = Rows[row][column];
                 cell.Glyph = ' ';
                 cell.ColorCode = 0;
+                cell.Color256 = false;
                 cell.Dim = false;
             }
         }
@@ -259,6 +355,7 @@ public class AnsiPicture
                 AnsiCell dest = Rows[row][column];
                 dest.Glyph = source.Glyph;
                 dest.ColorCode = source.ColorCode;
+                dest.Color256 = source.Color256;
                 dest.Dim = source.Dim;
             }
         }
@@ -313,14 +410,72 @@ public class AnsiPicture
         var parts = new List<string>();
         foreach (AnsiPicture layer in BehindLayers)
         {
-            string text = layer.PlaneFileText().TrimEnd('\n');
-            if (text.Length > 0)
-                parts.Add(text);
+            parts.Add(SavedPlaneText(layer));
             parts.Add(AdventureLayout.RoomLayerMark);
         }
 
-        parts.Add(PlaneFileText().TrimEnd('\n'));
+        parts.Add(SavedPlaneText(this));
         return string.Join('\n', parts) + "\n";
+    }
+
+    private static string SavedPlaneText(AnsiPicture layer)
+    {
+        string text = layer.PlaneFileText().TrimEnd('\n');
+        if (text.Length == 0)
+            return " ";
+
+        return text;
+    }
+
+    private List<AnsiPicture> SnapshotPlanes()
+    {
+        var planes = new List<AnsiPicture>(LayerCount);
+        for (int i = 0; i < LayerCount; i++)
+            planes.Add(PlaneClone(LayerAt(i)));
+        return planes;
+    }
+
+    private static AnsiPicture PlaneClone(AnsiPicture plane)
+    {
+        AnsiPicture copy = plane.Clone();
+        copy.BehindLayers.Clear();
+        copy.GroundRow = -1;
+        copy.CenterColumn = -1;
+        copy.Floor = false;
+        return copy;
+    }
+
+    private void AdoptPlanes(List<AnsiPicture> planes)
+    {
+        AnsiPicture near = planes[^1];
+        Rows.Clear();
+        foreach (List<AnsiCell> row in near.Rows)
+        {
+            var cloned = new List<AnsiCell>(row.Count);
+            foreach (AnsiCell cell in row)
+                cloned.Add(cell.Clone());
+            Rows.Add(cloned);
+        }
+
+        BehindLayers.Clear();
+        for (int i = 0; i < planes.Count - 1; i++)
+            BehindLayers.Add(planes[i]);
+    }
+
+    private int SharedWidth()
+    {
+        int width = Width;
+        foreach (AnsiPicture layer in BehindLayers)
+            width = Math.Max(width, layer.Width);
+        return width;
+    }
+
+    private int SharedHeight()
+    {
+        int height = Height;
+        foreach (AnsiPicture layer in BehindLayers)
+            height = Math.Max(height, layer.Height);
+        return height;
     }
 
     private string PlaneFileText()
@@ -391,6 +546,7 @@ public class AnsiPicture
     {
         var row = new List<AnsiCell>();
         int color = 0;
+        bool color256 = false;
         bool dim = false;
         for (int i = 0; i < line.Length;)
         {
@@ -403,7 +559,7 @@ public class AnsiPicture
                 if (end >= line.Length)
                     break;
 
-                ApplySgr(line[start..end], ref color, ref dim);
+                ApplySgr(line[start..end], ref color, ref color256, ref dim);
                 i = end + 1;
                 continue;
             }
@@ -412,6 +568,7 @@ public class AnsiPicture
             {
                 Glyph = line[i],
                 ColorCode = color,
+                Color256 = color256,
                 Dim = dim,
             });
             i++;
@@ -420,23 +577,26 @@ public class AnsiPicture
         return row;
     }
 
-    private static void ApplySgr(string param, ref int color, ref bool dim)
+    private static void ApplySgr(string param, ref int color, ref bool color256, ref bool dim)
     {
         if (param.Length == 0)
         {
             color = 0;
+            color256 = false;
             dim = false;
             return;
         }
 
-        foreach (string part in param.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        string[] parts = param.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < parts.Length; i++)
         {
-            if (!int.TryParse(part, out int code))
+            if (!int.TryParse(parts[i], out int code))
                 continue;
 
             if (code == 0)
             {
                 color = 0;
+                color256 = false;
                 dim = false;
                 continue;
             }
@@ -456,11 +616,25 @@ public class AnsiPicture
             if (code == 39)
             {
                 color = 0;
+                color256 = false;
+                continue;
+            }
+
+            if (code == 38 && i + 2 < parts.Length
+                && int.TryParse(parts[i + 1], out int mode) && mode == 5
+                && int.TryParse(parts[i + 2], out int index))
+            {
+                color = Math.Clamp(index, 0, 255);
+                color256 = true;
+                i += 2;
                 continue;
             }
 
             if (code is >= 30 and <= 37 or >= 90 and <= 97)
+            {
                 color = code;
+                color256 = false;
+            }
         }
     }
 

@@ -28,9 +28,64 @@ public class AnsiArtTests
 
                 Assert.Equal(picture.Rows[y][x].Glyph, again.Rows[y][x].Glyph);
                 Assert.Equal(picture.Rows[y][x].ColorCode, again.Rows[y][x].ColorCode);
+                Assert.Equal(picture.Rows[y][x].Color256, again.Rows[y][x].Color256);
                 Assert.Equal(picture.Rows[y][x].Dim, again.Rows[y][x].Dim);
             }
         }
+    }
+
+    [Fact]
+    public void Flood_fill_recolors_a_matching_region()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "\x1b[90m██ \x1b[0m",
+            "\x1b[90m█\x1b[31m█\x1b[90m█\x1b[0m",
+            "\x1b[90m██ \x1b[0m",
+        ]);
+
+        picture.FloodFill(0, 0, '█', 130, color256: true, dim: false, recolorOnly: true);
+
+        Assert.True(picture.Rows[0][0].Color256);
+        Assert.Equal(130, picture.Rows[0][0].ColorCode);
+        Assert.Equal(130, picture.Rows[1][0].ColorCode);
+        Assert.Equal(31, picture.Rows[1][1].ColorCode);
+        Assert.Equal(' ', picture.Rows[0][2].Glyph);
+        Assert.Equal(90, picture.Rows[0][2].ColorCode);
+    }
+
+    [Fact]
+    public void Flood_fill_paints_connected_spaces()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "\x1b[90m  #\x1b[0m",
+            "\x1b[90m #\x1b[31m \x1b[0m",
+            "\x1b[90m  #\x1b[0m",
+        ]);
+
+        Assert.True(picture.FloodFill(0, 0, '░', 130, color256: true, dim: false, recolorOnly: false));
+        Assert.Equal('░', picture.Rows[0][0].Glyph);
+        Assert.Equal('░', picture.Rows[0][1].Glyph);
+        Assert.Equal('░', picture.Rows[1][0].Glyph);
+        Assert.Equal('#', picture.Rows[1][1].Glyph);
+        Assert.Equal('#', picture.Rows[0][2].Glyph);
+        Assert.Equal(' ', picture.Rows[1][2].Glyph);
+        Assert.Equal(31, picture.Rows[1][2].ColorCode);
+        Assert.False(picture.FloodFill(0, 0, '░', 130, color256: true, dim: false, recolorOnly: false));
+    }
+
+    [Fact]
+    public void Parse_keeps_256_color_brown_through_a_save()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(["\x1b[38;5;130m##\x1b[0m"]);
+        Assert.True(picture.Rows[0][0].Color256);
+        Assert.Equal(130, picture.Rows[0][0].ColorCode);
+
+        AnsiPicture again = AnsiPicture.Parse(ReadLines(picture.ToFileText()));
+        Assert.True(again.Rows[0][0].Color256);
+        Assert.Equal(130, again.Rows[0][0].ColorCode);
+        Assert.Equal('#', again.Rows[0][0].Glyph);
     }
 
     [Fact]
@@ -126,6 +181,56 @@ public class AnsiArtTests
         Assert.Equal('f', picture.LayerAt(0).Rows[0][0].Glyph);
         Assert.Equal('p', picture.LayerAt(1).Rows[0][0].Glyph);
         Assert.Equal('n', picture.LayerAt(2).Rows[0][0].Glyph);
+    }
+
+    [Fact]
+    public void Insert_and_delete_layers_keep_depth_order()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "far",
+            AdventureLayout.RoomLayerMark,
+            AdventureLayout.RoomGroundMark + "near",
+        ]);
+
+        Assert.Equal(1, picture.InsertBlankLayer(1));
+        Assert.Equal(3, picture.LayerCount);
+        Assert.Equal('f', picture.LayerAt(0).Rows[0][0].Glyph);
+        Assert.Equal(' ', picture.LayerAt(1).Rows[0][0].Glyph);
+        Assert.Equal('n', picture.LayerAt(2).Rows[0][0].Glyph);
+        Assert.Equal(0, picture.GroundRow);
+
+        Assert.Equal(0, picture.InsertBlankLayer(0));
+        Assert.Equal(4, picture.LayerCount);
+        Assert.Equal(' ', picture.LayerAt(0).Rows[0][0].Glyph);
+        Assert.Equal('f', picture.LayerAt(1).Rows[0][0].Glyph);
+
+        Assert.True(picture.TryDeleteLayer(0));
+        Assert.True(picture.TryDeleteLayer(1));
+        Assert.Equal(2, picture.LayerCount);
+        Assert.Equal('f', picture.LayerAt(0).Rows[0][0].Glyph);
+        Assert.Equal('n', picture.LayerAt(1).Rows[0][0].Glyph);
+        Assert.True(picture.TryDeleteLayer(0));
+        Assert.Equal(1, picture.LayerCount);
+        Assert.False(picture.TryDeleteLayer(0));
+        Assert.Equal('n', picture.Rows[0][0].Glyph);
+        picture.Clear();
+        Assert.Equal(' ', picture.Rows[0][0].Glyph);
+        Assert.Equal(0, picture.GroundRow);
+    }
+
+    [Fact]
+    public void Blank_layers_survive_a_save()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(["near"]);
+        picture.InsertBlankLayer(0);
+        picture.MatchLayerSizes(8, 4);
+
+        string saved = picture.ToFileText();
+        AnsiPicture again = AnsiPicture.Parse(ReadLines(saved));
+        Assert.Equal(2, again.LayerCount);
+        Assert.Equal(' ', again.LayerAt(0).Rows[0][0].Glyph);
+        Assert.Equal('n', again.LayerAt(1).Rows[0][0].Glyph);
     }
 
     [Fact]

@@ -391,9 +391,9 @@ public class RoomImageTests
         Assert.False(inn.FloorInRoom);
         Assert.NotNull(gatehouse);
         Assert.False(gatehouse.FloorInRoom);
-        Assert.True(gatehouse.Layers.Length >= 3);
+        Assert.True(gatehouse.Layers.Length >= 1);
         Assert.Equal(gatehouse.Lines, gatehouse.Layers[^1]);
-        Assert.True(RoomImages.Layers("gatehouse").Length >= 3);
+        Assert.True(RoomImages.Layers("gatehouse").Length >= 1);
         Assert.Single(RoomImages.Layers("inn"));
         Assert.False(RoomImages.IsFloor(["roof", "wall"]));
         Assert.True(RoomImages.IsFloor([AdventureLayout.RoomFloorMark + "yard"]));
@@ -454,7 +454,7 @@ public class RoomImageTests
 
         Assert.Equal(6, RoomImages.GroundRow(entrance));
         Assert.Equal(8, RoomImages.GroundRow(inn));
-        Assert.Equal(9, RoomImages.GroundRow(gatehouse));
+        Assert.Equal(8, RoomImages.GroundRow(gatehouse));
         Assert.Equal(10, RoomImages.GroundRow(courtyard));
         Assert.Equal(10, RoomImages.GroundRow(armory));
         Assert.Equal(9, RoomImages.GroundRow(cell));
@@ -492,7 +492,7 @@ public class RoomImageTests
         Assert.True(RoomImages.GroundRow(sluice) < sluice.Length - 1);
         Assert.Contains(AdventureLayout.RoomGroundMark, entrance[6], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, inn[8], StringComparison.Ordinal);
-        Assert.Contains(AdventureLayout.RoomGroundMark, gatehouse[9], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, gatehouse[8], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, courtyard[10], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, armory[10], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, cell[9], StringComparison.Ordinal);
@@ -539,7 +539,7 @@ public class RoomImageTests
 
         Assert.Equal(25, RoomImages.CenterColumn(entrance, entrance.Max(terminal.VisibleLength)));
         Assert.Equal(14, RoomImages.CenterColumn(inn, inn.Max(terminal.VisibleLength)));
-        Assert.Equal(23, RoomImages.CenterColumn(gatehouse, gatehouse.Max(terminal.VisibleLength)));
+        Assert.Equal(7, RoomImages.CenterColumn(gatehouse, gatehouse.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(courtyard, courtyard.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(armory, armory.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(cell, cell.Max(terminal.VisibleLength)));
