@@ -823,6 +823,9 @@ public static class AdventureLayout
     /// <summary>Marks a floor picture. The art lies on the tilted ground. Unmarked pictures stand as facades.</summary>
     public const string RoomFloorMark = "\x1b[229m";
 
+    /// <summary>Starts the next depth layer of a room picture. Layers run from far to near.</summary>
+    public const string RoomLayerMark = "\x1b[230m";
+
     /// <summary>
     /// The next hall glyph is two colors. The color already in effect is the end toward the first room
     /// (top of a vertical bar, left of a horizontal bar). The color that follows is the other end.
@@ -1947,8 +1950,12 @@ public static class AdventureLayout
         double offsetRows = 0,
         double opacity = 1)
     {
-        string[] art = RoomImages.Lines(room.Id);
-        if (art.Length == 0 || opacity <= 0)
+        string[][] artLayers = RoomImages.Layers(room.Id);
+        if (artLayers.Length == 0 || opacity <= 0)
+            return null;
+
+        string[] art = artLayers[^1];
+        if (art.Length == 0)
             return null;
 
         int sourceColumns = 1;
@@ -1958,6 +1965,20 @@ public static class AdventureLayout
             string line = t.UseAnsi ? art[i] : t.StripAnsi(art[i]);
             sourceColumns = Math.Max(sourceColumns, t.VisibleLength(line));
             lines[i] = t.UseAnsi ? TitleArtMark + line : line;
+        }
+
+        var layers = new string[artLayers.Length][];
+        for (int layer = 0; layer < artLayers.Length; layer++)
+        {
+            string[] src = artLayers[layer];
+            var marked = new string[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                string line = t.UseAnsi ? src[i] : t.StripAnsi(src[i]);
+                marked[i] = t.UseAnsi ? TitleArtMark + line : line;
+            }
+
+            layers[layer] = marked;
         }
 
         var titleLines = WrapText(room.Name, Math.Max(1, MainRoomOuterWidth - 2));
@@ -1990,6 +2011,7 @@ public static class AdventureLayout
             OffsetColumns = offsetColumns,
             OffsetRows = offsetRows,
             Opacity = Math.Clamp(opacity, 0, 1),
+            Layers = layers,
         };
     }
 
@@ -2069,6 +2091,9 @@ public class ScaledPicture
 
     /// <summary>1 is fully drawn. Stair travel fades the leaving and arriving pictures.</summary>
     public double Opacity { get; init; } = 1;
+
+    /// <summary>Depth planes from far to near. Empty means <see cref="Lines"/> is the only plane.</summary>
+    public string[][] Layers { get; init; } = [];
 }
 
 /// <summary>

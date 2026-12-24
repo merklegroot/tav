@@ -5,10 +5,42 @@ public static class RoomImages
 {
     public static string[] Lines(string roomId)
     {
+        string[][] layers = Layers(roomId);
+        if (layers.Length == 0)
+            return [];
+
+        return layers[^1];
+    }
+
+    /// <summary>Depth planes from far to near. A picture with no layer mark is one plane.</summary>
+    public static string[][] Layers(string roomId)
+    {
         if (string.IsNullOrWhiteSpace(roomId))
             return [];
 
-        return EmbeddedImgTxtResource.ReadLines(roomId.Trim(), "rooms").ToArray();
+        string[] lines = EmbeddedImgTxtResource.ReadLines(roomId.Trim(), "rooms").ToArray();
+        if (lines.Length == 0)
+            return [];
+
+        var layers = new List<string[]>();
+        var current = new List<string>();
+        foreach (string line in lines)
+        {
+            if (line.Contains(AdventureLayout.RoomLayerMark, StringComparison.Ordinal))
+            {
+                if (current.Count > 0)
+                    layers.Add(current.ToArray());
+                current.Clear();
+                continue;
+            }
+
+            current.Add(line);
+        }
+
+        if (current.Count > 0)
+            layers.Add(current.ToArray());
+
+        return layers.ToArray();
     }
 
     /// <summary>Row that meets the ground. An unmarked picture uses its last row.</summary>

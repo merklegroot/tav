@@ -391,6 +391,10 @@ public class RoomImageTests
         Assert.False(inn.FloorInRoom);
         Assert.NotNull(gatehouse);
         Assert.False(gatehouse.FloorInRoom);
+        Assert.True(gatehouse.Layers.Length >= 3);
+        Assert.Equal(gatehouse.Lines, gatehouse.Layers[^1]);
+        Assert.True(RoomImages.Layers("gatehouse").Length >= 3);
+        Assert.Single(RoomImages.Layers("inn"));
         Assert.False(RoomImages.IsFloor(["roof", "wall"]));
         Assert.True(RoomImages.IsFloor([AdventureLayout.RoomFloorMark + "yard"]));
 

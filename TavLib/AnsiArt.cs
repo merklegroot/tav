@@ -59,6 +59,9 @@ public class AnsiPicture
     /// <summary>True when the picture lies on the ground. False stands it as a facade.</summary>
     public bool Floor { get; set; }
 
+    /// <summary>Farther depth planes, far to near. The rows on this picture are the near plane.</summary>
+    public List<AnsiPicture> BehindLayers { get; } = [];
+
     public int Height => Rows.Count;
 
     public int Width => Rows.Count == 0 ? 0 : Rows[0].Count;
@@ -74,12 +77,16 @@ public class AnsiPicture
             copy.Rows.Add(cloned);
         }
 
+        foreach (AnsiPicture layer in BehindLayers)
+            copy.BehindLayers.Add(layer.Clone());
+
         return copy;
     }
 
     public void ReplaceWith(AnsiPicture other)
     {
         Rows.Clear();
+        BehindLayers.Clear();
         GroundRow = other.GroundRow;
         CenterColumn = other.CenterColumn;
         Floor = other.Floor;
@@ -90,9 +97,41 @@ public class AnsiPicture
                 cloned.Add(cell.Clone());
             Rows.Add(cloned);
         }
+
+        foreach (AnsiPicture layer in other.BehindLayers)
+            BehindLayers.Add(layer.Clone());
     }
 
     public static AnsiPicture Parse(IEnumerable<string> lines)
+    {
+        var chunks = new List<List<string>> { new() };
+        foreach (string line in lines)
+        {
+            if (line.Contains(AdventureLayout.RoomLayerMark, StringComparison.Ordinal))
+            {
+                chunks.Add([]);
+                continue;
+            }
+
+            chunks[^1].Add(line);
+        }
+
+        while (chunks.Count > 1 && chunks[^1].Count == 0)
+            chunks.RemoveAt(chunks.Count - 1);
+
+        AnsiPicture picture = ParsePlane(chunks[^1]);
+        for (int i = 0; i < chunks.Count - 1; i++)
+        {
+            if (chunks[i].Count == 0)
+                continue;
+
+            picture.BehindLayers.Add(ParsePlane(chunks[i]));
+        }
+
+        return picture;
+    }
+
+    private static AnsiPicture ParsePlane(IEnumerable<string> lines)
     {
         var picture = new AnsiPicture();
         int width = 1;
@@ -255,6 +294,24 @@ public class AnsiPicture
     }
 
     public string ToFileText()
+    {
+        if (BehindLayers.Count == 0)
+            return PlaneFileText();
+
+        var parts = new List<string>();
+        foreach (AnsiPicture layer in BehindLayers)
+        {
+            string text = layer.PlaneFileText().TrimEnd('\n');
+            if (text.Length > 0)
+                parts.Add(text);
+            parts.Add(AdventureLayout.RoomLayerMark);
+        }
+
+        parts.Add(PlaneFileText().TrimEnd('\n'));
+        return string.Join('\n', parts) + "\n";
+    }
+
+    private string PlaneFileText()
     {
         var lines = new List<string>();
         for (int rowIndex = 0; rowIndex < Rows.Count; rowIndex++)

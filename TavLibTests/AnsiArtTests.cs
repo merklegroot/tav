@@ -96,6 +96,35 @@ public class AnsiArtTests
     }
 
     [Fact]
+    public void Parse_keeps_depth_layers_through_a_save()
+    {
+        string[] source =
+        [
+            "far arch",
+            AdventureLayout.RoomLayerMark,
+            "portcullis",
+            AdventureLayout.RoomLayerMark,
+            AdventureLayout.RoomGroundMark + "near towers",
+        ];
+
+        AnsiPicture picture = AnsiPicture.Parse(source);
+        Assert.Equal(2, picture.BehindLayers.Count);
+        Assert.Equal('f', picture.BehindLayers[0].Rows[0][0].Glyph);
+        Assert.Equal('p', picture.BehindLayers[1].Rows[0][0].Glyph);
+        Assert.Equal('n', picture.Rows[0][0].Glyph);
+        Assert.Equal(0, picture.GroundRow);
+
+        string saved = picture.ToFileText();
+        Assert.Contains(AdventureLayout.RoomLayerMark, saved, StringComparison.Ordinal);
+        AnsiPicture again = AnsiPicture.Parse(ReadLines(saved));
+        Assert.Equal(2, again.BehindLayers.Count);
+        Assert.Equal('f', again.BehindLayers[0].Rows[0][0].Glyph);
+        Assert.Equal('p', again.BehindLayers[1].Rows[0][0].Glyph);
+        Assert.Equal('n', again.Rows[0][0].Glyph);
+        Assert.Equal(0, again.GroundRow);
+    }
+
+    [Fact]
     public void Copy_and_paste_keep_glyphs_and_colors()
     {
         AnsiPicture picture = AnsiPicture.Parse(

@@ -4010,7 +4010,15 @@ public class App(
 
         while (true)
         {
+            while (console.TryReadPointer() is not null)
+            {
+            }
+
             var key = console.ReadKey(intercept: true);
+            while (console.TryReadPointer() is not null)
+            {
+            }
+
             if (key.Key is ConsoleKey.UpArrow or ConsoleKey.DownArrow or ConsoleKey.LeftArrow or ConsoleKey.RightArrow)
                 return key;
             if (key.KeyChar != '\0' && !char.IsWhiteSpace(key.KeyChar))

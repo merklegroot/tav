@@ -113,6 +113,22 @@ internal static class AnsiConsoleRenderer
     private static bool _floorTiltReady;
     private static int _floorTiltFarLoc;
 
+    /// <summary>Yaw of a layered room picture, in radians. Mouse drag turns it.</summary>
+    private static float _pictureYaw;
+
+    /// <summary>Pitch of a layered room picture, in radians. Mouse drag turns it.</summary>
+    private static float _picturePitch;
+
+    private static bool _pictureDragging;
+    private static Vector2 _pictureDragLast;
+    private static bool _pictureOrbitHeld;
+
+    /// <summary>World depth between neighboring picture layers, in screen pixels.</summary>
+    private const float PictureLayerDepth = 64f;
+
+    /// <summary>Camera distance used when a layered picture is turned.</summary>
+    private const float PictureOrbitFocal = 520f;
+
     /// <summary>Far edge of the tilted map, as a fraction of the near edge.</summary>
     private const float MapTiltFarScale = 0.62f;
 
@@ -235,6 +251,8 @@ internal static class AnsiConsoleRenderer
     {
         if (string.IsNullOrEmpty(surface))
             return 0f;
+
+        UpdatePictureOrbit(pictures);
 
         string[] lines = surface.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         int used = lines.Length;
@@ -698,15 +716,74 @@ internal static class AnsiConsoleRenderer
                 (int)MathF.Floor(clip.Y),
                 Math.Max(1, (int)MathF.Ceiling(clip.Width)),
                 Math.Max(1, (int)MathF.Ceiling(clip.Height)));
-            for (int i = 0; i < srcRows; i++)
+            string[][] layers = picture.Layers.Length > 1 ? picture.Layers : [picture.Lines];
+            float pictureCenterX = viewLeft + screenU * viewW + (float)picture.OffsetColumns * cellWidth;
+            bool orbit = layers.Length > 1
+                && (MathF.Abs(_pictureYaw) > 0.001f || MathF.Abs(_picturePitch) > 0.001f);
+            float pivotY = originY + (groundRow + 1) * stepSettled * 0.5f;
+            for (int layer = 0; layer < layers.Length; layer++)
             {
-                DrawLine(
-                    font,
-                    picture.Lines[i],
-                    new Vector2(originX, originY + i * step),
-                    fontSize * scale,
-                    spacing * scale,
-                    clip);
+                string[] plane = layers[layer];
+                if (plane.Length == 0)
+                    continue;
+
+                bool near = layer == layers.Length - 1;
+                float depth = layers.Length == 1 ? 1f : layer / (float)(layers.Length - 1);
+                float layerScale = near ? scale : scale * (0.52f + 0.28f * depth);
+                float layerStep = lineHeight * layerScale;
+                // Layers share the near picture's grid, so a farther plane stays in the opening.
+                float layerX = near
+                    ? originX
+                    : pictureCenterX - centerCol * cellWidth * layerScale;
+                float layerY;
+                if (near)
+                    layerY = originY;
+                else
+                {
+                    float lift = (1f - depth) * lineHeight * 0.85f;
+                    layerY = groundLine - plane.Length * layerStep - lift
+                        + (float)picture.OffsetRows * lineHeight;
+                }
+
+                byte layerAlpha = _glyphAlpha;
+                if (!near)
+                    _glyphAlpha = (byte)Math.Clamp((int)MathF.Round(layerAlpha * (0.88f + 0.12f * depth)), 0, 255);
+
+                if (orbit)
+                {
+                    DrawOrbitingLayer(
+                        font,
+                        plane,
+                        layerX,
+                        layerY,
+                        layerScale,
+                        layerStep,
+                        fontSize,
+                        spacing,
+                        cellWidth,
+                        viewLeft,
+                        viewTop,
+                        viewW,
+                        viewH,
+                        pictureCenterX,
+                        pivotY,
+                        (1f - depth) * PictureLayerDepth);
+                }
+                else
+                {
+                    for (int i = 0; i < plane.Length; i++)
+                    {
+                        DrawLine(
+                            font,
+                            plane[i],
+                            new Vector2(layerX, layerY + i * layerStep),
+                            fontSize * layerScale,
+                            spacing * layerScale,
+                            clip);
+                    }
+                }
+
+                _glyphAlpha = layerAlpha;
             }
 
             DrawRoomPictureTitle(picture, font, fontSize, spacing, titleCenterX, titleTop, clip);
@@ -1686,6 +1763,213 @@ internal static class AnsiConsoleRenderer
             tint);
         Raylib.EndShaderMode();
         Raylib.SetTextureFilter(view.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+    }
+
+    /// <summary>Hold a yaw and pitch for a dump. Mouse drag takes over again after <see cref="ClearPictureOrbit"/>.</summary>
+    public static void SetPictureOrbit(float yaw, float pitch)
+    {
+        _pictureYaw = yaw;
+        _picturePitch = pitch;
+        _pictureOrbitHeld = true;
+        _pictureDragging = false;
+    }
+
+    /// <summary>Return the layered picture to the mouse.</summary>
+    public static void ClearPictureOrbit()
+    {
+        _pictureOrbitHeld = false;
+        _pictureYaw = 0f;
+        _picturePitch = 0f;
+        _pictureDragging = false;
+    }
+
+    /// <summary>Drag turns a layered room picture. Other screens leave the orbit alone until the picture is gone.</summary>
+    private static void UpdatePictureOrbit(IReadOnlyList<Tav.ScaledPicture>? pictures)
+    {
+        bool layered = false;
+        if (pictures is not null)
+        {
+            foreach (Tav.ScaledPicture picture in pictures)
+            {
+                if (picture.UprightInRoom && picture.Layers.Length > 1)
+                {
+                    layered = true;
+                    break;
+                }
+            }
+        }
+
+        if (!layered)
+        {
+            if (!_pictureOrbitHeld)
+            {
+                _pictureYaw = 0f;
+                _picturePitch = 0f;
+            }
+
+            _pictureDragging = false;
+            return;
+        }
+
+        if (_pictureOrbitHeld || !Raylib.IsWindowReady())
+            return;
+
+        bool down = Raylib.IsMouseButtonDown(MouseButton.MOUSE_BUTTON_LEFT);
+        Vector2 mouse = Raylib.GetMousePosition();
+        if (!down)
+        {
+            _pictureDragging = false;
+            return;
+        }
+
+        if (!_pictureDragging)
+        {
+            if (!Raylib.IsMouseButtonPressed(MouseButton.MOUSE_BUTTON_LEFT))
+                return;
+
+            _pictureDragging = true;
+            _pictureDragLast = mouse;
+            return;
+        }
+
+        float dx = mouse.X - _pictureDragLast.X;
+        float dy = mouse.Y - _pictureDragLast.Y;
+        _pictureDragLast = mouse;
+        _pictureYaw = Math.Clamp(_pictureYaw + dx * 0.008f, -1.25f, 1.25f);
+        _picturePitch = Math.Clamp(_picturePitch + dy * 0.006f, -0.45f, 0.45f);
+    }
+
+    /// <summary>Rasterize one depth plane, then draw it as a turned card.</summary>
+    private static void DrawOrbitingLayer(
+        Font font,
+        string[] plane,
+        float layerX,
+        float layerY,
+        float layerScale,
+        float layerStep,
+        float fontSize,
+        float spacing,
+        float cellWidth,
+        float viewLeft,
+        float viewTop,
+        float viewW,
+        float viewH,
+        float pivotX,
+        float pivotY,
+        float depthZ)
+    {
+        int layerCols = 1;
+        foreach (string line in plane)
+            layerCols = Math.Max(layerCols, VisibleAnsiText(line).Length);
+
+        float layerW = layerCols * cellWidth * layerScale;
+        float layerH = plane.Length * layerStep;
+        if (layerW < 1f || layerH < 1f || viewW < 1f || viewH < 1f)
+            return;
+
+        int raster = MapTiltRaster;
+        int tw = Math.Max(1, (int)MathF.Ceiling(viewW) * raster);
+        int th = Math.Max(1, (int)MathF.Ceiling(viewH) * raster);
+        FramebufferState caller = FramebufferState.Save();
+        Rlgl.DrawRenderBatchActive();
+        RenderTexture2D target = FloorPictureTarget(tw, th);
+        caller.Restore();
+        if (!Raylib.IsRenderTextureReady(target))
+            return;
+
+        FramebufferState previous = FramebufferState.Save();
+        Raylib.BeginTextureMode(target);
+        Raylib.ClearBackground(new Color((byte)0, (byte)0, (byte)0, (byte)0));
+        var texClip = new Rectangle(0, 0, tw, th);
+        for (int i = 0; i < plane.Length; i++)
+        {
+            DrawLine(
+                font,
+                plane[i],
+                new Vector2((layerX - viewLeft) * raster, (layerY - viewTop) * raster + i * layerStep * raster),
+                fontSize * layerScale * raster,
+                spacing * layerScale * raster,
+                texClip);
+        }
+
+        Raylib.EndTextureMode();
+        previous.Restore();
+
+        Vector2 topLeft = ProjectOrbitPoint(layerX, layerY, depthZ, pivotX, pivotY);
+        Vector2 topRight = ProjectOrbitPoint(layerX + layerW, layerY, depthZ, pivotX, pivotY);
+        Vector2 bottomRight = ProjectOrbitPoint(layerX + layerW, layerY + layerH, depthZ, pivotX, pivotY);
+        Vector2 bottomLeft = ProjectOrbitPoint(layerX, layerY + layerH, depthZ, pivotX, pivotY);
+
+        float texW = Math.Max(1f, target.Texture.Width);
+        float texH = Math.Max(1f, target.Texture.Height);
+        float u0 = Math.Clamp((layerX - viewLeft) * raster / texW, 0f, 1f);
+        float u1 = Math.Clamp((layerX + layerW - viewLeft) * raster / texW, 0f, 1f);
+        float vTop = Math.Clamp((layerY - viewTop) * raster / texH, 0f, 1f);
+        float vBottom = Math.Clamp((layerY + layerH - viewTop) * raster / texH, 0f, 1f);
+        // Render textures are stored bottom-up.
+        float tvTop = 1f - vTop;
+        float tvBottom = 1f - vBottom;
+
+        Raylib.SetTextureFilter(target.Texture, TextureFilter.TEXTURE_FILTER_BILINEAR);
+        DrawTexturedQuad(
+            target.Texture,
+            topLeft,
+            topRight,
+            bottomRight,
+            bottomLeft,
+            u0,
+            u1,
+            tvTop,
+            tvBottom,
+            _glyphAlpha);
+        Raylib.SetTextureFilter(target.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+    }
+
+    /// <summary>Turn a rest-pose point around the picture pivot. Rest yaw and pitch leave the point still.</summary>
+    private static Vector2 ProjectOrbitPoint(float x, float y, float z, float pivotX, float pivotY)
+    {
+        float lx = x - pivotX;
+        float ly = y - pivotY;
+        float cosY = MathF.Cos(_pictureYaw);
+        float sinY = MathF.Sin(_pictureYaw);
+        float x1 = lx * cosY + z * sinY;
+        float z1 = -lx * sinY + z * cosY;
+        float cosP = MathF.Cos(_picturePitch);
+        float sinP = MathF.Sin(_picturePitch);
+        float y2 = ly * cosP - z1 * sinP;
+        float z2 = ly * sinP + z1 * cosP;
+        float rest = PictureOrbitFocal / (PictureOrbitFocal + z);
+        float persp = PictureOrbitFocal / MathF.Max(8f, PictureOrbitFocal + z2);
+        float rel = persp / rest;
+        return new Vector2(pivotX + x1 * rel, pivotY + y2 * rel);
+    }
+
+    private static void DrawTexturedQuad(
+        Texture2D texture,
+        Vector2 topLeft,
+        Vector2 topRight,
+        Vector2 bottomRight,
+        Vector2 bottomLeft,
+        float u0,
+        float u1,
+        float vTop,
+        float vBottom,
+        byte alpha)
+    {
+        Rlgl.DrawRenderBatchActive();
+        Rlgl.SetTexture(texture.Id);
+        Rlgl.Begin(DrawMode.QUADS);
+        Rlgl.Color4ub(255, 255, 255, alpha);
+        Rlgl.TexCoord2f(u0, vTop);
+        Rlgl.Vertex2f(topLeft.X, topLeft.Y);
+        Rlgl.TexCoord2f(u0, vBottom);
+        Rlgl.Vertex2f(bottomLeft.X, bottomLeft.Y);
+        Rlgl.TexCoord2f(u1, vBottom);
+        Rlgl.Vertex2f(bottomRight.X, bottomRight.Y);
+        Rlgl.TexCoord2f(u1, vTop);
+        Rlgl.Vertex2f(topRight.X, topRight.Y);
+        Rlgl.End();
+        Rlgl.SetTexture(0);
     }
 
     /// <summary>Reuse one framebuffer for a floor picture before it is tilted.</summary>
