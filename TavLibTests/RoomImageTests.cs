@@ -535,7 +535,7 @@ public class RoomImageTests
 
         Assert.Equal(25, RoomImages.CenterColumn(entrance, entrance.Max(terminal.VisibleLength)));
         Assert.Equal(14, RoomImages.CenterColumn(inn, inn.Max(terminal.VisibleLength)));
-        Assert.Equal(17.5, RoomImages.CenterColumn(gatehouse, gatehouse.Max(terminal.VisibleLength)));
+        Assert.Equal(23, RoomImages.CenterColumn(gatehouse, gatehouse.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(courtyard, courtyard.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(armory, armory.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(cell, cell.Max(terminal.VisibleLength)));

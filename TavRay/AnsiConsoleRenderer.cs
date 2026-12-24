@@ -58,6 +58,8 @@ internal static class AnsiConsoleRenderer
     private const int DownTriangleCodepoint = 0x25BC;
     private const int IntersectionCodepoint = 0x2229;
     private const int UnionCodepoint = 0x222A;
+    private const int RiseDiagonalCodepoint = 0x2571;
+    private const int FallDiagonalCodepoint = 0x2572;
 
     /// <summary>
     /// Font size is the largest that fits this grid. Taller or wider screens keep the same size;
@@ -1899,6 +1901,7 @@ internal static class AnsiConsoleRenderer
     {
         if (ch is SmileyCodepoint or LockCodepoint or UpTriangleCodepoint or DownTriangleCodepoint
             or IntersectionCodepoint or UnionCodepoint
+            or RiseDiagonalCodepoint or FallDiagonalCodepoint
             || ShadeLevel(ch) > 0 || IsHalfBlock(ch) || Cp437Bitmap(ch) is not null)
             return MeasureGlyphWidth(font, "M", fontSize, spacing);
 
@@ -2471,6 +2474,10 @@ internal static class AnsiConsoleRenderer
                 DrawSetGlyph(true, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (ch == UnionCodepoint)
                 DrawSetGlyph(false, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
+            else if (ch == RiseDiagonalCodepoint)
+                DrawCellDiagonal(font, true, drawX, drawY, glyphWidth, fontSize, spacing, drawColor, clip);
+            else if (ch == FallDiagonalCodepoint)
+                DrawCellDiagonal(font, false, drawX, drawY, glyphWidth, fontSize, spacing, drawColor, clip);
             else if (Cp437Bitmap(ch) is byte[] cp437)
                 DrawBitmap(cp437, drawX, drawY, glyphWidth, fontSize, drawColor, clip);
             else if (drawX <= clip.X + clip.Width && drawX + glyphWidth >= clip.X
@@ -2654,6 +2661,30 @@ internal static class AnsiConsoleRenderer
         }
 
         return last;
+    }
+
+    /// <summary>Full-cell diagonal for a turned wall or roof. ╱ rises, ╲ falls.</summary>
+    private static void DrawCellDiagonal(
+        Font font,
+        bool rise,
+        float drawX,
+        float drawY,
+        float cellW,
+        float fontSize,
+        float spacing,
+        Color color,
+        Rectangle clip)
+    {
+        float lineH = MeasureCellHeight(font, fontSize, spacing);
+        float thickness = MathF.Max(1f, MathF.Round(cellW / 8f));
+        float left = MathF.Round(drawX);
+        float right = MathF.Round(drawX + cellW);
+        float top = MathF.Round(drawY);
+        float bottom = MathF.Round(drawY + lineH);
+        if (rise)
+            DrawTitleDiagonal(left, bottom, right, top, thickness, color, clip);
+        else
+            DrawTitleDiagonal(left, top, right, bottom, thickness, color, clip);
     }
 
     private static void DrawTitleDiagonal(
