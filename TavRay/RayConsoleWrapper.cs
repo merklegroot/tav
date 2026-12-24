@@ -70,6 +70,8 @@ public class RayConsoleWrapper : IConsoleWrapper
     private PortraitNudge? _presentedNudge;
     private SelectionOverlay? _pendingSelection;
     private SelectionOverlay? _presentedSelection;
+    private EditorLayerOverlay? _pendingLayers;
+    private EditorLayerOverlay? _presentedLayers;
 
     public bool IsOutputRedirected => false;
 
@@ -290,6 +292,12 @@ public class RayConsoleWrapper : IConsoleWrapper
             _pendingSelection = overlay;
     }
 
+    public void SetEditorLayerOverlay(EditorLayerOverlay? overlay)
+    {
+        lock (_ioLock)
+            _pendingLayers = overlay;
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)
@@ -304,6 +312,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         _presentedPictures = _pendingPictures;
         _presentedNudge = _pendingNudge;
         _presentedSelection = _pendingSelection;
+        _presentedLayers = _pendingLayers;
     }
 
     /// <summary>Last flushed screen text (ANSI), for CI snapshot dumps.</summary>
@@ -347,6 +356,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         ScaledPicture[] pictures;
         PortraitNudge? nudge;
         SelectionOverlay? selection;
+        EditorLayerOverlay? layers;
         lock (_ioLock)
         {
             surface = _presented;
@@ -355,9 +365,11 @@ public class RayConsoleWrapper : IConsoleWrapper
             pictures = _presentedPictures;
             nudge = _presentedNudge;
             selection = _presentedSelection;
+            layers = _presentedLayers;
         }
 
         float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll, scroll2, pictures, nudge);
+        AnsiConsoleRenderer.DrawEditorLayerOverlay(RayMonoFont.Font, contentArea, layers);
         AnsiConsoleRenderer.DrawSelectionOverlay(RayMonoFont.Font, contentArea, selection);
         if (ratio > 0f)
             Volatile.Write(ref _cellHeightToWidthRatio, ratio);

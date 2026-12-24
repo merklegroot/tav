@@ -122,6 +122,10 @@ public class AnsiArtTests
         Assert.Equal('p', again.BehindLayers[1].Rows[0][0].Glyph);
         Assert.Equal('n', again.Rows[0][0].Glyph);
         Assert.Equal(0, again.GroundRow);
+        Assert.Equal(3, picture.LayerCount);
+        Assert.Equal('f', picture.LayerAt(0).Rows[0][0].Glyph);
+        Assert.Equal('p', picture.LayerAt(1).Rows[0][0].Glyph);
+        Assert.Equal('n', picture.LayerAt(2).Rows[0][0].Glyph);
     }
 
     [Fact]

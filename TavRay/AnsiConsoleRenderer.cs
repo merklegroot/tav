@@ -2117,6 +2117,86 @@ internal static class AnsiConsoleRenderer
         return [parts[0].ToString(), parts[1].ToString(), parts[2].ToString()];
     }
 
+    /// <summary>
+    /// Composites every editor layer on the canvas. The active layer stays solid.
+    /// Layers in front of it stay translucent so the whole stack remains visible.
+    /// </summary>
+    public static void DrawEditorLayerOverlay(Font font, Rectangle contentArea, Tav.EditorLayerOverlay? overlay)
+    {
+        if (overlay is null || overlay.LayerLines.Length < 2 || overlay.Width <= 0 || overlay.Height <= 0)
+            return;
+
+        const float spacing = 1f;
+        float fontSize = ComputeFontSize(font, contentArea, spacing);
+        MeasureGrid(font, contentArea, out float cellWidth, out float lineHeight);
+        if (cellWidth < 1f || lineHeight < 1f)
+            return;
+
+        var canvas = new Rectangle(
+            contentArea.X + overlay.Column * cellWidth,
+            contentArea.Y + overlay.Row * lineHeight,
+            overlay.Width * cellWidth,
+            overlay.Height * lineHeight);
+        Raylib.DrawRectangleRec(canvas, Background);
+
+        byte previousAlpha = _glyphAlpha;
+        int active = Math.Clamp(overlay.ActiveLayer, 0, overlay.LayerLines.Length - 1);
+        DrawEditorLayerPass(font, overlay, canvas, fontSize, spacing, lineHeight, 0, active - 1, active);
+        DrawEditorLayerPass(font, overlay, canvas, fontSize, spacing, lineHeight, active, active, active);
+        DrawEditorLayerPass(font, overlay, canvas, fontSize, spacing, lineHeight, active + 1, overlay.LayerLines.Length - 1, active);
+        _glyphAlpha = previousAlpha;
+
+        if (overlay.CursorColumn >= 0 && overlay.CursorRow >= 0
+            && overlay.CursorColumn < overlay.Width && overlay.CursorRow < overlay.Height)
+        {
+            string cursor = string.IsNullOrEmpty(overlay.CursorGlyph) ? "·" : overlay.CursorGlyph;
+            DrawLine(
+                font,
+                "\x1b[38;5;214m" + cursor + "\x1b[0m",
+                new Vector2(canvas.X + overlay.CursorColumn * cellWidth, canvas.Y + overlay.CursorRow * lineHeight),
+                fontSize,
+                spacing,
+                canvas);
+        }
+
+    }
+
+    private static void DrawEditorLayerPass(
+        Font font,
+        Tav.EditorLayerOverlay overlay,
+        Rectangle canvas,
+        float fontSize,
+        float spacing,
+        float lineHeight,
+        int first,
+        int last,
+        int active)
+    {
+        for (int layer = first; layer <= last; layer++)
+        {
+            if (layer < 0 || layer >= overlay.LayerLines.Length)
+                continue;
+
+            int distance = Math.Abs(layer - active);
+            _glyphAlpha = layer == active
+                ? (byte)255
+                : (byte)Math.Clamp(118 - distance * 28, 46, 118);
+
+            string[] lines = overlay.LayerLines[layer];
+            int rows = Math.Min(overlay.Height, lines.Length);
+            for (int row = 0; row < rows; row++)
+            {
+                DrawLine(
+                    font,
+                    lines[row],
+                    new Vector2(canvas.X, canvas.Y + row * lineHeight),
+                    fontSize,
+                    spacing,
+                    canvas);
+            }
+        }
+    }
+
     /// <summary>Draws a translucent cell rectangle over the current frame. Glyphs underneath stay visible.</summary>
     public static void DrawSelectionOverlay(Font font, Rectangle contentArea, Tav.SelectionOverlay? selection)
     {

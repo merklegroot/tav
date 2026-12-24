@@ -2118,6 +2118,23 @@ public class SelectionOverlay
     public int Height { get; set; }
 }
 
+/// <summary>
+/// Onion-skin composite of an ANSI editor canvas. The active layer stays solid.
+/// Other layers stay visible and fade with distance. Text consoles ignore it.
+/// </summary>
+public class EditorLayerOverlay
+{
+    public int Column { get; init; }
+    public int Row { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public int ActiveLayer { get; init; }
+    public string[][] LayerLines { get; init; } = [];
+    public int CursorColumn { get; init; }
+    public int CursorRow { get; init; }
+    public string CursorGlyph { get; init; } = "·";
+}
+
 /// <summary>One room-card frame while walking. Offsets glide a hallway. <see cref="Fade"/> dissolves one floor into the next.</summary>
 public class RoomTravelMotion
 {

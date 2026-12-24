@@ -66,6 +66,18 @@ public class AnsiPicture
 
     public int Width => Rows.Count == 0 ? 0 : Rows[0].Count;
 
+    /// <summary>Depth planes, including this near plane.</summary>
+    public int LayerCount => BehindLayers.Count + 1;
+
+    /// <summary>Plane <paramref name="index"/>, far to near. The last index is this picture.</summary>
+    public AnsiPicture LayerAt(int index)
+    {
+        if (index >= 0 && index < BehindLayers.Count)
+            return BehindLayers[index];
+
+        return this;
+    }
+
     public AnsiPicture Clone()
     {
         var copy = new AnsiPicture { GroundRow = GroundRow, CenterColumn = CenterColumn, Floor = Floor };

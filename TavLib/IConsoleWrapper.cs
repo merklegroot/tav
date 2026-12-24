@@ -104,6 +104,14 @@ public interface IConsoleWrapper
     {
     }
 
+    /// <summary>
+    /// Draws every editor layer on the next flushed frame. The active layer stays solid.
+    /// Text consoles ignore it. A frame that does not set an overlay draws none.
+    /// </summary>
+    void SetEditorLayerOverlay(EditorLayerOverlay? overlay)
+    {
+    }
+
     void FlushOutput();
 
     /// <summary>True when the host can report a click as a text cell.</summary>
