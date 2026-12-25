@@ -722,7 +722,7 @@ internal static class AnsiConsoleRenderer
             BeginPictureScissor(clip);
             string[][] layers = picture.Layers.Length > 1 ? picture.Layers : [picture.Lines];
             float pictureCenterX = viewLeft + screenU * viewW + (float)picture.OffsetColumns * cellWidth;
-            bool orbit = layers.Length > 1
+            bool orbit = picture.UprightInRoom
                 && (MathF.Abs(_pictureYaw) > 0.001f || MathF.Abs(_picturePitch) > 0.001f);
             float pivotY = originY + (groundRow + 1) * stepSettled * 0.5f;
             int[] layerOrder = new int[layers.Length];
@@ -756,28 +756,16 @@ internal static class AnsiConsoleRenderer
 
                 bool near = layer == layers.Length - 1;
                 int behind = layers.Length - 1 - layer;
-                // Neighboring planes sit one character apart.
+                // Neighboring planes sit one character apart. Every plane stays on the near picture's grid.
                 float z = behind * cellWidth;
-                float layerPersp = PictureOrbitFocal / (PictureOrbitFocal + z);
-                float layerScale = scale * layerPersp;
-                float layerStep = lineHeight * layerScale;
-                // Layers share the near picture's grid, so a farther plane stays in the opening.
-                float layerX = near
-                    ? originX
-                    : pictureCenterX - centerCol * cellWidth * layerScale;
-                float layerY;
-                if (near)
-                    layerY = originY;
-                else
-                {
-                    float sharedGround = originY + (groundRow + 1) * stepSettled;
-                    float lift = behind * cellWidth;
-                    layerY = sharedGround - plane.Length * layerStep - lift;
-                }
+                float layerScale = scale;
+                float layerStep = step;
+                float layerX = originX;
+                float layerY = originY;
 
                 byte layerAlpha = _glyphAlpha;
                 if (!near)
-                    _glyphAlpha = (byte)Math.Clamp((int)MathF.Round(layerAlpha * (0.94f + 0.06f * layerPersp)), 0, 255);
+                    _glyphAlpha = (byte)Math.Clamp((int)MathF.Round(layerAlpha * 0.96f), 0, 255);
 
                 if (orbit)
                 {
@@ -1866,23 +1854,23 @@ internal static class AnsiConsoleRenderer
         _pictureDragging = false;
     }
 
-    /// <summary>Drag turns a layered room picture. Other screens leave the orbit alone until the picture is gone.</summary>
+    /// <summary>Drag turns an upright room picture. Other screens leave the orbit alone until the picture is gone.</summary>
     private static void UpdatePictureOrbit(IReadOnlyList<Tav.ScaledPicture>? pictures)
     {
-        bool layered = false;
+        bool orbitable = false;
         if (pictures is not null)
         {
             foreach (Tav.ScaledPicture picture in pictures)
             {
-                if (picture.UprightInRoom && picture.Layers.Length > 1)
+                if (picture.UprightInRoom)
                 {
-                    layered = true;
+                    orbitable = true;
                     break;
                 }
             }
         }
 
-        if (!layered)
+        if (!orbitable)
         {
             if (!_pictureOrbitHeld)
             {

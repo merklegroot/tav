@@ -18,7 +18,33 @@ public static class RoomImages
         if (string.IsNullOrWhiteSpace(roomId))
             return [];
 
-        string[] lines = EmbeddedImgTxtResource.ReadLines(roomId.Trim(), "rooms").ToArray();
+        // Keep leading blank rows on a layered picture. Trimming the file would lift only the first plane.
+        string[] lines = EmbeddedImgTxtResource.ReadLines(roomId.Trim(), "rooms", trimBlankEdges: false).ToArray();
+        if (lines.Length == 0)
+            return [];
+
+        bool layered = false;
+        foreach (string line in lines)
+        {
+            if (line.Contains(AdventureLayout.RoomLayerMark, StringComparison.Ordinal))
+            {
+                layered = true;
+                break;
+            }
+        }
+
+        int start = 0;
+        int end = lines.Length;
+        if (!layered)
+        {
+            while (start < end && string.IsNullOrWhiteSpace(lines[start]))
+                start++;
+        }
+
+        while (end > start && string.IsNullOrWhiteSpace(lines[end - 1]))
+            end--;
+        if (start > 0 || end < lines.Length)
+            lines = lines[start..end];
         if (lines.Length == 0)
             return [];
 

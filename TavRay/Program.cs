@@ -17,6 +17,7 @@ public static class Program
         Raylib.InitWindow(screenWidth, screenHeight, "Ashen Keep");
         Raylib.SetExitKey(KeyboardKey.KEY_NULL);
         Raylib.SetTargetFPS(60);
+        Raylib.ShowCursor();
         Raylib.PollInputEvents();
         RayMonoFont.Load();
         try

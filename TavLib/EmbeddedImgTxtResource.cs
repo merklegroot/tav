@@ -5,7 +5,7 @@ namespace Tav;
 /// </summary>
 public static class EmbeddedImgTxtResource
 {
-    public static IEnumerable<string> ReadLines(string stem, string? resSubfolder = null)
+    public static IEnumerable<string> ReadLines(string stem, string? resSubfolder = null, bool trimBlankEdges = true)
     {
         if (string.IsNullOrWhiteSpace(stem))
             yield break;
@@ -41,10 +41,13 @@ public static class EmbeddedImgTxtResource
                 lines.Add(line);
         }
 
-        while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[0]))
-            lines.RemoveAt(0);
-        while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1]))
-            lines.RemoveAt(lines.Count - 1);
+        if (trimBlankEdges)
+        {
+            while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[0]))
+                lines.RemoveAt(0);
+            while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1]))
+                lines.RemoveAt(lines.Count - 1);
+        }
 
         foreach (string l in lines)
             yield return l;

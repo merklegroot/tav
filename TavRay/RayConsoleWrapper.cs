@@ -47,7 +47,6 @@ public class RayConsoleWrapper : IConsoleWrapper
     private readonly StringBuilder _buffer = new();
     private string _presented = "";
     private volatile int _cachedScreenWidth = 720;
-    private bool? _cursorVisibleRequest;
     private readonly Queue<ConsoleKeyInfo> _keys = new();
     private readonly Queue<PointerCell> _clicks = new();
     private bool _pointerHeld;
@@ -111,8 +110,7 @@ public class RayConsoleWrapper : IConsoleWrapper
 
     public void SetCursorVisible(bool visible)
     {
-        lock (_ioLock)
-            _cursorVisibleRequest = visible;
+        // The pixel host uses the system mouse pointer. Keep it visible.
     }
 
     public void Write(string? value)
@@ -355,20 +353,8 @@ public class RayConsoleWrapper : IConsoleWrapper
     /// <summary>Main-thread only: after <c>ClearBackground</c>, apply cursor requests and draw the last flushed screen.</summary>
     public void DrawPresentedFrame(Rectangle contentArea)
     {
-        bool? vis;
-        lock (_ioLock)
-        {
-            vis = _cursorVisibleRequest;
-            _cursorVisibleRequest = null;
-        }
-
-        if (vis is { } v && Raylib.IsWindowReady())
-        {
-            if (v)
-                Raylib.ShowCursor();
-            else
-                Raylib.HideCursor();
-        }
+        if (Raylib.IsWindowReady())
+            Raylib.ShowCursor();
 
         string surface;
         SmoothScrollRegion scroll;
