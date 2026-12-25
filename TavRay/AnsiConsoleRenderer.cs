@@ -126,6 +126,9 @@ internal static class AnsiConsoleRenderer
     /// <summary>Camera distance used when a layered picture is turned.</summary>
     private const float PictureOrbitFocal = 520f;
 
+    /// <summary>Pitch stops short of flipping the picture upside down.</summary>
+    private const float PictureOrbitPitchLimit = 1.15f;
+
     /// <summary>Far edge of the tilted map, as a fraction of the near edge.</summary>
     private const float MapTiltFarScale = 0.62f;
 
@@ -722,7 +725,30 @@ internal static class AnsiConsoleRenderer
             bool orbit = layers.Length > 1
                 && (MathF.Abs(_pictureYaw) > 0.001f || MathF.Abs(_picturePitch) > 0.001f);
             float pivotY = originY + (groundRow + 1) * stepSettled * 0.5f;
-            for (int layer = 0; layer < layers.Length; layer++)
+            int[] layerOrder = new int[layers.Length];
+            for (int i = 0; i < layerOrder.Length; i++)
+                layerOrder[i] = i;
+            if (orbit)
+            {
+                Array.Sort(layerOrder, (a, b) =>
+                {
+                    float za = ProjectOrbitPoint3(
+                        pictureCenterX,
+                        pivotY,
+                        (layers.Length - 1 - a) * cellWidth,
+                        pictureCenterX,
+                        pivotY).Z;
+                    float zb = ProjectOrbitPoint3(
+                        pictureCenterX,
+                        pivotY,
+                        (layers.Length - 1 - b) * cellWidth,
+                        pictureCenterX,
+                        pivotY).Z;
+                    return zb.CompareTo(za);
+                });
+            }
+
+            foreach (int layer in layerOrder)
             {
                 string[] plane = layers[layer];
                 if (plane.Length == 0)
@@ -1825,8 +1851,8 @@ internal static class AnsiConsoleRenderer
     /// <summary>Hold a yaw and pitch for a dump. Mouse drag takes over again after <see cref="ClearPictureOrbit"/>.</summary>
     public static void SetPictureOrbit(float yaw, float pitch)
     {
-        _pictureYaw = yaw;
-        _picturePitch = pitch;
+        _pictureYaw = WrapPictureYaw(yaw);
+        _picturePitch = Math.Clamp(pitch, -PictureOrbitPitchLimit, PictureOrbitPitchLimit);
         _pictureOrbitHeld = true;
         _pictureDragging = false;
     }
@@ -1892,8 +1918,14 @@ internal static class AnsiConsoleRenderer
         float dx = mouse.X - _pictureDragLast.X;
         float dy = mouse.Y - _pictureDragLast.Y;
         _pictureDragLast = mouse;
-        _pictureYaw = Math.Clamp(_pictureYaw + dx * 0.008f, -1.25f, 1.25f);
-        _picturePitch = Math.Clamp(_picturePitch + dy * 0.006f, -0.45f, 0.45f);
+        _pictureYaw = WrapPictureYaw(_pictureYaw + dx * 0.008f);
+        _picturePitch = Math.Clamp(_picturePitch + dy * 0.006f, -PictureOrbitPitchLimit, PictureOrbitPitchLimit);
+    }
+
+    private static float WrapPictureYaw(float yaw)
+    {
+        float wrapped = MathF.IEEERemainder(yaw, MathF.Tau);
+        return wrapped;
     }
 
     /// <summary>Rasterize one depth plane, then draw it as a turned card.</summary>
@@ -2647,43 +2679,87 @@ internal static class AnsiConsoleRenderer
             advances.Add(rowAdvance);
         }
 
-        // Far characters first: lower rows and rightward extrusion stay behind nearer fronts.
-        for (int row = glyphs.Count - 1; row >= 0; row--)
+        var extruded = new List<ExtrudedPictureGlyph>();
+        for (int row = 0; row < glyphs.Count; row++)
         {
             float y = originY + row * step;
-            var xs = new float[glyphs[row].Length];
             float x = originX;
             for (int col = 0; col < glyphs[row].Length; col++)
             {
-                xs[col] = x;
-                x += advances[row][col];
-            }
-
-            for (int col = 0; col < glyphs[row].Length; col++)
-            {
                 int ch = glyphs[row][col];
-                if (!IsExtrudedPictureGlyph(ch))
-                    continue;
+                float glyphW = advances[row][col];
+                if (IsExtrudedPictureGlyph(ch))
+                {
+                    int above = row > 0 && col < glyphs[row - 1].Length ? glyphs[row - 1][col] : 0;
+                    int below = row + 1 < glyphs.Count && col < glyphs[row + 1].Length ? glyphs[row + 1][col] : 0;
+                    int left = col > 0 ? glyphs[row][col - 1] : 0;
+                    int right = col + 1 < glyphs[row].Length ? glyphs[row][col + 1] : 0;
+                    float depth = -(y + step);
+                    if (view.Orbit)
+                    {
+                        depth = -ProjectOrbitPoint3(
+                            x + glyphW * 0.5f,
+                            y + step * 0.5f,
+                            view.LayerZ + glyphW * 0.5f,
+                            view.PivotX,
+                            view.PivotY).Z;
+                    }
 
-                int above = row > 0 && col < glyphs[row - 1].Length ? glyphs[row - 1][col] : 0;
-                int below = row + 1 < glyphs.Count && col < glyphs[row + 1].Length ? glyphs[row + 1][col] : 0;
-                int left = col > 0 ? glyphs[row][col - 1] : 0;
-                int right = col + 1 < glyphs[row].Length ? glyphs[row][col + 1] : 0;
-                DrawExtrudedCharacter(
-                    xs[col],
-                    y,
-                    advances[row][col],
-                    step,
-                    ch,
-                    colors[row][col],
-                    above,
-                    below,
-                    left,
-                    right,
-                    clip,
-                    view);
+                    extruded.Add(new ExtrudedPictureGlyph
+                    {
+                        X = x,
+                        Y = y,
+                        Width = glyphW,
+                        Height = step,
+                        Char = ch,
+                        Color = colors[row][col],
+                        Above = above,
+                        Below = below,
+                        Left = left,
+                        Right = right,
+                        Depth = depth,
+                    });
+                }
+
+                x += glyphW;
             }
         }
+
+        // Far characters first. Orbit uses projected depth so a turned picture still stacks correctly.
+        extruded.Sort(static (a, b) => viewSort(a, b));
+        foreach (ExtrudedPictureGlyph glyph in extruded)
+        {
+            DrawExtrudedCharacter(
+                glyph.X,
+                glyph.Y,
+                glyph.Width,
+                glyph.Height,
+                glyph.Char,
+                glyph.Color,
+                glyph.Above,
+                glyph.Below,
+                glyph.Left,
+                glyph.Right,
+                clip,
+                view);
+        }
+
+        static int viewSort(ExtrudedPictureGlyph a, ExtrudedPictureGlyph b) => a.Depth.CompareTo(b.Depth);
+    }
+
+    private struct ExtrudedPictureGlyph
+    {
+        public float X { get; init; }
+        public float Y { get; init; }
+        public float Width { get; init; }
+        public float Height { get; init; }
+        public int Char { get; init; }
+        public Color Color { get; init; }
+        public int Above { get; init; }
+        public int Below { get; init; }
+        public int Left { get; init; }
+        public int Right { get; init; }
+        public float Depth { get; init; }
     }
 
     private static bool IsExtrudedPictureGlyph(int ch) =>
