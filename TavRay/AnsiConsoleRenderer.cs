@@ -3325,6 +3325,19 @@ internal static class AnsiConsoleRenderer
                 hasPinnedCardLeft = true;
             }
 
+            if (pictureCubes && IsExtrudedPictureGlyph(ch))
+            {
+                // The extrusion pass owns these cells. Drawing the font glyph here leaves a missing-character box.
+                if (labelLeft > 0)
+                    labelLeft--;
+                splitHall = false;
+                if (hallJoint is 3 or 4)
+                    hallJoint = 0;
+                x += glyphWidth;
+                i += adv;
+                continue;
+            }
+
             if (stairKind != 0)
             {
                 DrawStair(font, stairKind, drawX, drawY, glyphWidth, fontSize, spacing, drawColor, clip);
