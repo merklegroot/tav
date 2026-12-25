@@ -123,9 +123,6 @@ internal static class AnsiConsoleRenderer
     private static Vector2 _pictureDragLast;
     private static bool _pictureOrbitHeld;
 
-    /// <summary>World depth between neighboring picture layers, in screen pixels.</summary>
-    private const float PictureLayerDepth = 64f;
-
     /// <summary>Camera distance used when a layered picture is turned.</summary>
     private const float PictureOrbitFocal = 520f;
 
@@ -582,17 +579,25 @@ internal static class AnsiConsoleRenderer
             if (pictures is null || pictures.Count == 0)
                 return;
 
+            ViewCamera.Current?.Begin();
+            foreach (Tav.ScaledPicture picture in pictures)
+            {
+                if (!picture.UprightInRoom)
+                    continue;
+                if (picture.Lines.Length == 0 || picture.CellWidth < 1 || picture.CellHeight < 1)
+                    continue;
+
+                DrawUprightRoomPicture(picture);
+            }
+
+            ViewCamera.Current?.End();
             foreach (Tav.ScaledPicture picture in pictures)
             {
                 string[] src = picture.Lines;
                 if (src.Length == 0 || picture.CellWidth < 1 || picture.CellHeight < 1)
                     continue;
-
                 if (picture.UprightInRoom)
-                {
-                    DrawUprightRoomPicture(picture);
                     continue;
-                }
 
                 int srcCols = Tav.AdventureLayout.PortraitCardOuterWidth;
                 float fullW = srcCols * cellWidth;
@@ -711,11 +716,7 @@ internal static class AnsiConsoleRenderer
                 return;
             }
 
-            Raylib.BeginScissorMode(
-                (int)MathF.Floor(clip.X),
-                (int)MathF.Floor(clip.Y),
-                Math.Max(1, (int)MathF.Ceiling(clip.Width)),
-                Math.Max(1, (int)MathF.Ceiling(clip.Height)));
+            BeginPictureScissor(clip);
             string[][] layers = picture.Layers.Length > 1 ? picture.Layers : [picture.Lines];
             float pictureCenterX = viewLeft + screenU * viewW + (float)picture.OffsetColumns * cellWidth;
             bool orbit = layers.Length > 1
@@ -728,8 +729,11 @@ internal static class AnsiConsoleRenderer
                     continue;
 
                 bool near = layer == layers.Length - 1;
-                float depth = layers.Length == 1 ? 1f : layer / (float)(layers.Length - 1);
-                float layerScale = near ? scale : scale * (0.52f + 0.28f * depth);
+                int behind = layers.Length - 1 - layer;
+                // Neighboring planes sit one character apart.
+                float z = behind * cellWidth;
+                float layerPersp = PictureOrbitFocal / (PictureOrbitFocal + z);
+                float layerScale = scale * layerPersp;
                 float layerStep = lineHeight * layerScale;
                 // Layers share the near picture's grid, so a farther plane stays in the opening.
                 float layerX = near
@@ -740,14 +744,14 @@ internal static class AnsiConsoleRenderer
                     layerY = originY;
                 else
                 {
-                    float lift = (1f - depth) * lineHeight * 0.85f;
-                    layerY = groundLine - plane.Length * layerStep - lift
-                        + (float)picture.OffsetRows * lineHeight;
+                    float sharedGround = originY + (groundRow + 1) * stepSettled;
+                    float lift = behind * cellWidth;
+                    layerY = sharedGround - plane.Length * layerStep - lift;
                 }
 
                 byte layerAlpha = _glyphAlpha;
                 if (!near)
-                    _glyphAlpha = (byte)Math.Clamp((int)MathF.Round(layerAlpha * (0.88f + 0.12f * depth)), 0, 255);
+                    _glyphAlpha = (byte)Math.Clamp((int)MathF.Round(layerAlpha * (0.94f + 0.06f * layerPersp)), 0, 255);
 
                 if (orbit)
                 {
@@ -767,20 +771,34 @@ internal static class AnsiConsoleRenderer
                         viewH,
                         pictureCenterX,
                         pivotY,
-                        (1f - depth) * PictureLayerDepth);
+                        z);
                 }
                 else
                 {
-                    for (int i = 0; i < plane.Length; i++)
-                    {
-                        DrawLine(
-                            font,
-                            plane[i],
-                            new Vector2(layerX, layerY + i * layerStep),
-                            fontSize * layerScale,
-                            spacing * layerScale,
-                            clip);
-                    }
+                    DrawRoomPicturePlane(
+                        font,
+                        plane,
+                        layerX,
+                        layerY,
+                        fontSize * layerScale,
+                        spacing * layerScale,
+                        layerStep,
+                        clip);
+                    DrawPictureCubes3D(
+                        font,
+                        plane,
+                        layerX,
+                        layerY,
+                        fontSize * layerScale,
+                        spacing * layerScale,
+                        layerStep,
+                        clip,
+                        new PictureCubeView
+                        {
+                            PivotX = pictureCenterX,
+                            PivotY = pivotY,
+                            LayerZ = z,
+                        });
                 }
 
                 _glyphAlpha = layerAlpha;
@@ -884,16 +902,15 @@ internal static class AnsiConsoleRenderer
             Raylib.ClearBackground(new Color((byte)0, (byte)0, (byte)0, (byte)0));
             var texClip = new Rectangle(0, 0, tw, th);
             float step = lineHeight * scale * raster;
-            for (int i = 0; i < srcRows; i++)
-            {
-                DrawLine(
-                    font,
-                    picture.Lines[i],
-                    new Vector2((originX - sx) * raster, (originY - sy) * raster + i * step),
-                    fontSize * scale * raster,
-                    spacing * scale * raster,
-                    texClip);
-            }
+            DrawRoomPicturePlane(
+                font,
+                picture.Lines,
+                (originX - sx) * raster,
+                (originY - sy) * raster,
+                fontSize * scale * raster,
+                spacing * scale * raster,
+                step,
+                texClip);
 
             Raylib.EndTextureMode();
             previous.Restore();
@@ -907,11 +924,24 @@ internal static class AnsiConsoleRenderer
                 th,
                 dest,
                 new Color((byte)255, (byte)255, (byte)255, alpha));
-            Raylib.BeginScissorMode(
-                (int)MathF.Floor(clip.X),
-                (int)MathF.Floor(clip.Y),
-                Math.Max(1, (int)MathF.Ceiling(clip.Width)),
-                Math.Max(1, (int)MathF.Ceiling(clip.Height)));
+            BeginPictureScissor(clip);
+            DrawPictureCubes3D(
+                font,
+                picture.Lines,
+                originX,
+                originY,
+                fontSize * scale,
+                spacing * scale,
+                lineHeight * scale,
+                clip,
+                new PictureCubeView
+                {
+                    Floor = true,
+                    ViewLeft = viewLeft,
+                    ViewTop = viewTop,
+                    ViewW = viewW,
+                    ViewH = viewH,
+                });
             DrawRoomPictureTitle(picture, font, fontSize, spacing, titleCenterX, titleTop, clip);
             Raylib.EndScissorMode();
         }
@@ -1219,6 +1249,7 @@ internal static class AnsiConsoleRenderer
 
             Gl.BindFramebuffer(0x8D40, (uint)Id);
             Rlgl.Viewport(X, Y, Width, Height);
+            ViewCamera.Current?.Reapply();
         }
     }
 
@@ -1426,6 +1457,32 @@ internal static class AnsiConsoleRenderer
         }
 
         return blanked.ToString();
+    }
+
+    /// <summary>Scissor a room picture. When the picture is zoomed, the clip follows the camera.</summary>
+    private static void BeginPictureScissor(Rectangle clip)
+    {
+        float x = clip.X;
+        float y = clip.Y;
+        float w = clip.Width;
+        float h = clip.Height;
+        if (ViewCamera.Current is { Active: true } view)
+        {
+            Vector2 topLeft = Raylib.GetWorldToScreen2D(new Vector2(clip.X, clip.Y), view.Camera);
+            Vector2 bottomRight = Raylib.GetWorldToScreen2D(
+                new Vector2(clip.X + clip.Width, clip.Y + clip.Height),
+                view.Camera);
+            x = MathF.Min(topLeft.X, bottomRight.X);
+            y = MathF.Min(topLeft.Y, bottomRight.Y);
+            w = MathF.Abs(bottomRight.X - topLeft.X);
+            h = MathF.Abs(bottomRight.Y - topLeft.Y);
+        }
+
+        Raylib.BeginScissorMode(
+            (int)MathF.Floor(x),
+            (int)MathF.Floor(y),
+            Math.Max(1, (int)MathF.Ceiling(w)),
+            Math.Max(1, (int)MathF.Ceiling(h)));
     }
 
     /// <summary>Room title, upright and centered in the room, on a fixed row under the picture area.</summary>
@@ -1881,16 +1938,15 @@ internal static class AnsiConsoleRenderer
         Raylib.BeginTextureMode(target);
         Raylib.ClearBackground(new Color((byte)0, (byte)0, (byte)0, (byte)0));
         var texClip = new Rectangle(0, 0, tw, th);
-        for (int i = 0; i < plane.Length; i++)
-        {
-            DrawLine(
-                font,
-                plane[i],
-                new Vector2((layerX - viewLeft) * raster, (layerY - viewTop) * raster + i * layerStep * raster),
-                fontSize * layerScale * raster,
-                spacing * layerScale * raster,
-                texClip);
-        }
+        DrawRoomPicturePlane(
+            font,
+            plane,
+            (layerX - viewLeft) * raster,
+            (layerY - viewTop) * raster,
+            fontSize * layerScale * raster,
+            spacing * layerScale * raster,
+            layerStep * raster,
+            texClip);
 
         Raylib.EndTextureMode();
         previous.Restore();
@@ -1923,6 +1979,24 @@ internal static class AnsiConsoleRenderer
             tvBottom,
             _glyphAlpha);
         Raylib.SetTextureFilter(target.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+
+        var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
+        DrawPictureCubes3D(
+            font,
+            plane,
+            layerX,
+            layerY,
+            fontSize * layerScale,
+            spacing * layerScale,
+            layerStep,
+            clip,
+            new PictureCubeView
+            {
+                Orbit = true,
+                PivotX = pivotX,
+                PivotY = pivotY,
+                LayerZ = depthZ,
+            });
     }
 
     /// <summary>Turn a rest-pose point around the picture pivot. Rest yaw and pitch leave the point still.</summary>
@@ -2509,6 +2583,439 @@ internal static class AnsiConsoleRenderer
         _ => 0,
     };
 
+    /// <summary>Draw a room-picture plane. Shade blocks are left for the character extrusion pass.</summary>
+    private static void DrawRoomPicturePlane(
+        Font font,
+        string[] plane,
+        float originX,
+        float originY,
+        float fontSize,
+        float spacing,
+        float step,
+        Rectangle clip)
+    {
+        for (int i = 0; i < plane.Length; i++)
+            DrawLine(font, plane[i], new Vector2(originX, originY + i * step), fontSize, spacing, clip, pictureCubes: true);
+    }
+
+    /// <summary>How a room-picture cube is projected: rest cabinet, orbit, or tilted floor.</summary>
+    private struct PictureCubeView
+    {
+        public bool Orbit { get; init; }
+        public bool Floor { get; init; }
+        public float PivotX { get; init; }
+        public float PivotY { get; init; }
+        public float LayerZ { get; init; }
+        public float ViewLeft { get; init; }
+        public float ViewTop { get; init; }
+        public float ViewW { get; init; }
+        public float ViewH { get; init; }
+    }
+
+    /// <summary>Each shade or full block keeps its character shape and is extruded in depth.</summary>
+    private static void DrawPictureCubes3D(
+        Font font,
+        string[] plane,
+        float originX,
+        float originY,
+        float fontSize,
+        float spacing,
+        float step,
+        Rectangle clip,
+        PictureCubeView view)
+    {
+        if (plane.Length == 0)
+            return;
+
+        float cellW = MeasureGlyphWidth(font, "M", fontSize, spacing);
+        var glyphs = new List<int[]>();
+        var colors = new List<Color[]>();
+        var advances = new List<float[]>();
+        for (int row = 0; row < plane.Length; row++)
+        {
+            ReadPictureRow(plane[row], glyphs, colors);
+            bool titleArt = plane[row].Contains(Tav.AdventureLayout.TitleArtMark, StringComparison.Ordinal);
+            var rowAdvance = new float[glyphs[row].Length];
+            for (int col = 0; col < glyphs[row].Length; col++)
+            {
+                int ch = glyphs[row][col];
+                rowAdvance[col] = titleArt && IsTitleArtGlyph(ch)
+                    ? cellW
+                    : GlyphAdvance(font, ch, char.ConvertFromUtf32(ch), fontSize, spacing);
+            }
+
+            advances.Add(rowAdvance);
+        }
+
+        // Far characters first: lower rows and rightward extrusion stay behind nearer fronts.
+        for (int row = glyphs.Count - 1; row >= 0; row--)
+        {
+            float y = originY + row * step;
+            var xs = new float[glyphs[row].Length];
+            float x = originX;
+            for (int col = 0; col < glyphs[row].Length; col++)
+            {
+                xs[col] = x;
+                x += advances[row][col];
+            }
+
+            for (int col = 0; col < glyphs[row].Length; col++)
+            {
+                int ch = glyphs[row][col];
+                if (!IsExtrudedPictureGlyph(ch))
+                    continue;
+
+                int above = row > 0 && col < glyphs[row - 1].Length ? glyphs[row - 1][col] : 0;
+                int below = row + 1 < glyphs.Count && col < glyphs[row + 1].Length ? glyphs[row + 1][col] : 0;
+                int left = col > 0 ? glyphs[row][col - 1] : 0;
+                int right = col + 1 < glyphs[row].Length ? glyphs[row][col + 1] : 0;
+                DrawExtrudedCharacter(
+                    xs[col],
+                    y,
+                    advances[row][col],
+                    step,
+                    ch,
+                    colors[row][col],
+                    above,
+                    below,
+                    left,
+                    right,
+                    clip,
+                    view);
+            }
+        }
+    }
+
+    private static bool IsExtrudedPictureGlyph(int ch) =>
+        ShadeLevel(ch) > 0 || IsHalfBlock(ch);
+
+    /// <summary>Extrude one block character. Depth matches the cell width.</summary>
+    private static void DrawExtrudedCharacter(
+        float x,
+        float y,
+        float cellW,
+        float cellH,
+        int ch,
+        Color color,
+        int above,
+        int below,
+        int left,
+        int right,
+        Rectangle clip,
+        PictureCubeView view)
+    {
+        float depth = MathF.Max(2f, cellW);
+        int pixel = Math.Max(1, (int)MathF.Round(MathF.Min(cellW, cellH) / 8f));
+        int cols = Math.Max(1, (int)MathF.Ceiling(cellW / pixel));
+        int rows = Math.Max(1, (int)MathF.Ceiling(cellH / pixel));
+        Color topColor = LiftColor(color, 0.36f);
+        Color sideColor = LiftColor(color, -0.38f);
+        Color liftedColor = view.Floor ? LiftColor(color, 0.18f) : LiftColor(color, -0.22f);
+
+        bool Occupied(int glyph, int col, int row, int glyphCols, int glyphRows)
+        {
+            if (!IsExtrudedPictureGlyph(glyph))
+                return false;
+
+            int level = ShadeLevel(glyph);
+            if (level >= 4)
+                return true;
+            if (level > 0)
+                return ShadePixel(level, col, row);
+            if (glyph == UpperHalfBlockCodepoint)
+                return row < glyphRows / 2;
+            if (glyph == LowerHalfBlockCodepoint)
+                return row >= glyphRows / 2;
+            if (glyph == LeftHalfBlockCodepoint)
+                return col < glyphCols / 2;
+            return col >= glyphCols / 2;
+        }
+
+        bool Filled(int col, int row)
+        {
+            if (row < 0)
+                return Occupied(above, Math.Clamp(col, 0, cols - 1), rows - 1, cols, rows);
+            if (row >= rows)
+                return Occupied(below, Math.Clamp(col, 0, cols - 1), 0, cols, rows);
+            if (col < 0)
+                return Occupied(left, cols - 1, Math.Clamp(row, 0, rows - 1), cols, rows);
+            if (col >= cols)
+                return Occupied(right, 0, Math.Clamp(row, 0, rows - 1), cols, rows);
+
+            return Occupied(ch, col, row, cols, rows);
+        }
+
+        for (int row = rows - 1; row >= 0; row--)
+        {
+            for (int col = 0; col < cols; col++)
+            {
+                if (!Filled(col, row))
+                    continue;
+
+                float px = x + col * pixel;
+                float py = y + row * pixel;
+                float pw = MathF.Min(pixel, x + cellW - px);
+                float ph = MathF.Min(pixel, y + cellH - py);
+                if (pw <= 0f || ph <= 0f)
+                    continue;
+
+                float front = view.LayerZ;
+                float back = view.LayerZ + depth;
+                if (view.Orbit)
+                {
+                    DrawExtrudedQuad(
+                        px, py, back,
+                        px, py + ph, back,
+                        px + pw, py + ph, back,
+                        px + pw, py, back,
+                        liftedColor,
+                        clip,
+                        view);
+                }
+
+                if (!Filled(col, row - 1))
+                {
+                    DrawExtrudedQuad(
+                        px, py, front,
+                        px, py, back,
+                        px + pw, py, back,
+                        px + pw, py, front,
+                        topColor,
+                        clip,
+                        view);
+                }
+
+                if (!Filled(col + 1, row))
+                {
+                    DrawExtrudedQuad(
+                        px + pw, py, front,
+                        px + pw, py, back,
+                        px + pw, py + ph, back,
+                        px + pw, py + ph, front,
+                        sideColor,
+                        clip,
+                        view);
+                }
+
+                if (!Filled(col - 1, row))
+                {
+                    DrawExtrudedQuad(
+                        px, py, front,
+                        px, py + ph, front,
+                        px, py + ph, back,
+                        px, py, back,
+                        sideColor,
+                        clip,
+                        view);
+                }
+
+                if (!Filled(col, row + 1))
+                {
+                    DrawExtrudedQuad(
+                        px, py + ph, front,
+                        px + pw, py + ph, front,
+                        px + pw, py + ph, back,
+                        px, py + ph, back,
+                        sideColor,
+                        clip,
+                        view);
+                }
+
+                DrawExtrudedQuad(
+                    px, py, front,
+                    px + pw, py, front,
+                    px + pw, py + ph, front,
+                    px, py + ph, front,
+                    color,
+                    clip,
+                    view);
+
+                if (view.Floor)
+                {
+                    DrawExtrudedQuad(
+                        px, py, back,
+                        px + pw, py, back,
+                        px + pw, py + ph, back,
+                        px, py + ph, back,
+                        liftedColor,
+                        clip,
+                        view);
+                }
+            }
+        }
+    }
+
+    private static void DrawExtrudedQuad(
+        float x0,
+        float y0,
+        float z0,
+        float x1,
+        float y1,
+        float z1,
+        float x2,
+        float y2,
+        float z2,
+        float x3,
+        float y3,
+        float z3,
+        Color color,
+        Rectangle clip,
+        PictureCubeView view)
+    {
+        Vector3 a = ProjectCubeCorner(x0, y0, z0, view);
+        Vector3 b = ProjectCubeCorner(x1, y1, z1, view);
+        Vector3 c = ProjectCubeCorner(x2, y2, z2, view);
+        Vector3 d = ProjectCubeCorner(x3, y3, z3, view);
+        float cross = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+        if (cross <= 0f)
+            return;
+
+        DrawSolidQuad(
+            new Vector2(a.X, a.Y),
+            new Vector2(b.X, b.Y),
+            new Vector2(c.X, c.Y),
+            new Vector2(d.X, d.Y),
+            color,
+            clip);
+    }
+
+    private static Vector3 ProjectCubeCorner(float x, float y, float z, PictureCubeView view)
+    {
+        if (view.Floor)
+            return ProjectFloorCubeCorner(x, y, z, view);
+
+        if (view.Orbit)
+            return ProjectOrbitPoint3(x, y, z, view.PivotX, view.PivotY);
+
+        // Rest view keeps the front on the character grid and shows the top and side.
+        float localZ = z - view.LayerZ;
+        return new Vector3(x + localZ, y - localZ, localZ);
+    }
+
+    private static Vector3 ProjectFloorCubeCorner(float x, float y, float z, PictureCubeView view)
+    {
+        if (view.ViewW < 1f || view.ViewH < 1f)
+            return new Vector3(x, y, z);
+
+        float srcU = (x - view.ViewLeft) / view.ViewW;
+        float srcV = (y - view.ViewTop) / view.ViewH;
+        MapTiltPoint(srcU, srcV, out float screenU, out float screenV, out float persp);
+        float screenX = view.ViewLeft + screenU * view.ViewW;
+        float screenY = view.ViewTop + screenV * view.ViewH;
+        float height = (z - view.LayerZ) * persp;
+        return new Vector3(screenX, screenY - height, height);
+    }
+
+    private static Vector3 ProjectOrbitPoint3(float x, float y, float z, float pivotX, float pivotY)
+    {
+        float lx = x - pivotX;
+        float ly = y - pivotY;
+        float cosY = MathF.Cos(_pictureYaw);
+        float sinY = MathF.Sin(_pictureYaw);
+        float x1 = lx * cosY + z * sinY;
+        float z1 = -lx * sinY + z * cosY;
+        float cosP = MathF.Cos(_picturePitch);
+        float sinP = MathF.Sin(_picturePitch);
+        float y2 = ly * cosP - z1 * sinP;
+        float z2 = ly * sinP + z1 * cosP;
+        float rest = PictureOrbitFocal / (PictureOrbitFocal + z);
+        float persp = PictureOrbitFocal / MathF.Max(8f, PictureOrbitFocal + z2);
+        float rel = persp / rest;
+        return new Vector3(pivotX + x1 * rel, pivotY + y2 * rel, z2);
+    }
+
+    private static void ReadPictureRow(string line, List<int[]> glyphRows, List<Color[]> colorRows)
+    {
+        var rowGlyphs = new List<int>();
+        var rowColors = new List<Color>();
+        Color fg = DefaultFg;
+        bool dim = false;
+        int fadeMilli = 1000;
+        int i = 0;
+        while (i < line.Length)
+        {
+            if (TryConsumeCsi(line, ref i, out char final, out ReadOnlySpan<char> paramSpan))
+            {
+                if (final == 'm')
+                    ApplySgr(paramSpan, ref fg, ref dim, ref fadeMilli);
+                continue;
+            }
+
+            int ch = char.ConvertToUtf32(line, i);
+            int adv = char.IsSurrogatePair(line, i) ? 2 : 1;
+            Color drawColor = FadeTowardBackground(dim ? DimColor(fg) : fg, fadeMilli);
+            if (_glyphAlpha < 255)
+                drawColor.A = (byte)(drawColor.A * _glyphAlpha / 255);
+            rowGlyphs.Add(ch);
+            rowColors.Add(drawColor);
+            i += adv;
+        }
+
+        glyphRows.Add(rowGlyphs.ToArray());
+        colorRows.Add(rowColors.ToArray());
+    }
+
+    private static Color LiftColor(Color color, float amount)
+    {
+        if (amount >= 0f)
+        {
+            return new Color(
+                (byte)Math.Clamp((int)MathF.Round(color.R + (255 - color.R) * amount), 0, 255),
+                (byte)Math.Clamp((int)MathF.Round(color.G + (255 - color.G) * amount), 0, 255),
+                (byte)Math.Clamp((int)MathF.Round(color.B + (255 - color.B) * amount), 0, 255),
+                color.A);
+        }
+
+        float keep = 1f + amount;
+        return new Color(
+            (byte)Math.Clamp((int)MathF.Round(color.R * keep), 0, 255),
+            (byte)Math.Clamp((int)MathF.Round(color.G * keep), 0, 255),
+            (byte)Math.Clamp((int)MathF.Round(color.B * keep), 0, 255),
+            color.A);
+    }
+
+    private static void DrawSolidQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color color, Rectangle clip)
+    {
+        float minX = MathF.Min(MathF.Min(a.X, b.X), MathF.Min(c.X, d.X));
+        float maxX = MathF.Max(MathF.Max(a.X, b.X), MathF.Max(c.X, d.X));
+        float minY = MathF.Min(MathF.Min(a.Y, b.Y), MathF.Min(c.Y, d.Y));
+        float maxY = MathF.Max(MathF.Max(a.Y, b.Y), MathF.Max(c.Y, d.Y));
+        if (maxX <= clip.X || minX >= clip.X + clip.Width || maxY <= clip.Y || minY >= clip.Y + clip.Height)
+            return;
+
+        FillConvexQuad(a, b, c, d, color, clip);
+    }
+
+    private static void FillConvexQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color color, Rectangle clip)
+    {
+        float minY = MathF.Min(MathF.Min(a.Y, b.Y), MathF.Min(c.Y, d.Y));
+        float maxY = MathF.Max(MathF.Max(a.Y, b.Y), MathF.Max(c.Y, d.Y));
+        int y0 = (int)MathF.Floor(MathF.Max(minY, clip.Y));
+        int y1 = (int)MathF.Ceiling(MathF.Min(maxY, clip.Y + clip.Height));
+        Span<Vector2> p = [a, b, c, d];
+        for (int y = y0; y < y1; y++)
+        {
+            float scan = y + 0.5f;
+            float left = float.PositiveInfinity;
+            float right = float.NegativeInfinity;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 s = p[i];
+                Vector2 e = p[(i + 1) % 4];
+                if ((s.Y <= scan && e.Y > scan) || (e.Y <= scan && s.Y > scan))
+                {
+                    float t = (scan - s.Y) / (e.Y - s.Y);
+                    float x = s.X + (e.X - s.X) * t;
+                    left = MathF.Min(left, x);
+                    right = MathF.Max(right, x);
+                }
+            }
+
+            if (right > left)
+                FillClipped(left, y, right - left, 1f, color, clip);
+        }
+    }
+
     /// <summary>Anonymous Pro has no shade glyphs, so the fill is stamped as a dither in the cell.</summary>
     private static void DrawShadeBlock(float x, float y, float w, float h, int level, Color color, Rectangle clip)
     {
@@ -2629,7 +3136,8 @@ internal static class AnsiConsoleRenderer
         float fontSize,
         float spacing,
         Rectangle clip,
-        float barHeight = 0f)
+        float barHeight = 0f,
+        bool pictureCubes = false)
     {
         float x = origin.X;
         float y = origin.Y;
@@ -2793,7 +3301,7 @@ internal static class AnsiConsoleRenderer
                 // repeat an SGR that the wall just used, so the hall dash in that same color
                 // would otherwise sit on the centered stem, one pixel off the door.
             }
-            else if (healthBar || ch == FullBlockCodepoint)
+            else if (healthBar || (ch == FullBlockCodepoint && !pictureCubes))
             {
                 float lineH = MeasureCellHeight(font, fontSize, spacing);
                 bool pinned = healthBar && pinHealthBarRow;
@@ -2829,7 +3337,7 @@ internal static class AnsiConsoleRenderer
                     Raylib.DrawTextEx(font, glyph, new Vector2(drawX, textY), fontSize, spacing, HealthBarInk);
                 }
             }
-            else if (ShadeLevel(ch) is >= 1 and <= 3)
+            else if (!pictureCubes && ShadeLevel(ch) is >= 1 and <= 3)
             {
                 float lineH = MeasureCellHeight(font, fontSize, spacing);
                 // Title rows meet the next row. A dither that stops on the last pixel otherwise opens a gap under the battlements.
@@ -2837,7 +3345,7 @@ internal static class AnsiConsoleRenderer
                     lineH += 1f;
                 DrawShadeBlock(drawX, drawY, glyphWidth, lineH, ShadeLevel(ch), drawColor, clip);
             }
-            else if (IsHalfBlock(ch))
+            else if (!pictureCubes && IsHalfBlock(ch))
             {
                 float lineH = MeasureCellHeight(font, fontSize, spacing);
                 DrawHalfBlock(ch, drawX, drawY, glyphWidth, lineH, drawColor, clip);

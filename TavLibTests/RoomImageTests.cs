@@ -454,7 +454,7 @@ public class RoomImageTests
 
         Assert.Equal(6, RoomImages.GroundRow(entrance));
         Assert.Equal(8, RoomImages.GroundRow(inn));
-        Assert.Equal(8, RoomImages.GroundRow(gatehouse));
+        Assert.Equal(9, RoomImages.GroundRow(gatehouse));
         Assert.Equal(10, RoomImages.GroundRow(courtyard));
         Assert.Equal(10, RoomImages.GroundRow(armory));
         Assert.Equal(9, RoomImages.GroundRow(cell));
@@ -492,7 +492,7 @@ public class RoomImageTests
         Assert.True(RoomImages.GroundRow(sluice) < sluice.Length - 1);
         Assert.Contains(AdventureLayout.RoomGroundMark, entrance[6], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, inn[8], StringComparison.Ordinal);
-        Assert.Contains(AdventureLayout.RoomGroundMark, gatehouse[8], StringComparison.Ordinal);
+        Assert.Contains(AdventureLayout.RoomGroundMark, gatehouse[9], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, courtyard[10], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, armory[10], StringComparison.Ordinal);
         Assert.Contains(AdventureLayout.RoomGroundMark, cell[9], StringComparison.Ordinal);

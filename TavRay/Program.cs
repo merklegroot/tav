@@ -39,6 +39,7 @@ public static class Program
                     Environment.Exit(0);
                 }
 
+                rayConsole.View.Update();
                 Raylib.BeginDrawing();
                 Raylib.ClearBackground(AnsiConsoleRenderer.Background);
                 int w = Raylib.GetScreenWidth();

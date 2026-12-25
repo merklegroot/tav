@@ -77,6 +77,14 @@ public class RayConsoleWrapper : IConsoleWrapper
     private EditorLayerOverlay? _presentedLayers;
     private EditorCanvasOverlay? _pendingCanvas;
     private EditorCanvasOverlay? _presentedCanvas;
+    private readonly ViewCamera _view = new();
+
+    public ViewCamera View => _view;
+
+    public RayConsoleWrapper()
+    {
+        ViewCamera.Current = _view;
+    }
 
     public bool IsOutputRedirected => false;
 
@@ -514,6 +522,8 @@ public class RayConsoleWrapper : IConsoleWrapper
 
             char c = (char)ch;
             if (char.IsAsciiLetter(c) || char.IsAsciiDigit(c))
+                continue;
+            if (ctrl && c is '+' or '-' or '=' or '0')
                 continue;
 
             EnqueueKey(new ConsoleKeyInfo(c, KeyFromChar(c), shift, alt, ctrl));
