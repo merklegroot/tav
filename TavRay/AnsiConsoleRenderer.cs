@@ -728,6 +728,8 @@ internal static class AnsiConsoleRenderer
             int[] layerOrder = new int[layers.Length];
             for (int i = 0; i < layerOrder.Length; i++)
                 layerOrder[i] = i;
+            // Match the extruded character depth so neighboring planes meet.
+            float layerDepth = MeasureGlyphWidth(font, "M", fontSize * scale, spacing);
             if (orbit)
             {
                 Array.Sort(layerOrder, (a, b) =>
@@ -735,13 +737,13 @@ internal static class AnsiConsoleRenderer
                     float za = ProjectOrbitPoint3(
                         pictureCenterX,
                         pivotY,
-                        (layers.Length - 1 - a) * cellWidth,
+                        (layers.Length - 1 - a) * layerDepth,
                         pictureCenterX,
                         pivotY).Z;
                     float zb = ProjectOrbitPoint3(
                         pictureCenterX,
                         pivotY,
-                        (layers.Length - 1 - b) * cellWidth,
+                        (layers.Length - 1 - b) * layerDepth,
                         pictureCenterX,
                         pivotY).Z;
                     return zb.CompareTo(za);
@@ -756,8 +758,8 @@ internal static class AnsiConsoleRenderer
 
                 bool near = layer == layers.Length - 1;
                 int behind = layers.Length - 1 - layer;
-                // Neighboring planes sit one character apart. Every plane stays on the near picture's grid.
-                float z = behind * cellWidth;
+                // Each plane's back meets the next plane, so the stack has no gap.
+                float z = behind * layerDepth;
                 float layerScale = scale;
                 float layerStep = step;
                 float layerX = originX;
