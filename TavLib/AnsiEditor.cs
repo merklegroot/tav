@@ -49,7 +49,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private int _layerDragTo = -1;
     private int _layerPanelScroll;
 
-    public void Run()
+    public void Run(string? startFile = null)
     {
         if (!_source.Available)
         {
@@ -57,6 +57,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             Pause();
             return;
         }
+
+        if (!string.IsNullOrWhiteSpace(startFile))
+            Edit(startFile);
 
         IReadOnlyList<string> files = _source.ListFiles();
         List<string> categories = Categories(files);

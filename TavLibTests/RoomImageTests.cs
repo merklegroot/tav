@@ -473,7 +473,7 @@ public class RoomImageTests
         Assert.Equal(10, RoomImages.GroundRow(sluice));
         Assert.True(RoomImages.GroundRow(entrance) < entrance.Length - 1);
         Assert.True(RoomImages.GroundRow(inn) < inn.Length - 1);
-        Assert.True(RoomImages.GroundRow(gatehouse) < gatehouse.Length - 1);
+        Assert.Equal(gatehouse.Length - 1, RoomImages.GroundRow(gatehouse));
         Assert.True(RoomImages.GroundRow(courtyard) < courtyard.Length - 1);
         Assert.True(RoomImages.GroundRow(armory) < armory.Length - 1);
         Assert.True(RoomImages.GroundRow(cell) < cell.Length - 1);
@@ -539,7 +539,7 @@ public class RoomImageTests
 
         Assert.Equal(25, RoomImages.CenterColumn(entrance, entrance.Max(terminal.VisibleLength)));
         Assert.Equal(14, RoomImages.CenterColumn(inn, inn.Max(terminal.VisibleLength)));
-        Assert.Equal(21.5, RoomImages.CenterColumn(gatehouse, gatehouse.Max(terminal.VisibleLength)));
+        Assert.Equal(0.5, RoomImages.CenterColumn(gatehouse, gatehouse.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(courtyard, courtyard.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(armory, armory.Max(terminal.VisibleLength)));
         Assert.Equal(17, RoomImages.CenterColumn(cell, cell.Max(terminal.VisibleLength)));

@@ -40,6 +40,10 @@ public class App(
             return;
         }
 
+        string? editFile = Environment.GetEnvironmentVariable("TAV_EDIT");
+        if (!string.IsNullOrWhiteSpace(editFile))
+            new AnsiEditor(terminal, console).Run(editFile);
+
         while (true)
         {
             if (!ShowStartScreen())
