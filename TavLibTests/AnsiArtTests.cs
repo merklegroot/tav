@@ -251,6 +251,81 @@ public class AnsiArtTests
     }
 
     [Fact]
+    public void Side_and_top_slices_read_and_write_the_depth_volume()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "ab",
+            "cd",
+            AdventureLayout.RoomLayerMark,
+            "wx",
+            "yz",
+        ]);
+        picture.MatchLayerSizes(2, 2);
+
+        AnsiPicture side = picture.ExtractSlice(LayerAxis.X, 0);
+        Assert.Equal(2, side.Width);
+        Assert.Equal(2, side.Height);
+        Assert.Equal('a', side.Rows[0][0].Glyph);
+        Assert.Equal('w', side.Rows[0][1].Glyph);
+        Assert.Equal('c', side.Rows[1][0].Glyph);
+        Assert.Equal('y', side.Rows[1][1].Glyph);
+
+        side.Rows[0][1].Glyph = 'Q';
+        picture.WriteSlice(LayerAxis.X, 0, side);
+        Assert.Equal('Q', picture.LayerAt(1).Rows[0][0].Glyph);
+        Assert.Equal('x', picture.Rows[0][1].Glyph);
+
+        AnsiPicture top = picture.ExtractSlice(LayerAxis.Y, 1);
+        Assert.Equal(2, top.Width);
+        Assert.Equal(2, top.Height);
+        Assert.Equal('c', top.Rows[0][0].Glyph);
+        Assert.Equal('y', top.Rows[1][0].Glyph);
+        Assert.Equal('z', top.Rows[1][1].Glyph);
+
+        top.Rows[1][1].Glyph = 'Z';
+        picture.WriteSlice(LayerAxis.Y, 1, top);
+        Assert.Equal('Z', picture.Rows[1][1].Glyph);
+    }
+
+    [Fact]
+    public void Insert_and_delete_slices_move_the_other_axes()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            AdventureLayout.RoomGroundMark + "ab",
+            "cd",
+        ]);
+        picture.CenterColumn = 1;
+        picture.MatchLayerSizes(2, 2);
+
+        Assert.Equal(1, picture.InsertSlice(LayerAxis.X, 1));
+        Assert.Equal(3, picture.Width);
+        Assert.Equal(' ', picture.Rows[0][1].Glyph);
+        Assert.Equal('b', picture.Rows[0][2].Glyph);
+        Assert.Equal(2, picture.CenterColumn);
+
+        Assert.True(picture.TryDeleteSlice(LayerAxis.X, 1));
+        Assert.Equal(2, picture.Width);
+        Assert.Equal('b', picture.Rows[0][1].Glyph);
+        Assert.Equal(1, picture.CenterColumn);
+
+        Assert.Equal(0, picture.InsertSlice(LayerAxis.Y, 0));
+        Assert.Equal(3, picture.Height);
+        Assert.Equal(' ', picture.Rows[0][0].Glyph);
+        Assert.Equal('a', picture.Rows[1][0].Glyph);
+        Assert.Equal(1, picture.GroundRow);
+
+        Assert.True(picture.TryDeleteSlice(LayerAxis.Y, 0));
+        Assert.Equal(2, picture.Height);
+        Assert.Equal('a', picture.Rows[0][0].Glyph);
+        Assert.Equal(0, picture.GroundRow);
+        Assert.True(picture.TryDeleteSlice(LayerAxis.X, 0));
+        Assert.Equal(1, picture.Width);
+        Assert.False(picture.TryDeleteSlice(LayerAxis.X, 0));
+    }
+
+    [Fact]
     public void Copy_and_paste_keep_glyphs_and_colors()
     {
         AnsiPicture picture = AnsiPicture.Parse(

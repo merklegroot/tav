@@ -50,6 +50,14 @@ public class AnsiClip
     public int Width => Rows.Count == 0 ? 0 : Rows[0].Count;
 }
 
+/// <summary>Which volume axis a layer slice sits on. Z is the stored depth stack.</summary>
+public enum LayerAxis
+{
+    Z,
+    X,
+    Y,
+}
+
 /// <summary>A rectangular ANSI picture loaded from a <c>.ans</c> file.</summary>
 public class AnsiPicture
 {
@@ -111,6 +119,189 @@ public class AnsiPicture
     public void Clear()
     {
         ClearRect(0, 0, Width, Height);
+    }
+
+    /// <summary>How many slices the volume has on <paramref name="axis"/>.</summary>
+    public int SliceCount(LayerAxis axis)
+    {
+        if (axis == LayerAxis.X)
+            return Math.Max(1, SharedWidth());
+        if (axis == LayerAxis.Y)
+            return Math.Max(1, SharedHeight());
+
+        return LayerCount;
+    }
+
+    /// <summary>
+    /// Builds one slice. Z is the stored plane. X is a side view with far on the left.
+    /// Y is a top view with far at the top.
+    /// </summary>
+    public AnsiPicture ExtractSlice(LayerAxis axis, int index)
+    {
+        MatchLayerSizes(1, 1);
+        if (axis == LayerAxis.Z)
+            return PlaneClone(LayerAt(Math.Clamp(index, 0, LayerCount - 1)));
+
+        var slice = new AnsiPicture();
+        if (axis == LayerAxis.X)
+        {
+            int x = Math.Clamp(index, 0, Width - 1);
+            slice.EnsureSize(LayerCount, Height);
+            for (int z = 0; z < LayerCount; z++)
+            {
+                AnsiPicture plane = LayerAt(z);
+                for (int y = 0; y < Height; y++)
+                    CopyCell(plane.Rows[y][x], slice.Rows[y][z]);
+            }
+
+            return slice;
+        }
+
+        int row = Math.Clamp(index, 0, Height - 1);
+        slice.EnsureSize(Width, LayerCount);
+        for (int z = 0; z < LayerCount; z++)
+        {
+            AnsiPicture plane = LayerAt(z);
+            for (int x = 0; x < Width; x++)
+                CopyCell(plane.Rows[row][x], slice.Rows[z][x]);
+        }
+
+        return slice;
+    }
+
+    /// <summary>Writes a slice back into the volume, growing it when the slice is larger.</summary>
+    public void WriteSlice(LayerAxis axis, int index, AnsiPicture slice)
+    {
+        if (axis == LayerAxis.Z)
+        {
+            AnsiPicture plane = LayerAt(Math.Clamp(index, 0, LayerCount - 1));
+            plane.Rows.Clear();
+            foreach (List<AnsiCell> row in slice.Rows)
+            {
+                var cloned = new List<AnsiCell>(row.Count);
+                foreach (AnsiCell cell in row)
+                    cloned.Add(cell.Clone());
+                plane.Rows.Add(cloned);
+            }
+
+            MatchLayerSizes(1, 1);
+            return;
+        }
+
+        MatchLayerSizes(1, 1);
+        if (axis == LayerAxis.X)
+        {
+            int x = Math.Clamp(index, 0, Math.Max(0, Width - 1));
+            MatchLayerSizes(x + 1, slice.Height);
+            while (LayerCount < slice.Width)
+                InsertBlankLayer(LayerCount);
+
+            for (int z = 0; z < slice.Width && z < LayerCount; z++)
+            {
+                AnsiPicture plane = LayerAt(z);
+                for (int y = 0; y < slice.Height && y < plane.Height; y++)
+                    CopyCell(slice.Rows[y][z], plane.Rows[y][x]);
+            }
+
+            return;
+        }
+
+        int destRow = Math.Clamp(index, 0, Math.Max(0, Height - 1));
+        MatchLayerSizes(slice.Width, destRow + 1);
+        while (LayerCount < slice.Height)
+            InsertBlankLayer(LayerCount);
+
+        for (int z = 0; z < slice.Height && z < LayerCount; z++)
+        {
+            AnsiPicture plane = LayerAt(z);
+            for (int x = 0; x < slice.Width && x < plane.Width; x++)
+                CopyCell(slice.Rows[z][x], plane.Rows[destRow][x]);
+        }
+    }
+
+    /// <summary>Inserts a blank slice on <paramref name="axis"/>. Returns the new slice index.</summary>
+    public int InsertSlice(LayerAxis axis, int index)
+    {
+        MatchLayerSizes(1, 1);
+        if (axis == LayerAxis.Z)
+            return InsertBlankLayer(index);
+
+        if (axis == LayerAxis.X)
+        {
+            int at = Math.Clamp(index, 0, Width);
+            for (int z = 0; z < LayerCount; z++)
+            {
+                foreach (List<AnsiCell> row in LayerAt(z).Rows)
+                    row.Insert(Math.Min(at, row.Count), new AnsiCell());
+            }
+
+            if (CenterColumn >= at)
+                CenterColumn++;
+            return at;
+        }
+
+        int rowAt = Math.Clamp(index, 0, Height);
+        for (int z = 0; z < LayerCount; z++)
+        {
+            AnsiPicture plane = LayerAt(z);
+            var blank = new List<AnsiCell>(plane.Width);
+            for (int x = 0; x < plane.Width; x++)
+                blank.Add(new AnsiCell());
+            plane.Rows.Insert(Math.Min(rowAt, plane.Rows.Count), blank);
+        }
+
+        if (GroundRow >= rowAt)
+            GroundRow++;
+        return rowAt;
+    }
+
+    /// <summary>Removes one slice. The last remaining slice on that axis stays.</summary>
+    public bool TryDeleteSlice(LayerAxis axis, int index)
+    {
+        MatchLayerSizes(1, 1);
+        if (axis == LayerAxis.Z)
+            return TryDeleteLayer(index);
+
+        if (axis == LayerAxis.X)
+        {
+            if (Width <= 1 || index < 0 || index >= Width)
+                return false;
+
+            for (int z = 0; z < LayerCount; z++)
+            {
+                foreach (List<AnsiCell> row in LayerAt(z).Rows)
+                {
+                    if (index < row.Count)
+                        row.RemoveAt(index);
+                }
+            }
+
+            if (CenterColumn > index)
+                CenterColumn--;
+            else if (CenterColumn >= 0 && (int)Math.Round(CenterColumn) == index)
+                CenterColumn = Math.Clamp(index, 0, Width - 1);
+            return true;
+        }
+
+        if (Height <= 1 || index < 0 || index >= Height)
+            return false;
+
+        for (int z = 0; z < LayerCount; z++)
+            LayerAt(z).Rows.RemoveAt(index);
+
+        if (GroundRow > index)
+            GroundRow--;
+        else if (GroundRow == index)
+            GroundRow = Math.Clamp(index, 0, Height - 1);
+        return true;
+    }
+
+    private static void CopyCell(AnsiCell source, AnsiCell dest)
+    {
+        dest.Glyph = source.Glyph;
+        dest.ColorCode = source.ColorCode;
+        dest.Color256 = source.Color256;
+        dest.Dim = source.Dim;
     }
 
     /// <summary>

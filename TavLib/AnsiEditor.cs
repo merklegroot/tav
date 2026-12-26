@@ -37,6 +37,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private readonly AnsiSource _source = new();
     private AnsiClip? _clip;
     private char? _fillGlyph;
+    private LayerAxis _axis = LayerAxis.Z;
+    private AnsiPicture? _view;
+    private int _slice;
 
     public void Run()
     {
@@ -134,8 +137,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     {
         AnsiPicture document = AnsiPicture.Parse(ReadLines(_source.ReadText(relativePath)));
         EnsureEditorSize(document);
+        _axis = LayerAxis.Z;
         int layerIndex = document.LayerCount - 1;
-        AnsiPicture picture = document.LayerAt(layerIndex);
+        AnsiPicture picture = LoadView(document, layerIndex);
         int cursorX = 0;
         int cursorY = 0;
         int scrollX = 0;
@@ -153,8 +157,10 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         while (true)
         {
-            layerIndex = Math.Clamp(layerIndex, 0, document.LayerCount - 1);
-            picture = document.LayerAt(layerIndex);
+            CommitView(document, layerIndex);
+            layerIndex = Math.Clamp(layerIndex, 0, document.SliceCount(_axis) - 1);
+            _slice = layerIndex;
+            picture = LoadView(document, layerIndex);
             cursorX = Math.Clamp(cursorX, 0, picture.Width - 1);
             cursorY = Math.Clamp(cursorY, 0, picture.Height - 1);
             KeepCursorVisible(picture, cursorX, cursorY, ref scrollX, ref scrollY);
@@ -183,10 +189,24 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                         continue;
                     }
 
+                    if (!hit.Dragging && TryPickAxis(relativePath, dirty, hit.Column, hit.Row, out LayerAxis pickedAxis))
+                    {
+                        if (pickedAxis != _axis)
+                        {
+                            CommitView(document, layerIndex);
+                            SwitchAxis(document, pickedAxis, ref layerIndex, ref cursorX, ref cursorY, clipState);
+                            status = AxisName(_axis);
+                        }
+
+                        handledPointer = true;
+                        continue;
+                    }
+
                     if (!hit.Dragging && TryPickLayer(relativePath, document, dirty, layerIndex, hit.Column, hit.Row, out int pickedLayer))
                     {
                         if (pickedLayer != layerIndex)
                         {
+                            CommitView(document, layerIndex);
                             layerIndex = pickedLayer;
                             clipState.Selection = null;
                             status = LayerLabel(document, layerIndex);
@@ -357,6 +377,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
             if (choice == 's')
             {
+                CommitView(document, layerIndex);
                 _source.WriteText(relativePath, document.ToFileText());
                 leave = true;
             }
@@ -369,11 +390,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             if (undo.Count == 0)
                 return;
 
+            CommitView(document, layerIndex);
             redo.Add(document.Clone());
             document.ReplaceWith(undo[^1]);
             undo.RemoveAt(undo.Count - 1);
-            layerIndex = Math.Clamp(layerIndex, 0, document.LayerCount - 1);
-            picture = document.LayerAt(layerIndex);
+            layerIndex = Math.Clamp(layerIndex, 0, document.SliceCount(_axis) - 1);
+            picture = LoadView(document, layerIndex);
             cursorX = Math.Min(cursorX, picture.Width - 1);
             cursorY = Math.Min(cursorY, picture.Height - 1);
             clipState.Selection = ClampSelection(clipState.Selection, picture);
@@ -386,11 +408,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             if (redo.Count == 0)
                 return;
 
+            CommitView(document, layerIndex);
             undo.Add(document.Clone());
             document.ReplaceWith(redo[^1]);
             redo.RemoveAt(redo.Count - 1);
-            layerIndex = Math.Clamp(layerIndex, 0, document.LayerCount - 1);
-            picture = document.LayerAt(layerIndex);
+            layerIndex = Math.Clamp(layerIndex, 0, document.SliceCount(_axis) - 1);
+            picture = LoadView(document, layerIndex);
             cursorX = Math.Min(cursorX, picture.Width - 1);
             cursorY = Math.Min(cursorY, picture.Height - 1);
             clipState.Selection = ClampSelection(clipState.Selection, picture);
@@ -400,6 +423,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         if (IsSave(key))
         {
+            CommitView(document, layerIndex);
             savedText = document.ToFileText();
             _source.WriteText(relativePath, savedText);
             dirty = false;
@@ -407,15 +431,25 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
-        if (document.LayerCount > 1 && TryLayerStep(key, out int layerStep))
+        if (document.SliceCount(_axis) > 1 && TryLayerStep(key, out int layerStep))
         {
-            int next = Math.Clamp(layerIndex + layerStep, 0, document.LayerCount - 1);
+            CommitView(document, layerIndex);
+            int next = Math.Clamp(layerIndex + layerStep, 0, document.SliceCount(_axis) - 1);
             if (next == layerIndex)
                 return;
 
             layerIndex = next;
             clipState.Selection = null;
             status = LayerLabel(document, layerIndex);
+            return;
+        }
+
+        if (key.KeyChar == 'v' && !key.Modifiers.HasFlag(ConsoleModifiers.Control))
+        {
+            CommitView(document, layerIndex);
+            LayerAxis next = _axis == LayerAxis.Z ? LayerAxis.X : _axis == LayerAxis.X ? LayerAxis.Y : LayerAxis.Z;
+            SwitchAxis(document, next, ref layerIndex, ref cursorX, ref cursorY, clipState);
+            status = AxisName(_axis);
             return;
         }
 
@@ -697,6 +731,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             AnsiSwatch ink = CurrentInk(palette, sampled);
             char fillGlyph = _fillGlyph ?? DefaultFillGlyph;
             _fillGlyph = fillGlyph;
+            CommitView(document, layerIndex);
             AnsiPicture before = document.Clone();
             if (!picture.FloodFill(canvasX, canvasY, fillGlyph, ink.ColorCode, ink.Color256, ink.Dim, recolorOnly: false))
             {
@@ -805,7 +840,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         }
     }
 
-    private static void ErasePointer(
+    private void ErasePointer(
         AnsiPicture document,
         AnsiPicture picture,
         PointerCell hit,
@@ -840,7 +875,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         EraseAt(document, picture, hit, canvasX, canvasY, undo, redo, ref cursorX, ref cursorY, ref painting, ref dirty);
     }
 
-    private static void EraseAt(
+    private void EraseAt(
         AnsiPicture document,
         AnsiPicture picture,
         PointerCell hit,
@@ -1022,8 +1057,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     {
         var buffer = ScreenBuffer.ForGameLayout(AdventureLayout.ScreenRows, terminal, console);
         string mark = dirty ? " *" : "";
-        string layerText = document.LayerCount > 1 ? "  " + LayerStrip(document, layerIndex) : "";
-        buffer.DrawText(0, 0, terminal.Title("== ANSI ==") + "  " + terminal.Muted(relativePath + mark + layerText));
+        string axisText = "  " + AxisStrip();
+        string layerText = document.SliceCount(_axis) > 1 ? "  " + LayerStrip(document, layerIndex) : "";
+        buffer.DrawText(0, 0, terminal.Title("== ANSI ==") + "  " + terminal.Muted(TitlePath(relativePath) + mark) + axisText + terminal.Muted(layerText));
 
         for (int row = 0; row < CanvasRows; row++)
         {
@@ -1077,7 +1113,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             });
     }
 
-    private static EditorLayerOverlay? VisibleLayers(
+    private EditorLayerOverlay? VisibleLayers(
         AnsiPicture document,
         int layerIndex,
         int scrollX,
@@ -1086,13 +1122,14 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         int cursorY,
         AnsiPicture picture)
     {
-        if (document.LayerCount < 2)
+        int slices = document.SliceCount(_axis);
+        if (slices < 2)
             return null;
 
-        var lines = new string[document.LayerCount][];
-        for (int layer = 0; layer < document.LayerCount; layer++)
+        var lines = new string[slices][];
+        for (int layer = 0; layer < slices; layer++)
         {
-            AnsiPicture plane = document.LayerAt(layer);
+            AnsiPicture plane = _axis == LayerAxis.Z ? document.LayerAt(layer) : document.ExtractSlice(_axis, layer);
             var visible = new string[CanvasRows];
             for (int row = 0; row < CanvasRows; row++)
                 visible[row] = plane.RenderLine(scrollY + row, scrollX, CanvasColumns);
@@ -1493,33 +1530,167 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         document.MatchLayerSizes(8, 4);
     }
 
-    private static string LayerLabel(AnsiPicture document, int layerIndex)
+    private AnsiPicture LoadView(AnsiPicture document, int slice)
+    {
+        _slice = slice;
+        _view = _axis == LayerAxis.Z
+            ? document.LayerAt(slice)
+            : document.ExtractSlice(_axis, slice);
+        return _view;
+    }
+
+    private void CommitView(AnsiPicture document, int slice)
+    {
+        if (_axis == LayerAxis.Z || _view is null)
+            return;
+
+        document.WriteSlice(_axis, slice, _view);
+        document.MatchLayerSizes(1, 1);
+    }
+
+    private void SwitchAxis(
+        AnsiPicture document,
+        LayerAxis axis,
+        ref int layerIndex,
+        ref int cursorX,
+        ref int cursorY,
+        EditorClipState clipState)
+    {
+        SlicePlace place = PlaceOnAxis(axis, layerIndex, cursorX, cursorY);
+        _axis = axis;
+        layerIndex = Math.Clamp(place.Slice, 0, document.SliceCount(_axis) - 1);
+        _slice = layerIndex;
+        AnsiPicture picture = LoadView(document, layerIndex);
+        cursorX = Math.Clamp(place.X, 0, picture.Width - 1);
+        cursorY = Math.Clamp(place.Y, 0, picture.Height - 1);
+        clipState.Selection = null;
+    }
+
+    private SlicePlace PlaceOnAxis(LayerAxis axis, int slice, int cursorX, int cursorY)
+    {
+        int x = cursorX;
+        int y = cursorY;
+        int z = slice;
+        if (_axis == LayerAxis.X)
+        {
+            x = slice;
+            z = cursorX;
+        }
+        else if (_axis == LayerAxis.Y)
+        {
+            y = slice;
+            z = cursorY;
+        }
+
+        if (axis == LayerAxis.X)
+            return new SlicePlace { Slice = x, X = z, Y = y };
+        if (axis == LayerAxis.Y)
+            return new SlicePlace { Slice = y, X = x, Y = z };
+
+        return new SlicePlace { Slice = z, X = x, Y = y };
+    }
+
+    private string FartherName() =>
+        _axis == LayerAxis.X ? "left" : _axis == LayerAxis.Y ? "upper" : "deeper";
+
+    private string NearerName() =>
+        _axis == LayerAxis.X ? "right" : _axis == LayerAxis.Y ? "lower" : "shallower";
+
+    private string LayerLabel(AnsiPicture document, int layerIndex)
     {
         int shown = layerIndex + 1;
+        int count = document.SliceCount(_axis);
+        string unit = _axis == LayerAxis.X ? "col" : _axis == LayerAxis.Y ? "row" : "layer";
         if (layerIndex == 0)
-            return $"layer {shown}/{document.LayerCount} far";
-        if (layerIndex == document.LayerCount - 1)
-            return $"layer {shown}/{document.LayerCount} near";
+            return $"{unit} {shown}/{count} {SliceEndName(0, count)}";
+        if (layerIndex == count - 1)
+            return $"{unit} {shown}/{count} {SliceEndName(count - 1, count)}";
 
-        return $"layer {shown}/{document.LayerCount}";
+        return $"{unit} {shown}/{count}";
     }
 
-    private static string LayerStrip(AnsiPicture document, int layerIndex)
+    private string LayerStrip(AnsiPicture document, int layerIndex)
     {
+        int count = document.SliceCount(_axis);
+        if (count > 6)
+            return $"{layerIndex + 1}/{count}";
+
         var parts = new List<string>();
-        for (int i = 0; i < document.LayerCount; i++)
+        for (int i = 0; i < count; i++)
             parts.Add(LayerStripName(document, layerIndex, i));
 
-        return LayerLabel(document, layerIndex) + "  " + string.Join(" ", parts);
+        return string.Join(" ", parts);
     }
 
-    private static string LayerStripName(AnsiPicture document, int layerIndex, int index)
+    private string LayerStripName(AnsiPicture document, int layerIndex, int index)
     {
-        string name = index == 0 ? "far" : index == document.LayerCount - 1 ? "near" : (index + 1).ToString();
+        int count = document.SliceCount(_axis);
+        string name = index == 0 || index == count - 1 ? SliceEndName(index, count) : (index + 1).ToString();
         return index == layerIndex ? "[" + name + "]" : name;
     }
 
-    private static bool TryPickLayer(
+    private string SliceEndName(int index, int count)
+    {
+        if (_axis == LayerAxis.X)
+            return index == 0 ? "left" : "right";
+        if (_axis == LayerAxis.Y)
+            return index == 0 ? "top" : "bottom";
+
+        return index == 0 ? "far" : "near";
+    }
+
+    private string AxisStrip()
+    {
+        string front = _axis == LayerAxis.Z ? "[front]" : "front";
+        string side = _axis == LayerAxis.X ? "[side]" : "side";
+        string top = _axis == LayerAxis.Y ? "[top]" : "top";
+        return front + " " + side + " " + top;
+    }
+
+    private static string AxisName(LayerAxis axis) =>
+        axis == LayerAxis.X ? "side" : axis == LayerAxis.Y ? "top" : "front";
+
+    private static string TitlePath(string relativePath) => Path.GetFileName(relativePath);
+
+    private int TitleAxisStart(string relativePath, bool dirty) =>
+        "== ANSI ==".Length + 2 + TitlePath(relativePath).Length + (dirty ? 2 : 0) + 2;
+
+    private bool TryPickAxis(string relativePath, bool dirty, int column, int row, out LayerAxis axis)
+    {
+        axis = _axis;
+        if (row != 0)
+            return false;
+
+        int start = TitleAxisStart(relativePath, dirty);
+        string strip = AxisStrip();
+        if (HitsAxis(strip, column - start, "front"))
+        {
+            axis = LayerAxis.Z;
+            return true;
+        }
+
+        if (HitsAxis(strip, column - start, "side"))
+        {
+            axis = LayerAxis.X;
+            return true;
+        }
+
+        if (HitsAxis(strip, column - start, "top"))
+        {
+            axis = LayerAxis.Y;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HitsAxis(string strip, int column, string token)
+    {
+        int start = strip.IndexOf(token, StringComparison.Ordinal);
+        return start >= 0 && column >= start && column < start + token.Length;
+    }
+
+    private bool TryPickLayer(
         string relativePath,
         AnsiPicture document,
         bool dirty,
@@ -1529,12 +1700,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         out int layer)
     {
         layer = -1;
-        if (row != 0 || document.LayerCount < 2)
+        int count = document.SliceCount(_axis);
+        if (row != 0 || count < 2 || count > 6)
             return false;
 
-        int start = "== ANSI ==".Length + 2 + relativePath.Length + (dirty ? 2 : 0) + 2;
-        start += LayerLabel(document, layerIndex).Length + 2;
-        for (int i = 0; i < document.LayerCount; i++)
+        int start = TitleAxisStart(relativePath, dirty) + AxisStrip().Length + 2;
+        for (int i = 0; i < count; i++)
         {
             string name = LayerStripName(document, layerIndex, i);
             if (column >= start && column < start + name.Length)
@@ -1599,8 +1770,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         return c == 'z' && key.Modifiers.HasFlag(ConsoleModifiers.Shift);
     }
 
-    private static void Remember(List<AnsiPicture> undo, List<AnsiPicture> redo, AnsiPicture picture)
+    private void Remember(List<AnsiPicture> undo, List<AnsiPicture> redo, AnsiPicture picture)
     {
+        CommitView(picture, _slice);
         undo.Add(picture.Clone());
         if (undo.Count > 100)
             undo.RemoveAt(0);
@@ -1651,12 +1823,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         && glyph != SelectStamp
         && glyph != FillStamp;
 
-    private static string HelpText(AnsiPicture document) =>
-        document.LayerCount > 1
-            ? "}{ add  ^Del del  ]/[ layer  Ctrl+Z/Y  Ctrl+S"
-            : "} deeper  { shallower  add a layer  Ctrl+S save";
+    private string HelpText(AnsiPicture document) =>
+        document.SliceCount(_axis) > 1
+            ? "}{ add  ^Del del  ]/[ slice  v axis  Ctrl+Z/Y  Ctrl+S"
+            : "} add  v axis  Ctrl+S save";
 
-    private static bool TryPickHelp(AnsiPicture document, int column, int row, out HelpAction action)
+    private bool TryPickHelp(AnsiPicture document, int column, int row, out HelpAction action)
     {
         action = HelpAction.None;
         if (row != AdventureLayout.ScreenRows - 2)
@@ -1696,6 +1868,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (HitsHelp(help, column, "Ctrl+S"))
         {
             action = HelpAction.Save;
+            return true;
+        }
+
+        if (HitsHelp(help, column, "v axis") || HitsHelp(help, column, "axis"))
+        {
+            action = HelpAction.Axis;
             return true;
         }
 
@@ -1746,17 +1924,28 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         if (action == HelpAction.Deeper || action == HelpAction.Shallower)
         {
-            if (document.LayerCount <= 1)
+            if (document.SliceCount(_axis) <= 1)
                 return;
 
+            CommitView(document, layerIndex);
             int step = action == HelpAction.Deeper ? -1 : 1;
-            int next = Math.Clamp(layerIndex + step, 0, document.LayerCount - 1);
+            int next = Math.Clamp(layerIndex + step, 0, document.SliceCount(_axis) - 1);
             if (next == layerIndex)
                 return;
 
             layerIndex = next;
+            _slice = layerIndex;
             clipState.Selection = null;
             status = LayerLabel(document, layerIndex);
+            return;
+        }
+
+        if (action == HelpAction.Axis)
+        {
+            CommitView(document, layerIndex);
+            LayerAxis next = _axis == LayerAxis.Z ? LayerAxis.X : _axis == LayerAxis.X ? LayerAxis.Y : LayerAxis.Z;
+            SwitchAxis(document, next, ref layerIndex, ref cursorX, ref cursorY, clipState);
+            status = AxisName(_axis);
             return;
         }
 
@@ -1802,7 +1991,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         key.Modifiers.HasFlag(ConsoleModifiers.Control)
         && key.Key is ConsoleKey.Delete or ConsoleKey.Backspace;
 
-    private static void AddLayer(
+    private void AddLayer(
         AnsiPicture document,
         List<AnsiPicture> undo,
         List<AnsiPicture> redo,
@@ -1816,17 +2005,18 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     {
         Remember(undo, redo, document);
         int insertAt = deeper ? layerIndex : layerIndex + 1;
-        layerIndex = document.InsertBlankLayer(insertAt);
+        layerIndex = document.InsertSlice(_axis, insertAt);
+        _slice = layerIndex;
         document.MatchLayerSizes(8, 4);
-        AnsiPicture picture = document.LayerAt(layerIndex);
+        AnsiPicture picture = LoadView(document, layerIndex);
         cursorX = Math.Clamp(cursorX, 0, picture.Width - 1);
         cursorY = Math.Clamp(cursorY, 0, picture.Height - 1);
         clipState.Selection = null;
         dirty = true;
-        status = deeper ? "Added deeper layer" : "Added shallower layer";
+        status = deeper ? "Added " + FartherName() + " slice" : "Added " + NearerName() + " slice";
     }
 
-    private static void DeleteLayer(
+    private void DeleteLayer(
         AnsiPicture document,
         List<AnsiPicture> undo,
         List<AnsiPicture> redo,
@@ -1837,26 +2027,29 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         ref string status,
         EditorClipState clipState)
     {
-        if (document.LayerCount <= 1)
+        if (document.SliceCount(_axis) <= 1)
         {
             Remember(undo, redo, document);
-            document.LayerAt(layerIndex).Clear();
+            AnsiPicture slice = LoadView(document, layerIndex);
+            slice.Clear();
+            CommitView(document, layerIndex);
             clipState.Selection = null;
             dirty = true;
-            status = "Cleared layer";
+            status = "Cleared slice";
             return;
         }
 
         Remember(undo, redo, document);
-        document.TryDeleteLayer(layerIndex);
-        layerIndex = Math.Clamp(layerIndex, 0, document.LayerCount - 1);
+        document.TryDeleteSlice(_axis, layerIndex);
+        layerIndex = Math.Clamp(layerIndex, 0, document.SliceCount(_axis) - 1);
+        _slice = layerIndex;
         document.MatchLayerSizes(8, 4);
-        AnsiPicture picture = document.LayerAt(layerIndex);
+        AnsiPicture picture = LoadView(document, layerIndex);
         cursorX = Math.Clamp(cursorX, 0, picture.Width - 1);
         cursorY = Math.Clamp(cursorY, 0, picture.Height - 1);
         clipState.Selection = null;
         dirty = true;
-        status = "Deleted layer";
+        status = "Deleted slice";
     }
 
     private static AnsiClip CopySelection(AnsiPicture picture, AnsiSelection? selection, int cursorX, int cursorY)
@@ -2107,6 +2300,13 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         };
     }
 
+    private class SlicePlace
+    {
+        public int Slice { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+    }
+
     private class FileListRepeat
     {
         public int Direction { get; set; }
@@ -2123,6 +2323,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         Deeper,
         Shallower,
         Save,
+        Axis,
     }
 
     private class FileListChoice
