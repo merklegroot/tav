@@ -2779,6 +2779,10 @@ internal static class AnsiConsoleRenderer
             advances.Add(rowAdvance);
         }
 
+        var titleArts = new bool[glyphs.Count];
+        for (int row = 0; row < plane.Length; row++)
+            titleArts[row] = plane[row].Contains(Tav.AdventureLayout.TitleArtMark, StringComparison.Ordinal);
+
         var extruded = new List<ExtrudedPictureGlyph>();
         for (int row = 0; row < glyphs.Count; row++)
         {
@@ -2817,6 +2821,9 @@ internal static class AnsiConsoleRenderer
                         Below = below,
                         Left = left,
                         Right = right,
+                        TitleArt = titleArts[row],
+                        AboveTitleArt = row > 0 && titleArts[row - 1],
+                        BelowTitleArt = row + 1 < titleArts.Length && titleArts[row + 1],
                         Depth = depth,
                     });
                 }
@@ -2830,16 +2837,22 @@ internal static class AnsiConsoleRenderer
         foreach (ExtrudedPictureGlyph glyph in extruded)
         {
             DrawExtrudedCharacter(
+                font,
                 glyph.X,
                 glyph.Y,
                 glyph.Width,
                 glyph.Height,
+                fontSize,
+                spacing,
                 glyph.Char,
                 glyph.Color,
                 glyph.Above,
                 glyph.Below,
                 glyph.Left,
                 glyph.Right,
+                glyph.TitleArt,
+                glyph.AboveTitleArt,
+                glyph.BelowTitleArt,
                 clip,
                 view);
         }
@@ -2859,24 +2872,43 @@ internal static class AnsiConsoleRenderer
         public int Below { get; init; }
         public int Left { get; init; }
         public int Right { get; init; }
+        public bool TitleArt { get; init; }
+        public bool AboveTitleArt { get; init; }
+        public bool BelowTitleArt { get; init; }
         public float Depth { get; init; }
     }
 
     private static bool IsExtrudedPictureGlyph(int ch) =>
-        ShadeLevel(ch) > 0 || IsHalfBlock(ch);
+        ch > ' ' && !char.IsControl((char)Math.Min(ch, char.MaxValue));
 
-    /// <summary>Extrude one block character. Depth matches the cell width.</summary>
+    private static readonly Dictionary<long, PictureGlyphMask> PictureGlyphMasks = new();
+
+    private struct PictureGlyphMask
+    {
+        public bool[,] Occupied { get; init; }
+        public int Cols { get; init; }
+        public int Rows { get; init; }
+        public int PadRows { get; init; }
+    }
+
+    /// <summary>Extrude one picture character. Depth matches the cell width.</summary>
     private static void DrawExtrudedCharacter(
+        Font font,
         float x,
         float y,
         float cellW,
         float cellH,
+        float fontSize,
+        float spacing,
         int ch,
         Color color,
         int above,
         int below,
         int left,
         int right,
+        bool titleArt,
+        bool aboveTitleArt,
+        bool belowTitleArt,
         Rectangle clip,
         PictureCubeView view)
     {
@@ -2887,8 +2919,9 @@ internal static class AnsiConsoleRenderer
         Color topColor = LiftColor(color, 0.36f);
         Color sideColor = LiftColor(color, -0.38f);
         Color liftedColor = view.Floor ? LiftColor(color, 0.18f) : LiftColor(color, -0.22f);
+        PictureGlyphMask selfMask = PictureGlyphMaskFor(font, ch, cellW, cellH, fontSize, spacing, titleArt, cols, rows, pixel, clip);
 
-        bool Occupied(int glyph, int col, int row, int glyphCols, int glyphRows)
+        bool Occupied(int glyph, int col, int row, int glyphCols, int glyphRows, bool glyphTitleArt)
         {
             if (!IsExtrudedPictureGlyph(glyph))
                 return false;
@@ -2904,24 +2937,39 @@ internal static class AnsiConsoleRenderer
                 return row >= glyphRows / 2;
             if (glyph == LeftHalfBlockCodepoint)
                 return col < glyphCols / 2;
-            return col >= glyphCols / 2;
+            if (IsHalfBlock(glyph))
+                return col >= glyphCols / 2;
+
+            PictureGlyphMask mask = glyph == ch && glyphTitleArt == titleArt
+                ? selfMask
+                : PictureGlyphMaskFor(font, glyph, cellW, cellH, fontSize, spacing, glyphTitleArt, glyphCols, glyphRows, pixel, clip);
+            int maskRow = row + mask.PadRows;
+            if (col < 0 || col >= mask.Cols || maskRow < 0 || maskRow >= mask.Occupied.GetLength(0))
+                return false;
+
+            return mask.Occupied[maskRow, col];
         }
 
         bool Filled(int col, int row)
         {
             if (row < 0)
-                return Occupied(above, Math.Clamp(col, 0, cols - 1), rows - 1, cols, rows);
-            if (row >= rows)
-                return Occupied(below, Math.Clamp(col, 0, cols - 1), 0, cols, rows);
-            if (col < 0)
-                return Occupied(left, cols - 1, Math.Clamp(row, 0, rows - 1), cols, rows);
-            if (col >= cols)
-                return Occupied(right, 0, Math.Clamp(row, 0, rows - 1), cols, rows);
+            {
+                if (row >= -selfMask.PadRows)
+                    return Occupied(ch, Math.Clamp(col, 0, cols - 1), row, cols, rows, titleArt);
+                return Occupied(above, Math.Clamp(col, 0, cols - 1), rows + row, cols, rows, aboveTitleArt);
+            }
 
-            return Occupied(ch, col, row, cols, rows);
+            if (row >= rows)
+                return Occupied(below, Math.Clamp(col, 0, cols - 1), row - rows, cols, rows, belowTitleArt);
+            if (col < 0)
+                return Occupied(left, cols - 1, Math.Clamp(row, 0, rows - 1), cols, rows, titleArt);
+            if (col >= cols)
+                return Occupied(right, 0, Math.Clamp(row, 0, rows - 1), cols, rows, titleArt);
+
+            return Occupied(ch, col, row, cols, rows, titleArt);
         }
 
-        for (int row = rows - 1; row >= 0; row--)
+        for (int row = rows - 1; row >= -selfMask.PadRows; row--)
         {
             for (int col = 0; col < cols; col++)
             {
@@ -3019,6 +3067,163 @@ internal static class AnsiConsoleRenderer
                 }
             }
         }
+    }
+
+    private static PictureGlyphMask PictureGlyphMaskFor(
+        Font font,
+        int ch,
+        float cellW,
+        float cellH,
+        float fontSize,
+        float spacing,
+        bool titleArt,
+        int cols,
+        int rows,
+        int pixel,
+        Rectangle pictureClip)
+    {
+        int texW = Math.Max(1, (int)MathF.Ceiling(cellW));
+        int texH = Math.Max(1, (int)MathF.Ceiling(cellH));
+        int pad = titleArt && ch == '|' ? texH : 0;
+        long key = ((long)ch << 32)
+            ^ ((long)texW << 20)
+            ^ ((long)texH << 8)
+            ^ (titleArt ? 1L : 0L)
+            ^ ((long)pixel << 40);
+        if (PictureGlyphMasks.TryGetValue(key, out PictureGlyphMask cached))
+            return cached;
+
+        int padRows = pad > 0 ? Math.Max(1, (int)MathF.Ceiling(pad / (float)pixel)) : 0;
+        var occupied = new bool[rows + padRows, cols];
+        Rlgl.DrawRenderBatchActive();
+        Raylib.EndScissorMode();
+        FramebufferState caller = FramebufferState.Save();
+        RenderTexture2D target = Raylib.LoadRenderTexture(texW, texH + pad);
+        caller.Restore();
+        if (Raylib.IsRenderTextureReady(target))
+        {
+            FramebufferState previous = FramebufferState.Save();
+            Raylib.BeginTextureMode(target);
+            Raylib.ClearBackground(new Color((byte)0, (byte)0, (byte)0, (byte)0));
+            var maskClip = new Rectangle(0, 0, texW, texH + pad);
+            DrawPictureGlyphMask(
+                font,
+                ch,
+                0f,
+                pad,
+                cellW,
+                fontSize,
+                spacing,
+                titleArt,
+                maskClip);
+            Raylib.EndTextureMode();
+            previous.Restore();
+
+            Image image = Raylib.LoadImageFromTexture(target.Texture);
+            Raylib.ImageFlipVertical(ref image);
+            for (int row = -padRows; row < rows; row++)
+            {
+                for (int col = 0; col < cols; col++)
+                {
+                    int x0 = Math.Clamp(col * pixel, 0, texW - 1);
+                    int y0 = Math.Clamp(pad + row * pixel, 0, texH + pad - 1);
+                    int x1 = Math.Clamp(x0 + pixel, 1, texW);
+                    int y1 = Math.Clamp(y0 + pixel, 1, texH + pad);
+                    bool filled = false;
+                    for (int y = y0; y < y1 && !filled; y++)
+                    {
+                        for (int x = x0; x < x1; x++)
+                        {
+                            if (Raylib.GetImageColor(image, x, y).A > 32)
+                            {
+                                filled = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    occupied[row + padRows, col] = filled;
+                }
+            }
+
+            Raylib.UnloadImage(image);
+            Raylib.UnloadRenderTexture(target);
+            previous.Restore();
+        }
+
+        BeginPictureScissor(pictureClip);
+
+        var mask = new PictureGlyphMask
+        {
+            Occupied = occupied,
+            Cols = cols,
+            Rows = rows,
+            PadRows = padRows,
+        };
+        PictureGlyphMasks[key] = mask;
+        return mask;
+    }
+
+    /// <summary>Draw one room-picture glyph the same way the flat picture pass would.</summary>
+    private static void DrawPictureGlyphMask(
+        Font font,
+        int ch,
+        float drawX,
+        float drawY,
+        float cellW,
+        float fontSize,
+        float spacing,
+        bool titleArt,
+        Rectangle clip)
+    {
+        Color color = new((byte)255, (byte)255, (byte)255, (byte)255);
+        string glyph = char.ConvertFromUtf32(ch);
+        if (titleArt && ch == '│')
+        {
+            float lineH = MeasureCellHeight(font, fontSize, spacing);
+            float thickness = MathF.Max(1f, MathF.Round(cellW / 8f));
+            float left = MathF.Round(drawX);
+            float right = MathF.Round(drawX + cellW);
+            float top = MathF.Round(drawY);
+            float bottom = MathF.Round(drawY + lineH);
+            float stemX = left + MathF.Floor((right - left - thickness) / 2f);
+            float ruleY = TitleArtRuleY(top, bottom, thickness);
+            FillClipped(stemX, top, thickness, ruleY + thickness - top, color, clip);
+            return;
+        }
+
+        if (IsRoomBorder(ch))
+        {
+            DrawRoomBorder(font, ch, drawX, drawY, cellW, fontSize, spacing, 0f, color, null, 0, clip);
+            return;
+        }
+
+        if (titleArt && IsTitleArtGlyph(ch))
+        {
+            DrawTitleArtGlyph(font, glyph, 0, glyph.Length, ch, drawX, drawY, cellW, fontSize, spacing, color, clip);
+            return;
+        }
+
+        if (ch == SmileyCodepoint)
+            DrawSmiley(drawX, drawY, cellW, fontSize, color, clip);
+        else if (ch == LockCodepoint)
+            DrawLock(drawX, drawY, cellW, fontSize, color, clip);
+        else if (ch == UpTriangleCodepoint)
+            DrawTriangleGlyph(true, drawX, drawY, cellW, fontSize, color, clip);
+        else if (ch == DownTriangleCodepoint)
+            DrawTriangleGlyph(false, drawX, drawY, cellW, fontSize, color, clip);
+        else if (ch == IntersectionCodepoint)
+            DrawSetGlyph(true, drawX, drawY, cellW, fontSize, color, clip);
+        else if (ch == UnionCodepoint)
+            DrawSetGlyph(false, drawX, drawY, cellW, fontSize, color, clip);
+        else if (ch == RiseDiagonalCodepoint)
+            DrawCellDiagonal(font, true, drawX, drawY, cellW, fontSize, spacing, color, clip);
+        else if (ch == FallDiagonalCodepoint)
+            DrawCellDiagonal(font, false, drawX, drawY, cellW, fontSize, spacing, color, clip);
+        else if (Cp437Bitmap(ch) is byte[] cp437)
+            DrawBitmap(cp437, drawX, drawY, cellW, fontSize, color, clip);
+        else
+            Raylib.DrawTextEx(font, glyph, new Vector2(drawX, drawY), fontSize, spacing, color);
     }
 
     private static void DrawExtrudedQuad(

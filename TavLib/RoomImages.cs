@@ -84,6 +84,87 @@ public static class RoomImages
     /// <summary>Column that sits on the room center. An unmarked picture uses the middle of its width.</summary>
     public static double CenterColumn(string[] lines, int sourceColumns)
     {
+        int marked = MarkedCenterColumn(lines);
+        if (marked >= 0)
+            return marked;
+
+        return Math.Max(1, sourceColumns) / 2.0;
+    }
+
+    /// <summary>Widest visible row across every depth plane.</summary>
+    public static int SharedColumns(string[][] layers, Func<string, int> visibleLength)
+    {
+        int columns = 1;
+        foreach (string[] layer in layers)
+        {
+            foreach (string line in layer)
+                columns = Math.Max(columns, visibleLength(line));
+        }
+
+        return columns;
+    }
+
+    /// <summary>Tallest depth plane.</summary>
+    public static int SharedRows(string[][] layers)
+    {
+        int rows = 0;
+        foreach (string[] layer in layers)
+            rows = Math.Max(rows, layer.Length);
+        return rows;
+    }
+
+    /// <summary>Center mark from any plane, otherwise the middle of the shared width.</summary>
+    public static double SharedCenterColumn(string[][] layers, int sourceColumns)
+    {
+        for (int layer = layers.Length - 1; layer >= 0; layer--)
+        {
+            int marked = MarkedCenterColumn(layers[layer]);
+            if (marked >= 0)
+                return marked;
+        }
+
+        return Math.Max(1, sourceColumns) / 2.0;
+    }
+
+    /// <summary>Ground mark from the near plane, then any other plane, otherwise the last shared row.</summary>
+    public static int SharedGroundRow(string[][] layers, int sourceRows)
+    {
+        for (int layer = layers.Length - 1; layer >= 0; layer--)
+        {
+            int marked = MarkedGroundRow(layers[layer]);
+            if (marked >= 0)
+                return marked;
+        }
+
+        return Math.Max(0, sourceRows - 1);
+    }
+
+    /// <summary>True when any plane is marked as a floor.</summary>
+    public static bool SharedFloor(string[][] layers)
+    {
+        foreach (string[] layer in layers)
+        {
+            if (IsFloor(layer))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Pads a plane with blank rows so every layer shares one grid.</summary>
+    public static string[] PadRows(string[] lines, int rows)
+    {
+        if (lines.Length >= rows)
+            return lines;
+
+        var padded = new string[rows];
+        for (int i = 0; i < rows; i++)
+            padded[i] = i < lines.Length ? lines[i] : "";
+        return padded;
+    }
+
+    private static int MarkedCenterColumn(string[] lines)
+    {
         for (int i = 0; i < lines.Length; i++)
         {
             int column = VisibleColumnOf(lines[i], AdventureLayout.RoomCenterMark);
@@ -91,7 +172,18 @@ public static class RoomImages
                 return column;
         }
 
-        return Math.Max(1, sourceColumns) / 2.0;
+        return -1;
+    }
+
+    private static int MarkedGroundRow(string[] lines)
+    {
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].Contains(AdventureLayout.RoomGroundMark, StringComparison.Ordinal))
+                return i;
+        }
+
+        return -1;
     }
 
     /// <summary>True when the picture is a floor plan. Unmarked pictures are facades.</summary>

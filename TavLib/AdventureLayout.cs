@@ -1954,23 +1954,15 @@ public static class AdventureLayout
         if (artLayers.Length == 0 || opacity <= 0)
             return null;
 
-        string[] art = artLayers[^1];
-        if (art.Length == 0)
+        int sourceRows = RoomImages.SharedRows(artLayers);
+        if (sourceRows == 0)
             return null;
 
-        int sourceColumns = 1;
-        var lines = new string[art.Length];
-        for (int i = 0; i < art.Length; i++)
-        {
-            string line = t.UseAnsi ? art[i] : t.StripAnsi(art[i]);
-            sourceColumns = Math.Max(sourceColumns, t.VisibleLength(line));
-            lines[i] = t.UseAnsi ? TitleArtMark + line : line;
-        }
-
+        int sourceColumns = RoomImages.SharedColumns(artLayers, t.VisibleLength);
         var layers = new string[artLayers.Length][];
         for (int layer = 0; layer < artLayers.Length; layer++)
         {
-            string[] src = artLayers[layer];
+            string[] src = RoomImages.PadRows(artLayers[layer], sourceRows);
             var marked = new string[src.Length];
             for (int i = 0; i < src.Length; i++)
             {
@@ -1980,6 +1972,8 @@ public static class AdventureLayout
 
             layers[layer] = marked;
         }
+
+        string[] lines = layers[^1];
 
         var titleLines = WrapText(room.Name, Math.Max(1, MainRoomOuterWidth - 2));
         if (titleLines.Count > 2)
@@ -2003,10 +1997,10 @@ public static class AdventureLayout
             CellHeight = MainViewRoomViewportRows,
             Lines = lines,
             SourceColumns = sourceColumns,
-            GroundRow = RoomImages.GroundRow(art),
-            CenterColumn = RoomImages.CenterColumn(art, sourceColumns),
+            GroundRow = RoomImages.SharedGroundRow(artLayers, sourceRows),
+            CenterColumn = RoomImages.SharedCenterColumn(artLayers, sourceColumns),
             UprightInRoom = true,
-            FloorInRoom = RoomImages.IsFloor(art),
+            FloorInRoom = RoomImages.SharedFloor(artLayers),
             Title = string.Join('\n', titleLines),
             OffsetColumns = offsetColumns,
             OffsetRows = offsetRows,
