@@ -40,6 +40,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private LayerAxis _axis = LayerAxis.Z;
     private AnsiPicture? _view;
     private int _slice;
+    private char? _stampBeforeDropper;
 
     public void Run()
     {
@@ -633,6 +634,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         if (!hit.Dragging && TryPickDropper(hit.Column, hit.Row))
         {
+            _stampBeforeDropper = IsPaintGlyph(stamp) ? stamp : _fillGlyph;
             stamp = DropperStamp;
             return;
         }
@@ -764,6 +766,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 return;
 
             SampleCell(picture.Rows[canvasY][canvasX], ref palette, ref sampled, ref stamp);
+            if (stamp == DropperStamp)
+                stamp = _stampBeforeDropper;
             if (IsPaintGlyph(stamp))
                 _fillGlyph = stamp;
             cursorX = canvasX;
