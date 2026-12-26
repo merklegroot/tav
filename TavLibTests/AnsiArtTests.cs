@@ -76,6 +76,23 @@ public class AnsiArtTests
     }
 
     [Fact]
+    public void Flood_fill_paints_the_open_gap_between_two_shapes()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "▒▒  ▒▒",
+            "▒▒  ▒▒",
+        ]);
+
+        Assert.True(picture.FloodFill(2, 0, '▒', 90, color256: false, dim: false, recolorOnly: false));
+        Assert.Equal('▒', picture.Rows[0][2].Glyph);
+        Assert.Equal('▒', picture.Rows[0][3].Glyph);
+        Assert.Equal('▒', picture.Rows[1][2].Glyph);
+        Assert.Equal(90, picture.Rows[0][2].ColorCode);
+        Assert.Equal('▒', picture.Rows[0][0].Glyph);
+    }
+
+    [Fact]
     public void Parse_keeps_256_color_brown_through_a_save()
     {
         AnsiPicture picture = AnsiPicture.Parse(["\x1b[38;5;130m##\x1b[0m"]);

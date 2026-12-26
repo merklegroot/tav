@@ -31,6 +31,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const char DropperStamp = '\u0002';
     private const char SelectStamp = '\u0003';
     private const char FillStamp = '\u0004';
+    private const char DefaultFillGlyph = '▒';
     private const string EraserLabel = "erase";
 
     private readonly AnsiSource _source = new();
@@ -177,10 +178,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                     if (!hit.Dragging && TryPickChart(hit.Column, hit.Row))
                     {
                         if (PickCp437(stamp) is char chartGlyph)
-                        {
-                            stamp = chartGlyph;
-                            _fillGlyph = chartGlyph;
-                        }
+                            ChooseGlyph(chartGlyph, ref stamp);
                         handledPointer = true;
                         continue;
                     }
@@ -451,10 +449,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 't')
         {
             if (PickCp437(stamp) is char chartGlyph)
-            {
-                stamp = chartGlyph;
-                _fillGlyph = chartGlyph;
-            }
+                ChooseGlyph(chartGlyph, ref stamp);
             return;
         }
 
@@ -551,6 +546,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (glyph < ' ' || glyph == '\t' || glyph == '\r')
             return;
 
+        if (stamp == FillStamp)
+        {
+            _fillGlyph = glyph;
+            return;
+        }
+
         Remember(undo, redo, document);
         Paint(picture, cursorX, cursorY, glyph, CurrentInk(palette, sampled));
         stamp = null;
@@ -622,6 +623,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         if (!hit.Dragging && TryPickFill(hit.Column, hit.Row))
         {
+            if (IsPaintGlyph(stamp))
+                _fillGlyph = stamp;
+            _fillGlyph ??= DefaultFillGlyph;
             stamp = FillStamp;
             clipState.Selection = null;
             return;
@@ -629,8 +633,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
         if (!hit.Dragging && TryPickGlyph(hit.Column, hit.Row, out char glyph))
         {
-            stamp = glyph;
-            _fillGlyph = glyph;
+            ChooseGlyph(glyph, ref stamp);
             clipState.Selection = null;
             return;
         }
@@ -661,7 +664,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         bool canMove = clipState.Selection is AnsiSelection existing
             && existing.Contains(canvasX, canvasY)
             && (selecting || stamp is null);
-        if (!erasing && !dropping && !filling && (canvasX >= picture.Width || canvasY >= picture.Height))
+        if (!erasing && !dropping && (canvasX >= picture.Width || canvasY >= picture.Height))
             picture.EnsureSize(Math.Max(picture.Width, canvasX + 1), Math.Max(picture.Height, canvasY + 1));
 
         if (canMove || selecting || clipState.Moving)
@@ -690,14 +693,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         {
             if (hit.Dragging)
                 return;
-            if (canvasX >= picture.Width || canvasY >= picture.Height)
-                return;
 
             AnsiSwatch ink = CurrentInk(palette, sampled);
-            bool recolorOnly = _fillGlyph is null;
-            char fillGlyph = _fillGlyph ?? picture.Rows[canvasY][canvasX].Glyph;
+            char fillGlyph = _fillGlyph ?? DefaultFillGlyph;
+            _fillGlyph = fillGlyph;
             AnsiPicture before = document.Clone();
-            if (!picture.FloodFill(canvasX, canvasY, fillGlyph, ink.ColorCode, ink.Color256, ink.Dim, recolorOnly))
+            if (!picture.FloodFill(canvasX, canvasY, fillGlyph, ink.ColorCode, ink.Color256, ink.Dim, recolorOnly: false))
             {
                 cursorX = canvasX;
                 cursorY = canvasY;
@@ -728,6 +729,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 return;
 
             SampleCell(picture.Rows[canvasY][canvasX], ref palette, ref sampled, ref stamp);
+            if (IsPaintGlyph(stamp))
+                _fillGlyph = stamp;
             cursorX = canvasX;
             cursorY = canvasY;
             return;
@@ -1049,7 +1052,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 : stamp == SelectStamp
                     ? "  select"
                     : stamp == FillStamp
-                        ? "  fill"
+                        ? "  fill " + (_fillGlyph ?? DefaultFillGlyph)
                         : stamp is char chosen ? "  stamp " + chosen : "";
         string selectText = selection is null ? "" : $"  {selection.Width}x{selection.Height}";
         string help = HelpText(document);
@@ -1120,7 +1123,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             {
                 char glyph = glyphs[i];
                 int x = 1 + i * 2;
-                string text = glyph == stamp ? terminal.Accent(glyph.ToString()) : glyph.ToString();
+                bool marked = glyph == stamp || (stamp == FillStamp && glyph == (_fillGlyph ?? DefaultFillGlyph));
+                string text = marked ? terminal.Accent(glyph.ToString()) : glyph.ToString();
                 buffer.DrawText(x, CharRow + row, text);
             }
         }
@@ -1632,6 +1636,20 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         row == CharRow + GlyphRows.Length - 1
         && column >= FillLeft
         && column < FillLeft + FillLabel.Length + 1;
+
+    private void ChooseGlyph(char glyph, ref char? stamp)
+    {
+        _fillGlyph = glyph;
+        if (stamp != FillStamp)
+            stamp = glyph;
+    }
+
+    private static bool IsPaintGlyph(char? stamp) =>
+        stamp is char glyph
+        && glyph != EraserStamp
+        && glyph != DropperStamp
+        && glyph != SelectStamp
+        && glyph != FillStamp;
 
     private static string HelpText(AnsiPicture document) =>
         document.LayerCount > 1
