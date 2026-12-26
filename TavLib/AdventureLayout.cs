@@ -2118,6 +2118,33 @@ public class SelectionOverlay
     public int Height { get; set; }
 }
 
+/// <summary>One card in the editor's layer stack. Pixels are 0xRRGGBB, or 0 for an empty sample.</summary>
+public class LayerPanelCard
+{
+    public string Name { get; init; } = "";
+    public int ThumbWidth { get; init; }
+    public int ThumbHeight { get; init; }
+    public int[] Pixels { get; init; } = [];
+}
+
+/// <summary>
+/// Graphical layer stack beside the ANSI editor canvas. Drag a card to reorder.
+/// Text consoles ignore it.
+/// </summary>
+public class EditorLayerPanel
+{
+    public int Column { get; init; }
+    public int Row { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public int Active { get; init; }
+    public int DragFrom { get; init; } = -1;
+    public int DragTo { get; init; } = -1;
+    public int Scroll { get; init; }
+    public int CardRows { get; init; } = 1;
+    public LayerPanelCard[] Cards { get; init; } = [];
+}
+
 /// <summary>Border and cell grid around the ANSI editor drawing area. Text consoles ignore it.</summary>
 public class EditorCanvasOverlay
 {

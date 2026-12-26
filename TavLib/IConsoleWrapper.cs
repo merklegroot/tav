@@ -120,6 +120,14 @@ public interface IConsoleWrapper
     {
     }
 
+    /// <summary>
+    /// Draws the editor's graphical layer stack on the next flushed frame. Pass null to clear it.
+    /// Text consoles ignore it. A frame that does not set an overlay draws none.
+    /// </summary>
+    void SetEditorLayerPanel(EditorLayerPanel? panel)
+    {
+    }
+
     void FlushOutput();
 
     /// <summary>True when the host can report a click as a text cell.</summary>
@@ -141,5 +149,8 @@ public class PointerCell
     public int Row { get; init; }
     public bool Dragging { get; init; }
     public bool Right { get; init; }
+
+    /// <summary>True for the single event sent when the button is released.</summary>
+    public bool Released { get; init; }
 }
 

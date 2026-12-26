@@ -6,7 +6,11 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const int CanvasTop = 1;
     private const int CanvasRows = 11;
     private const int CanvasLeft = 1;
-    private const int CanvasColumns = AdventureLayout.ScreenWidth - 2;
+    private const int LayerPanelColumns = 12;
+    private const int CanvasColumns = AdventureLayout.ScreenWidth - 2 - LayerPanelColumns;
+    private const int LayerPanelLeft = CanvasLeft + CanvasColumns;
+    private const int LayerThumbWidth = 24;
+    private const int LayerThumbHeight = 12;
     private const int CharRow = 13;
     private const int ColorRow = 18;
     private const int PaletteStep = 4;
@@ -41,6 +45,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private AnsiPicture? _view;
     private int _slice;
     private char? _stampBeforeDropper;
+    private int _layerDragFrom = -1;
+    private int _layerDragTo = -1;
+    private int _layerPanelScroll;
 
     public void Run()
     {
@@ -139,6 +146,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         AnsiPicture document = AnsiPicture.Parse(ReadLines(_source.ReadText(relativePath)));
         EnsureEditorSize(document);
         _axis = LayerAxis.Z;
+        _layerDragFrom = -1;
+        _layerDragTo = -1;
+        _layerPanelScroll = 0;
         int layerIndex = document.LayerCount - 1;
         AnsiPicture picture = LoadView(document, layerIndex);
         int cursorX = 0;
@@ -177,7 +187,22 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 {
                     if (hit.Right)
                     {
-                        ErasePointer(document, picture, hit, scrollX, scrollY, undo, redo, ref cursorX, ref cursorY, ref painting, ref dirty, clipState);
+                        if (LayerPanelIndex(document, hit.Column, hit.Row) < 0)
+                            ErasePointer(document, picture, hit, scrollX, scrollY, undo, redo, ref cursorX, ref cursorY, ref painting, ref dirty, clipState);
+                        handledPointer = true;
+                        continue;
+                    }
+
+                    if (hit.Released)
+                    {
+                        if (_layerDragFrom >= 0)
+                            FinishLayerDrag(document, undo, redo, ref layerIndex, ref dirty, ref status, clipState);
+                        handledPointer = true;
+                        continue;
+                    }
+
+                    if (HandleLayerPanel(document, hit, undo, redo, ref layerIndex, ref dirty, ref status, clipState))
+                    {
                         handledPointer = true;
                         continue;
                     }
@@ -442,6 +467,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             layerIndex = next;
             clipState.Selection = null;
             status = LayerLabel(document, layerIndex);
+            return;
+        }
+
+        if (document.SliceCount(_axis) > 1 && TryLayerMove(key, out int moveStep))
+        {
+            MoveLayer(document, undo, redo, moveStep, ref layerIndex, ref dirty, ref status, clipState);
             return;
         }
 
@@ -1114,7 +1145,215 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
                 Row = CanvasTop,
                 Width = CanvasColumns,
                 Height = CanvasRows,
-            });
+            },
+            layerPanel: VisibleLayerPanel(document, layerIndex));
+    }
+
+    private EditorLayerPanel VisibleLayerPanel(AnsiPicture document, int layerIndex)
+    {
+        int count = document.SliceCount(_axis);
+        int cardRows = LayerCardRows(count);
+        SyncLayerPanelScroll(count, cardRows);
+        var cards = new LayerPanelCard[count];
+        for (int i = 0; i < count; i++)
+        {
+            AnsiPicture slice = _axis == LayerAxis.Z ? document.LayerAt(i) : document.ExtractSlice(_axis, i);
+            cards[i] = new LayerPanelCard
+            {
+                Name = LayerCardName(count, i),
+                ThumbWidth = LayerThumbWidth,
+                ThumbHeight = LayerThumbHeight,
+                Pixels = SampleThumb(slice),
+            };
+        }
+
+        return new EditorLayerPanel
+        {
+            Column = LayerPanelLeft,
+            Row = CanvasTop,
+            Width = LayerPanelColumns,
+            Height = CanvasRows,
+            Active = layerIndex,
+            DragFrom = _layerDragFrom,
+            DragTo = _layerDragTo,
+            Scroll = _layerPanelScroll,
+            CardRows = cardRows,
+            Cards = cards,
+        };
+    }
+
+    private static int LayerCardRows(int count)
+    {
+        if (count <= 3)
+            return 3;
+        if (count <= 5)
+            return 2;
+        return 1;
+    }
+
+    private void SyncLayerPanelScroll(int count, int cardRows)
+    {
+        int visible = Math.Max(1, CanvasRows / Math.Max(1, cardRows));
+        if (_slice < _layerPanelScroll)
+            _layerPanelScroll = _slice;
+        if (_slice >= _layerPanelScroll + visible)
+            _layerPanelScroll = _slice - visible + 1;
+        _layerPanelScroll = Math.Clamp(_layerPanelScroll, 0, Math.Max(0, count - visible));
+    }
+
+    private string LayerCardName(int count, int index)
+    {
+        if (index == 0 || index == count - 1)
+            return SliceEndName(index, count);
+        return (index + 1).ToString();
+    }
+
+    private static int[] SampleThumb(AnsiPicture slice)
+    {
+        var pixels = new int[LayerThumbWidth * LayerThumbHeight];
+        int width = Math.Max(1, slice.Width);
+        int height = Math.Max(1, slice.Height);
+        for (int y = 0; y < LayerThumbHeight; y++)
+        {
+            int sy = Math.Min(height - 1, y * height / LayerThumbHeight);
+            for (int x = 0; x < LayerThumbWidth; x++)
+            {
+                int sx = Math.Min(width - 1, x * width / LayerThumbWidth);
+                pixels[y * LayerThumbWidth + x] = ThumbRgb(slice.Rows[sy][sx]);
+            }
+        }
+
+        return pixels;
+    }
+
+    private static int ThumbRgb(AnsiCell cell)
+    {
+        if (cell.Glyph == ' ')
+            return 0;
+
+        int r;
+        int g;
+        int b;
+        if (cell.Color256 && cell.ColorCode == 130)
+        {
+            r = 140;
+            g = 92;
+            b = 52;
+        }
+        else
+        {
+            (r, g, b) = AnsiRgb(cell.ColorCode);
+        }
+
+        if (cell.Dim)
+        {
+            r = Math.Max(70, r * 3 / 4);
+            g = Math.Max(70, g * 3 / 4);
+            b = Math.Max(70, b * 3 / 4);
+        }
+
+        return (r << 16) | (g << 8) | b;
+    }
+
+    private static (int R, int G, int B) AnsiRgb(int code) => code switch
+    {
+        30 => (40, 40, 40),
+        31 => (170, 40, 40),
+        32 => (40, 170, 60),
+        33 => (180, 160, 40),
+        34 => (50, 80, 180),
+        35 => (170, 50, 170),
+        36 => (40, 160, 170),
+        37 => (190, 190, 190),
+        90 => (110, 110, 110),
+        91 => (230, 80, 80),
+        92 => (80, 220, 100),
+        93 => (240, 210, 80),
+        94 => (90, 140, 240),
+        95 => (230, 100, 230),
+        96 => (80, 220, 230),
+        97 => (240, 240, 240),
+        _ => (200, 200, 200),
+    };
+
+    private int LayerPanelIndex(AnsiPicture document, int column, int row)
+    {
+        if (column < LayerPanelLeft || column >= LayerPanelLeft + LayerPanelColumns)
+            return -1;
+        if (row < CanvasTop || row >= CanvasTop + CanvasRows)
+            return -1;
+
+        int count = document.SliceCount(_axis);
+        int cardRows = LayerCardRows(count);
+        int visible = Math.Max(1, CanvasRows / cardRows);
+        int slot = (row - CanvasTop) / cardRows;
+        if (slot >= visible)
+            return -1;
+
+        int index = _layerPanelScroll + slot;
+        if (index < 0 || index >= count)
+            return -1;
+
+        return index;
+    }
+
+    private bool HandleLayerPanel(
+        AnsiPicture document,
+        PointerCell hit,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int layerIndex,
+        ref bool dirty,
+        ref string status,
+        EditorClipState clipState)
+    {
+        if (_layerDragFrom >= 0 && hit.Dragging)
+        {
+            int over = LayerPanelIndex(document, Math.Clamp(hit.Column, LayerPanelLeft, LayerPanelLeft + LayerPanelColumns - 1), hit.Row);
+            if (over >= 0)
+                _layerDragTo = over;
+            return true;
+        }
+
+        if (hit.Dragging)
+            return false;
+
+        int index = LayerPanelIndex(document, hit.Column, hit.Row);
+        if (index < 0)
+            return false;
+
+        CommitView(document, layerIndex);
+        layerIndex = index;
+        _slice = index;
+        _layerDragFrom = index;
+        _layerDragTo = index;
+        clipState.Selection = null;
+        status = LayerLabel(document, layerIndex);
+        return true;
+    }
+
+    private void FinishLayerDrag(
+        AnsiPicture document,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int layerIndex,
+        ref bool dirty,
+        ref string status,
+        EditorClipState clipState)
+    {
+        int from = _layerDragFrom;
+        int to = _layerDragTo;
+        _layerDragFrom = -1;
+        _layerDragTo = -1;
+        if (from < 0 || to < 0 || from == to)
+            return;
+
+        Remember(undo, redo, document);
+        layerIndex = document.MoveSlice(_axis, from, to);
+        _slice = layerIndex;
+        clipState.Selection = null;
+        dirty = true;
+        status = "Moved slice";
     }
 
     private EditorLayerOverlay? VisibleLayers(
@@ -1562,6 +1801,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     {
         SlicePlace place = PlaceOnAxis(axis, layerIndex, cursorX, cursorY);
         _axis = axis;
+        _layerDragFrom = -1;
+        _layerDragTo = -1;
+        _layerPanelScroll = 0;
         layerIndex = Math.Clamp(place.Slice, 0, document.SliceCount(_axis) - 1);
         _slice = layerIndex;
         AnsiPicture picture = LoadView(document, layerIndex);
@@ -1829,7 +2071,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
     private string HelpText(AnsiPicture document) =>
         document.SliceCount(_axis) > 1
-            ? "}{ add  ^Del del  ]/[ slice  v axis  Ctrl+Z/Y  Ctrl+S"
+            ? "}{ add  ^Del del  ]/[ slice  drag layers  v axis  Ctrl+Z/Y  Ctrl+S"
             : "} add  v axis  Ctrl+S save";
 
     private bool TryPickHelp(AnsiPicture document, int column, int row, out HelpAction action)
@@ -1866,6 +2108,18 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (HitsHelp(help, column, "["))
         {
             action = HelpAction.Shallower;
+            return true;
+        }
+
+        if (HitsHelp(help, column, "<"))
+        {
+            action = HelpAction.MoveFarther;
+            return true;
+        }
+
+        if (HitsHelp(help, column, ">"))
+        {
+            action = HelpAction.MoveNearer;
             return true;
         }
 
@@ -1944,6 +2198,13 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
+        if (action == HelpAction.MoveFarther || action == HelpAction.MoveNearer)
+        {
+            int step = action == HelpAction.MoveFarther ? -1 : 1;
+            MoveLayer(document, undo, redo, step, ref layerIndex, ref dirty, ref status, clipState);
+            return;
+        }
+
         if (action == HelpAction.Axis)
         {
             CommitView(document, layerIndex);
@@ -1994,6 +2255,50 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private static bool IsDeleteLayer(ConsoleKeyInfo key) =>
         key.Modifiers.HasFlag(ConsoleModifiers.Control)
         && key.Key is ConsoleKey.Delete or ConsoleKey.Backspace;
+
+    private static bool TryLayerMove(ConsoleKeyInfo key, out int step)
+    {
+        step = 0;
+        if (key.Modifiers.HasFlag(ConsoleModifiers.Control))
+            return false;
+
+        if (key.KeyChar == '<')
+        {
+            step = -1;
+            return true;
+        }
+
+        if (key.KeyChar == '>')
+        {
+            step = 1;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void MoveLayer(
+        AnsiPicture document,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        int step,
+        ref int layerIndex,
+        ref bool dirty,
+        ref string status,
+        EditorClipState clipState)
+    {
+        int count = document.SliceCount(_axis);
+        int dest = layerIndex + step;
+        if (count <= 1 || dest < 0 || dest >= count)
+            return;
+
+        Remember(undo, redo, document);
+        layerIndex = document.MoveSlice(_axis, layerIndex, dest);
+        _slice = layerIndex;
+        clipState.Selection = null;
+        dirty = true;
+        status = "Moved slice";
+    }
 
     private void AddLayer(
         AnsiPicture document,
@@ -2328,6 +2633,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         Shallower,
         Save,
         Axis,
+        MoveFarther,
+        MoveNearer,
     }
 
     private class FileListChoice

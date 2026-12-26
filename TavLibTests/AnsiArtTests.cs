@@ -326,6 +326,36 @@ public class AnsiArtTests
     }
 
     [Fact]
+    public void Move_slice_reorders_the_current_axis()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "far",
+            AdventureLayout.RoomLayerMark,
+            "mid",
+            AdventureLayout.RoomLayerMark,
+            AdventureLayout.RoomGroundMark + "near",
+        ]);
+        picture.MatchLayerSizes(4, 1);
+        picture.CenterColumn = 0;
+
+        Assert.Equal(0, picture.MoveSlice(LayerAxis.Z, 2, 0));
+        Assert.Equal('n', picture.LayerAt(0).Rows[0][0].Glyph);
+        Assert.Equal('f', picture.LayerAt(1).Rows[0][0].Glyph);
+        Assert.Equal('m', picture.LayerAt(2).Rows[0][0].Glyph);
+        Assert.Equal(0, picture.GroundRow);
+
+        Assert.Equal(1, picture.MoveSlice(LayerAxis.X, 0, 1));
+        Assert.Equal('e', picture.LayerAt(0).Rows[0][0].Glyph);
+        Assert.Equal('n', picture.LayerAt(0).Rows[0][1].Glyph);
+        Assert.Equal(1, picture.CenterColumn);
+
+        picture.GroundRow = 0;
+        Assert.Equal(0, picture.MoveSlice(LayerAxis.Y, 0, 0));
+        Assert.Equal(0, picture.GroundRow);
+    }
+
+    [Fact]
     public void Copy_and_paste_keep_glyphs_and_colors()
     {
         AnsiPicture picture = AnsiPicture.Parse(

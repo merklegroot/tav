@@ -76,6 +76,8 @@ public class RayConsoleWrapper : IConsoleWrapper
     private EditorLayerOverlay? _presentedLayers;
     private EditorCanvasOverlay? _pendingCanvas;
     private EditorCanvasOverlay? _presentedCanvas;
+    private EditorLayerPanel? _pendingLayerPanel;
+    private EditorLayerPanel? _presentedLayerPanel;
     private readonly ViewCamera _view = new();
 
     public ViewCamera View => _view;
@@ -315,6 +317,12 @@ public class RayConsoleWrapper : IConsoleWrapper
             _pendingCanvas = overlay;
     }
 
+    public void SetEditorLayerPanel(EditorLayerPanel? panel)
+    {
+        lock (_ioLock)
+            _pendingLayerPanel = panel;
+    }
+
     public void FlushOutput()
     {
         lock (_ioLock)
@@ -331,6 +339,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         _presentedSelection = _pendingSelection;
         _presentedLayers = _pendingLayers;
         _presentedCanvas = _pendingCanvas;
+        _presentedLayerPanel = _pendingLayerPanel;
     }
 
     /// <summary>Last flushed screen text (ANSI), for CI snapshot dumps.</summary>
@@ -364,6 +373,7 @@ public class RayConsoleWrapper : IConsoleWrapper
         SelectionOverlay? selection;
         EditorLayerOverlay? layers;
         EditorCanvasOverlay? canvas;
+        EditorLayerPanel? layerPanel;
         lock (_ioLock)
         {
             surface = _presented;
@@ -374,12 +384,14 @@ public class RayConsoleWrapper : IConsoleWrapper
             selection = _presentedSelection;
             layers = _presentedLayers;
             canvas = _presentedCanvas;
+            layerPanel = _presentedLayerPanel;
         }
 
         float ratio = AnsiConsoleRenderer.DrawScreen(surface, RayMonoFont.Font, contentArea, scroll, scroll2, pictures, nudge);
         AnsiConsoleRenderer.DrawEditorLayerOverlay(RayMonoFont.Font, contentArea, layers);
         AnsiConsoleRenderer.DrawEditorCanvasOverlay(RayMonoFont.Font, contentArea, canvas);
         AnsiConsoleRenderer.DrawSelectionOverlay(RayMonoFont.Font, contentArea, selection);
+        AnsiConsoleRenderer.DrawEditorLayerPanel(RayMonoFont.Font, contentArea, layerPanel);
         if (ratio > 0f)
             Volatile.Write(ref _cellHeightToWidthRatio, ratio);
 
@@ -575,6 +587,20 @@ public class RayConsoleWrapper : IConsoleWrapper
                 _lastRightPointerColumn = -1;
                 _lastRightPointerRow = -1;
                 return;
+            }
+
+            if (_pointerHeld)
+            {
+                lock (_keyLock)
+                {
+                    _clicks.Enqueue(new PointerCell
+                    {
+                        Column = Math.Max(0, _lastPointerColumn),
+                        Row = Math.Max(0, _lastPointerRow),
+                        Released = true,
+                    });
+                    Monitor.PulseAll(_keyLock);
+                }
             }
 
             _pointerHeld = false;

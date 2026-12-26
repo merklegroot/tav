@@ -2293,6 +2293,116 @@ internal static class AnsiConsoleRenderer
         }
     }
 
+    /// <summary>Draws the editor layer stack as cards with thumbnails. Dragging highlights the landing card.</summary>
+    public static void DrawEditorLayerPanel(Font font, Rectangle contentArea, Tav.EditorLayerPanel? panel)
+    {
+        if (panel is null || panel.Width <= 0 || panel.Height <= 0 || panel.Cards.Length == 0)
+            return;
+
+        MeasureGrid(font, contentArea, out float cellWidth, out float lineHeight);
+        if (cellWidth < 1f || lineHeight < 1f)
+            return;
+
+        float left = contentArea.X + panel.Column * cellWidth;
+        float top = contentArea.Y + panel.Row * lineHeight;
+        float width = panel.Width * cellWidth;
+        float height = panel.Height * lineHeight;
+        var frame = new Rectangle(left - 2f, top - 2f, width + 4f, height + 4f);
+        Raylib.DrawRectangleRec(frame, new Color((byte)28, (byte)28, (byte)28, (byte)255));
+        Raylib.DrawRectangleLinesEx(frame, 2f, new Color((byte)190, (byte)190, (byte)190, (byte)230));
+
+        int cardRows = Math.Max(1, panel.CardRows);
+        float cardHeight = cardRows * lineHeight;
+        int visible = Math.Max(1, panel.Height / cardRows);
+        int first = Math.Clamp(panel.Scroll, 0, Math.Max(0, panel.Cards.Length - 1));
+        int last = Math.Min(panel.Cards.Length, first + visible);
+        for (int index = first; index < last; index++)
+        {
+            float y = top + (index - first) * cardHeight;
+            DrawLayerCard(font, panel, index, left, y, width, cardHeight, lifted: false);
+        }
+
+        if (panel.DragFrom >= 0 && panel.DragFrom < panel.Cards.Length && panel.DragTo >= first && panel.DragTo < last)
+        {
+            float y = top + (panel.DragTo - first) * cardHeight;
+            var line = new Color((byte)214, (byte)170, (byte)60, (byte)255);
+            Raylib.DrawRectangleRec(new Rectangle(left + 2f, y + 1f, width - 4f, 3f), line);
+            DrawLayerCard(font, panel, panel.DragFrom, left + 8f, y + 4f, width - 10f, cardHeight - 4f, lifted: true);
+        }
+    }
+
+    private static void DrawLayerCard(
+        Font font,
+        Tav.EditorLayerPanel panel,
+        int index,
+        float left,
+        float top,
+        float width,
+        float height,
+        bool lifted)
+    {
+        Tav.LayerPanelCard card = panel.Cards[index];
+        bool active = index == panel.Active;
+        bool landing = panel.DragFrom >= 0 && index == panel.DragTo;
+        bool ghost = !lifted && index == panel.DragFrom;
+        var fill = active
+            ? new Color((byte)48, (byte)40, (byte)24, (byte)255)
+            : new Color((byte)36, (byte)36, (byte)36, (byte)255);
+        if (ghost)
+            fill = new Color((byte)24, (byte)24, (byte)24, (byte)255);
+
+        var rect = new Rectangle(left + 2f, top + 2f, width - 4f, height - 4f);
+        Raylib.DrawRectangleRec(rect, fill);
+        var border = landing || lifted || active
+            ? new Color((byte)214, (byte)170, (byte)60, (byte)255)
+            : new Color((byte)110, (byte)110, (byte)110, (byte)220);
+        Raylib.DrawRectangleLinesEx(rect, lifted || landing ? 2f : 1f, border);
+
+        string name = string.IsNullOrEmpty(card.Name) ? (index + 1).ToString() : card.Name;
+        float size = MathF.Min(12f, MathF.Max(9f, rect.Height - 8f));
+        Vector2 measured = Raylib.MeasureTextEx(font, name, size, 1f);
+        float nameWidth = MathF.Min(measured.X + 4f, rect.Width * 0.42f);
+        var thumb = new Rectangle(
+            rect.X + 3f,
+            rect.Y + 3f,
+            MathF.Max(8f, rect.Width - nameWidth - 8f),
+            MathF.Max(4f, rect.Height - 6f));
+        DrawLayerThumb(card, thumb, ghost ? (byte)90 : (byte)255);
+
+        var ink = active || landing
+            ? new Color((byte)214, (byte)170, (byte)60, ghost ? (byte)120 : (byte)255)
+            : new Color((byte)200, (byte)200, (byte)200, ghost ? (byte)120 : (byte)255);
+        Raylib.DrawTextEx(
+            font,
+            name,
+            new Vector2(rect.X + rect.Width - nameWidth, rect.Y + MathF.Max(1f, (rect.Height - measured.Y) * 0.5f)),
+            size,
+            1f,
+            ink);
+    }
+
+    private static void DrawLayerThumb(Tav.LayerPanelCard card, Rectangle thumb, byte alpha)
+    {
+        if (card.ThumbWidth <= 0 || card.ThumbHeight <= 0 || card.Pixels.Length < card.ThumbWidth * card.ThumbHeight)
+            return;
+
+        float px = thumb.Width / card.ThumbWidth;
+        float py = thumb.Height / card.ThumbHeight;
+        for (int y = 0; y < card.ThumbHeight; y++)
+        {
+            for (int x = 0; x < card.ThumbWidth; x++)
+            {
+                int rgb = card.Pixels[y * card.ThumbWidth + x];
+                if (rgb == 0)
+                    continue;
+
+                Raylib.DrawRectangleRec(
+                    new Rectangle(thumb.X + x * px, thumb.Y + y * py, MathF.Max(1f, px), MathF.Max(1f, py)),
+                    new Color((byte)((rgb >> 16) & 255), (byte)((rgb >> 8) & 255), (byte)(rgb & 255), alpha));
+            }
+        }
+    }
+
     /// <summary>Draws a border and cell grid around the ANSI editor canvas.</summary>
     public static void DrawEditorCanvasOverlay(Font font, Rectangle contentArea, Tav.EditorCanvasOverlay? canvas)
     {

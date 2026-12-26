@@ -255,6 +255,72 @@ public class AnsiPicture
         return rowAt;
     }
 
+    /// <summary>Moves one slice to <paramref name="to"/>. Returns the slice's new index.</summary>
+    public int MoveSlice(LayerAxis axis, int from, int to)
+    {
+        MatchLayerSizes(1, 1);
+        int count = SliceCount(axis);
+        from = Math.Clamp(from, 0, count - 1);
+        to = Math.Clamp(to, 0, count - 1);
+        if (from == to)
+            return from;
+
+        if (axis == LayerAxis.Z)
+        {
+            List<AnsiPicture> planes = SnapshotPlanes();
+            AnsiPicture plane = planes[from];
+            planes.RemoveAt(from);
+            planes.Insert(to, plane);
+            AdoptPlanes(planes);
+            return to;
+        }
+
+        if (axis == LayerAxis.X)
+        {
+            for (int z = 0; z < LayerCount; z++)
+            {
+                foreach (List<AnsiCell> row in LayerAt(z).Rows)
+                {
+                    AnsiCell cell = row[from];
+                    row.RemoveAt(from);
+                    row.Insert(to, cell);
+                }
+            }
+
+            if (CenterColumn >= 0)
+            {
+                int mark = (int)Math.Round(CenterColumn);
+                CenterColumn += MovedIndex(mark, from, to) - mark;
+            }
+
+            return to;
+        }
+
+        for (int z = 0; z < LayerCount; z++)
+        {
+            List<List<AnsiCell>> rows = LayerAt(z).Rows;
+            List<AnsiCell> row = rows[from];
+            rows.RemoveAt(from);
+            rows.Insert(to, row);
+        }
+
+        if (GroundRow >= 0)
+            GroundRow = MovedIndex(GroundRow, from, to);
+        return to;
+    }
+
+    private static int MovedIndex(int index, int from, int to)
+    {
+        if (index == from)
+            return to;
+        if (from < to && index > from && index <= to)
+            return index - 1;
+        if (from > to && index >= to && index < from)
+            return index + 1;
+
+        return index;
+    }
+
     /// <summary>Removes one slice. The last remaining slice on that axis stays.</summary>
     public bool TryDeleteSlice(LayerAxis axis, int index)
     {
