@@ -103,6 +103,16 @@ public class AnsiPicture
         return at;
     }
 
+    /// <summary>Copies one plane and inserts the copy just nearer. Returns the copy's index.</summary>
+    public int DuplicateLayer(int index)
+    {
+        int at = Math.Clamp(index, 0, LayerCount - 1);
+        List<AnsiPicture> planes = SnapshotPlanes();
+        planes.Insert(at + 1, PlaneClone(LayerAt(at)));
+        AdoptPlanes(planes);
+        return at + 1;
+    }
+
     /// <summary>Removes one plane. The last remaining plane stays.</summary>
     public bool TryDeleteLayer(int index)
     {
@@ -217,6 +227,20 @@ public class AnsiPicture
             for (int x = 0; x < slice.Width && x < plane.Width; x++)
                 CopyCell(slice.Rows[z][x], plane.Rows[destRow][x]);
         }
+    }
+
+    /// <summary>Copies one slice and inserts the copy just after it. Returns the copy's index.</summary>
+    public int DuplicateSlice(LayerAxis axis, int index)
+    {
+        MatchLayerSizes(1, 1);
+        int at = Math.Clamp(index, 0, SliceCount(axis) - 1);
+        if (axis == LayerAxis.Z)
+            return DuplicateLayer(at);
+
+        AnsiPicture slice = ExtractSlice(axis, at);
+        int inserted = InsertSlice(axis, at + 1);
+        WriteSlice(axis, inserted, slice);
+        return inserted;
     }
 
     /// <summary>Inserts a blank slice on <paramref name="axis"/>. Returns the new slice index.</summary>

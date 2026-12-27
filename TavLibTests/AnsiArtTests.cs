@@ -237,6 +237,30 @@ public class AnsiArtTests
     }
 
     [Fact]
+    public void Duplicate_slice_copies_the_current_plane_or_cut()
+    {
+        AnsiPicture picture = AnsiPicture.Parse(
+        [
+            "far",
+            AdventureLayout.RoomLayerMark,
+            AdventureLayout.RoomGroundMark + "near",
+        ]);
+        picture.MatchLayerSizes(4, 1);
+
+        Assert.Equal(2, picture.DuplicateSlice(LayerAxis.Z, 1));
+        Assert.Equal(3, picture.LayerCount);
+        Assert.Equal('n', picture.LayerAt(1).Rows[0][0].Glyph);
+        Assert.Equal('n', picture.LayerAt(2).Rows[0][0].Glyph);
+        picture.LayerAt(2).Rows[0][0].Glyph = 'x';
+        Assert.Equal('n', picture.LayerAt(1).Rows[0][0].Glyph);
+
+        Assert.Equal(1, picture.DuplicateSlice(LayerAxis.X, 0));
+        Assert.Equal('f', picture.LayerAt(0).Rows[0][0].Glyph);
+        Assert.Equal('f', picture.LayerAt(0).Rows[0][1].Glyph);
+        Assert.Equal('x', picture.Rows[0][1].Glyph);
+    }
+
+    [Fact]
     public void Blank_layers_survive_a_save()
     {
         AnsiPicture picture = AnsiPicture.Parse(["near"]);

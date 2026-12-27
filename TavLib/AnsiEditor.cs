@@ -27,6 +27,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
     private const string DelLabel = "del";
     private const int FillLeft = 52;
     private const string FillLabel = "fill";
+    private const int DupLeft = 58;
+    private const string DupLabel = "dup";
     private const int ChartTop = 3;
     private const int ChartGlyphLeft = 3;
     private const int ArrowRepeatDelayMs = 320;
@@ -500,6 +502,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
             return;
         }
 
+        if (IsDuplicateLayer(key))
+        {
+            DuplicateLayer(document, undo, redo, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
         if (key.Key == ConsoleKey.Tab)
         {
             sampled = null;
@@ -688,6 +696,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (!hit.Dragging && TryPickDel(hit.Column, hit.Row))
         {
             DeleteLayer(document, undo, redo, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
+        if (!hit.Dragging && TryPickDup(hit.Column, hit.Row))
+        {
+            DuplicateLayer(document, undo, redo, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
             return;
         }
 
@@ -1423,6 +1437,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         buffer.DrawText(DelLeft, CharRow + GlyphRows.Length - 1, terminal.Muted(DelLabel));
         string fill = stamp == FillStamp ? terminal.Accent(FillLabel) : terminal.Muted(FillLabel);
         buffer.DrawText(FillLeft, CharRow + GlyphRows.Length - 1, fill);
+        buffer.DrawText(DupLeft, CharRow + GlyphRows.Length - 1, terminal.Muted(DupLabel));
     }
 
     private static SelectionOverlay? VisibleSelection(AnsiSelection? selection, int scrollX, int scrollY)
@@ -2058,6 +2073,11 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         && column >= FillLeft
         && column < FillLeft + FillLabel.Length + 1;
 
+    private static bool TryPickDup(int column, int row) =>
+        row == CharRow + GlyphRows.Length - 1
+        && column >= DupLeft
+        && column < DupLeft + DupLabel.Length + 1;
+
     private void ChooseGlyph(char glyph, ref char? stamp)
     {
         _fillGlyph = glyph;
@@ -2074,8 +2094,8 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
 
     private string HelpText(AnsiPicture document) =>
         document.SliceCount(_axis) > 1
-            ? "}{ add  ^Del del  ]/[ slice  drag layers  v axis  Ctrl+Z/Y  Ctrl+S"
-            : "} add  v axis  Ctrl+S save";
+            ? "}{ add  ^D dup  ^Del del  ]/[ slice  drag  v axis  Ctrl+Z/Y  Ctrl+S"
+            : "} add  ^D dup  v axis  Ctrl+S save";
 
     private bool TryPickHelp(AnsiPicture document, int column, int row, out HelpAction action)
     {
@@ -2087,6 +2107,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (HitsHelp(help, column, "del") || HitsHelp(help, column, "^Del"))
         {
             action = HelpAction.Delete;
+            return true;
+        }
+
+        if (HitsHelp(help, column, "dup") || HitsHelp(help, column, "^D"))
+        {
+            action = HelpAction.Duplicate;
             return true;
         }
 
@@ -2168,6 +2194,12 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         if (action == HelpAction.Delete)
         {
             DeleteLayer(document, undo, redo, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
+            return;
+        }
+
+        if (action == HelpAction.Duplicate)
+        {
+            DuplicateLayer(document, undo, redo, ref layerIndex, ref cursorX, ref cursorY, ref dirty, ref status, clipState);
             return;
         }
 
@@ -2259,6 +2291,9 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         key.Modifiers.HasFlag(ConsoleModifiers.Control)
         && key.Key is ConsoleKey.Delete or ConsoleKey.Backspace;
 
+    private static bool IsDuplicateLayer(ConsoleKeyInfo key) =>
+        key.Modifiers.HasFlag(ConsoleModifiers.Control) && char.ToLowerInvariant(key.KeyChar) == 'd';
+
     private static bool TryLayerMove(ConsoleKeyInfo key, out int step)
     {
         step = 0;
@@ -2301,6 +2336,30 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         clipState.Selection = null;
         dirty = true;
         status = "Moved slice";
+    }
+
+    private void DuplicateLayer(
+        AnsiPicture document,
+        List<AnsiPicture> undo,
+        List<AnsiPicture> redo,
+        ref int layerIndex,
+        ref int cursorX,
+        ref int cursorY,
+        ref bool dirty,
+        ref string status,
+        EditorClipState clipState)
+    {
+        CommitView(document, layerIndex);
+        Remember(undo, redo, document);
+        layerIndex = document.DuplicateSlice(_axis, layerIndex);
+        _slice = layerIndex;
+        document.MatchLayerSizes(8, 4);
+        AnsiPicture picture = LoadView(document, layerIndex);
+        cursorX = Math.Clamp(cursorX, 0, picture.Width - 1);
+        cursorY = Math.Clamp(cursorY, 0, picture.Height - 1);
+        clipState.Selection = null;
+        dirty = true;
+        status = "Duplicated slice";
     }
 
     private void AddLayer(
@@ -2632,6 +2691,7 @@ public class AnsiEditor(ITerminal terminal, IConsoleWrapper console)
         AddDeeper,
         AddShallower,
         Delete,
+        Duplicate,
         Deeper,
         Shallower,
         Save,
