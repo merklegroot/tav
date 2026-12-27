@@ -113,10 +113,10 @@ internal static class AnsiConsoleRenderer
     private static bool _floorTiltReady;
     private static int _floorTiltFarLoc;
 
-    /// <summary>Yaw of a layered room picture, in radians. Mouse drag turns it.</summary>
+    /// <summary>Yaw of a room picture, in radians. Mouse drag turns it.</summary>
     private static float _pictureYaw;
 
-    /// <summary>Pitch of a layered room picture, in radians. Mouse drag turns it.</summary>
+    /// <summary>Pitch of a room picture, in radians. Mouse drag turns it.</summary>
     private static float _picturePitch;
 
     private static bool _pictureDragging;
@@ -722,8 +722,7 @@ internal static class AnsiConsoleRenderer
             BeginPictureScissor(clip);
             string[][] layers = picture.Layers.Length > 1 ? picture.Layers : [picture.Lines];
             float pictureCenterX = viewLeft + screenU * viewW + (float)picture.OffsetColumns * cellWidth;
-            bool orbit = picture.UprightInRoom
-                && (MathF.Abs(_pictureYaw) > 0.001f || MathF.Abs(_picturePitch) > 0.001f);
+            bool orbit = picture.UprightInRoom && PictureOrbitActive();
             float pivotY = originY + (groundRow + 1) * stepSettled * 0.5f;
             int[] layerOrder = new int[layers.Length];
             for (int i = 0; i < layerOrder.Length; i++)
@@ -894,6 +893,35 @@ internal static class AnsiConsoleRenderer
             float originY = settledY + (float)picture.OffsetRows * lineHeight;
             float titleTop = titleTopSettled + (float)picture.OffsetRows * lineHeight;
             float titleCenterX = viewLeft + 0.5f * viewW + (float)picture.OffsetColumns * cellWidth;
+            var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
+            byte alpha = (byte)Math.Clamp((int)MathF.Round((float)picture.Opacity * 255f), 0, 255);
+            if (alpha == 0)
+                return;
+
+            if (PictureOrbitActive())
+            {
+                DrawOrbitingFloorPicture(
+                    picture,
+                    font,
+                    fontSize,
+                    spacing,
+                    cellWidth,
+                    lineHeight,
+                    scale,
+                    originX,
+                    originY,
+                    centerCol,
+                    srcRows,
+                    viewLeft,
+                    viewTop,
+                    viewW,
+                    viewH,
+                    titleCenterX,
+                    titleTop,
+                    clip,
+                    alpha);
+                return;
+            }
 
             int sx = (int)MathF.Floor(viewLeft);
             int sy = (int)MathF.Floor(viewTop);
@@ -907,10 +935,6 @@ internal static class AnsiConsoleRenderer
             RenderTexture2D target = FloorPictureTarget(tw, th);
             caller.Restore();
             if (!Raylib.IsRenderTextureReady(target))
-                return;
-
-            byte alpha = (byte)Math.Clamp((int)MathF.Round((float)picture.Opacity * 255f), 0, 255);
-            if (alpha == 0)
                 return;
 
             FramebufferState previous = FramebufferState.Save();
@@ -932,7 +956,6 @@ internal static class AnsiConsoleRenderer
             previous.Restore();
 
             var dest = new Rectangle(sx, sy, sw, sh);
-            var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
             // Nested framebuffers keep the caller scissor, so tilt the picture before clipping the title.
             BlitFloorPicture(
                 target,
@@ -1856,7 +1879,10 @@ internal static class AnsiConsoleRenderer
         _pictureDragging = false;
     }
 
-    /// <summary>Drag turns an upright room picture. Other screens leave the orbit alone until the picture is gone.</summary>
+    private static bool PictureOrbitActive() =>
+        MathF.Abs(_pictureYaw) > 0.001f || MathF.Abs(_picturePitch) > 0.001f;
+
+    /// <summary>Drag turns a room picture, including a floor picture. Other screens leave the orbit alone until the picture is gone.</summary>
     private static void UpdatePictureOrbit(IReadOnlyList<Tav.ScaledPicture>? pictures)
     {
         bool orbitable = false;
@@ -1864,7 +1890,7 @@ internal static class AnsiConsoleRenderer
         {
             foreach (Tav.ScaledPicture picture in pictures)
             {
-                if (picture.UprightInRoom)
+                if (picture.UprightInRoom || picture.FloorInRoom)
                 {
                     orbitable = true;
                     break;
@@ -2019,6 +2045,227 @@ internal static class AnsiConsoleRenderer
                 PivotY = pivotY,
                 LayerZ = depthZ,
             });
+    }
+
+    /// <summary>Turn a floor picture from its tilted rest pose.</summary>
+    private static void DrawOrbitingFloorPicture(
+        Tav.ScaledPicture picture,
+        Font font,
+        float fontSize,
+        float spacing,
+        float cellWidth,
+        float lineHeight,
+        float scale,
+        float originX,
+        float originY,
+        float centerCol,
+        int srcRows,
+        float viewLeft,
+        float viewTop,
+        float viewW,
+        float viewH,
+        float titleCenterX,
+        float titleTop,
+        Rectangle clip,
+        byte alpha)
+    {
+        byte previousAlpha = _glyphAlpha;
+        _glyphAlpha = alpha;
+        BeginPictureScissor(clip);
+        string[][] layers = picture.Layers.Length > 1 ? picture.Layers : [picture.Lines];
+        float pictureCenterX = originX + centerCol * cellWidth * scale;
+        float step = lineHeight * scale;
+        float pivotY = originY + srcRows * step * 0.5f;
+        float layerDepth = MeasureGlyphWidth(font, "M", fontSize * scale, spacing);
+        int[] layerOrder = new int[layers.Length];
+        for (int i = 0; i < layerOrder.Length; i++)
+            layerOrder[i] = i;
+
+        Array.Sort(layerOrder, (a, b) =>
+        {
+            float za = ProjectFloorOrbitCorner(
+                pictureCenterX,
+                pivotY,
+                (layers.Length - 1 - a) * layerDepth,
+                new PictureCubeView
+                {
+                    Floor = true,
+                    Orbit = true,
+                    PivotX = pictureCenterX,
+                    PivotY = pivotY,
+                    LayerZ = 0f,
+                    ViewLeft = viewLeft,
+                    ViewTop = viewTop,
+                    ViewW = viewW,
+                    ViewH = viewH,
+                }).Z;
+            float zb = ProjectFloorOrbitCorner(
+                pictureCenterX,
+                pivotY,
+                (layers.Length - 1 - b) * layerDepth,
+                new PictureCubeView
+                {
+                    Floor = true,
+                    Orbit = true,
+                    PivotX = pictureCenterX,
+                    PivotY = pivotY,
+                    LayerZ = 0f,
+                    ViewLeft = viewLeft,
+                    ViewTop = viewTop,
+                    ViewW = viewW,
+                    ViewH = viewH,
+                }).Z;
+            return zb.CompareTo(za);
+        });
+
+        foreach (int layer in layerOrder)
+        {
+            string[] plane = layers[layer];
+            if (plane.Length == 0)
+                continue;
+
+            bool near = layer == layers.Length - 1;
+            int behind = layers.Length - 1 - layer;
+            float z = behind * layerDepth;
+            byte layerAlpha = _glyphAlpha;
+            if (!near)
+                _glyphAlpha = (byte)Math.Clamp((int)MathF.Round(layerAlpha * 0.96f), 0, 255);
+
+            DrawOrbitingFloorLayer(
+                font,
+                plane,
+                originX,
+                originY,
+                scale,
+                step,
+                fontSize,
+                spacing,
+                cellWidth,
+                viewLeft,
+                viewTop,
+                viewW,
+                viewH,
+                pictureCenterX,
+                pivotY,
+                z);
+            _glyphAlpha = layerAlpha;
+        }
+
+        DrawRoomPictureTitle(picture, font, fontSize, spacing, titleCenterX, titleTop, clip);
+        Raylib.EndScissorMode();
+        _glyphAlpha = previousAlpha;
+    }
+
+    /// <summary>Rasterize one floor plane, then draw it as a turned card on the tilted ground.</summary>
+    private static void DrawOrbitingFloorLayer(
+        Font font,
+        string[] plane,
+        float layerX,
+        float layerY,
+        float layerScale,
+        float layerStep,
+        float fontSize,
+        float spacing,
+        float cellWidth,
+        float viewLeft,
+        float viewTop,
+        float viewW,
+        float viewH,
+        float pivotX,
+        float pivotY,
+        float depthZ)
+    {
+        int layerCols = 1;
+        foreach (string line in plane)
+            layerCols = Math.Max(layerCols, VisibleAnsiText(line).Length);
+
+        float layerW = layerCols * cellWidth * layerScale;
+        float layerH = plane.Length * layerStep;
+        if (layerW < 1f || layerH < 1f || viewW < 1f || viewH < 1f)
+            return;
+
+        int raster = MapTiltRaster;
+        int tw = Math.Max(1, (int)MathF.Ceiling(viewW) * raster);
+        int th = Math.Max(1, (int)MathF.Ceiling(viewH) * raster);
+        FramebufferState caller = FramebufferState.Save();
+        Rlgl.DrawRenderBatchActive();
+        RenderTexture2D target = FloorPictureTarget(tw, th);
+        caller.Restore();
+        if (!Raylib.IsRenderTextureReady(target))
+            return;
+
+        FramebufferState previous = FramebufferState.Save();
+        Raylib.BeginTextureMode(target);
+        Raylib.ClearBackground(new Color((byte)0, (byte)0, (byte)0, (byte)0));
+        var texClip = new Rectangle(0, 0, tw, th);
+        DrawRoomPicturePlane(
+            font,
+            plane,
+            (layerX - viewLeft) * raster,
+            (layerY - viewTop) * raster,
+            fontSize * layerScale * raster,
+            spacing * layerScale * raster,
+            layerStep * raster,
+            texClip);
+
+        Raylib.EndTextureMode();
+        previous.Restore();
+
+        var view = new PictureCubeView
+        {
+            Floor = true,
+            Orbit = true,
+            PivotX = pivotX,
+            PivotY = pivotY,
+            LayerZ = depthZ,
+            ViewLeft = viewLeft,
+            ViewTop = viewTop,
+            ViewW = viewW,
+            ViewH = viewH,
+        };
+        Vector3 topLeft3 = ProjectFloorOrbitCorner(layerX, layerY, depthZ, view);
+        Vector3 topRight3 = ProjectFloorOrbitCorner(layerX + layerW, layerY, depthZ, view);
+        Vector3 bottomRight3 = ProjectFloorOrbitCorner(layerX + layerW, layerY + layerH, depthZ, view);
+        Vector3 bottomLeft3 = ProjectFloorOrbitCorner(layerX, layerY + layerH, depthZ, view);
+        var topLeft = new Vector2(topLeft3.X, topLeft3.Y);
+        var topRight = new Vector2(topRight3.X, topRight3.Y);
+        var bottomRight = new Vector2(bottomRight3.X, bottomRight3.Y);
+        var bottomLeft = new Vector2(bottomLeft3.X, bottomLeft3.Y);
+
+        float texW = Math.Max(1f, target.Texture.Width);
+        float texH = Math.Max(1f, target.Texture.Height);
+        float u0 = Math.Clamp((layerX - viewLeft) * raster / texW, 0f, 1f);
+        float u1 = Math.Clamp((layerX + layerW - viewLeft) * raster / texW, 0f, 1f);
+        float vTop = Math.Clamp((layerY - viewTop) * raster / texH, 0f, 1f);
+        float vBottom = Math.Clamp((layerY + layerH - viewTop) * raster / texH, 0f, 1f);
+        float tvTop = 1f - vTop;
+        float tvBottom = 1f - vBottom;
+
+        Raylib.SetTextureFilter(target.Texture, TextureFilter.TEXTURE_FILTER_BILINEAR);
+        DrawTexturedQuad(
+            target.Texture,
+            topLeft,
+            topRight,
+            bottomRight,
+            bottomLeft,
+            u0,
+            u1,
+            tvTop,
+            tvBottom,
+            _glyphAlpha);
+        Raylib.SetTextureFilter(target.Texture, TextureFilter.TEXTURE_FILTER_POINT);
+
+        var clip = new Rectangle(viewLeft, viewTop, viewW, viewH);
+        DrawPictureCubes3D(
+            font,
+            plane,
+            layerX,
+            layerY,
+            fontSize * layerScale,
+            spacing * layerScale,
+            layerStep,
+            clip,
+            view);
     }
 
     /// <summary>Turn a rest-pose point around the picture pivot. Rest yaw and pitch leave the point still.</summary>
@@ -2801,12 +3048,11 @@ internal static class AnsiConsoleRenderer
                     float depth = -(y + step);
                     if (view.Orbit)
                     {
-                        depth = -ProjectOrbitPoint3(
+                        depth = -ProjectCubeCorner(
                             x + glyphW * 0.5f,
                             y + step * 0.5f,
                             view.LayerZ + glyphW * 0.5f,
-                            view.PivotX,
-                            view.PivotY).Z;
+                            view).Z;
                     }
 
                     extruded.Add(new ExtrudedPictureGlyph
@@ -3054,7 +3300,7 @@ internal static class AnsiConsoleRenderer
                     clip,
                     view);
 
-                if (view.Floor)
+                if (view.Floor && !view.Orbit)
                 {
                     DrawExtrudedQuad(
                         px, py, back,
@@ -3262,6 +3508,9 @@ internal static class AnsiConsoleRenderer
 
     private static Vector3 ProjectCubeCorner(float x, float y, float z, PictureCubeView view)
     {
+        if (view.Floor && view.Orbit)
+            return ProjectFloorOrbitCorner(x, y, z, view);
+
         if (view.Floor)
             return ProjectFloorCubeCorner(x, y, z, view);
 
@@ -3285,6 +3534,34 @@ internal static class AnsiConsoleRenderer
         float screenY = view.ViewTop + screenV * view.ViewH;
         float height = (z - view.LayerZ) * persp;
         return new Vector3(screenX, screenY - height, height);
+    }
+
+    /// <summary>Turn a floor picture in its own space, then lay the result on the tilted ground.</summary>
+    private static Vector3 ProjectFloorOrbitCorner(float x, float y, float z, PictureCubeView view)
+    {
+        if (view.ViewW < 1f || view.ViewH < 1f)
+            return new Vector3(x, y, z);
+
+        float localX = x - view.PivotX;
+        float localZ = view.PivotY - y;
+        float localY = z - view.LayerZ;
+        float cosY = MathF.Cos(_pictureYaw);
+        float sinY = MathF.Sin(_pictureYaw);
+        float x1 = localX * cosY + localZ * sinY;
+        float z1 = -localX * sinY + localZ * cosY;
+        float cosP = MathF.Cos(_picturePitch);
+        float sinP = MathF.Sin(_picturePitch);
+        float y2 = localY * cosP - z1 * sinP;
+        float z2 = localY * sinP + z1 * cosP;
+        float pictureX = view.PivotX + x1;
+        float pictureY = view.PivotY - z2;
+        float srcU = (pictureX - view.ViewLeft) / view.ViewW;
+        float srcV = (pictureY - view.ViewTop) / view.ViewH;
+        MapTiltPoint(srcU, srcV, out float screenU, out float screenV, out float persp);
+        float screenX = view.ViewLeft + screenU * view.ViewW;
+        float screenY = view.ViewTop + screenV * view.ViewH;
+        float height = y2 * persp;
+        return new Vector3(screenX, screenY - height, z2);
     }
 
     private static Vector3 ProjectOrbitPoint3(float x, float y, float z, float pivotX, float pivotY)
