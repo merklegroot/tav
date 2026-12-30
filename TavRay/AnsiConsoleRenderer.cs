@@ -122,6 +122,11 @@ internal static class AnsiConsoleRenderer
     private static bool _pictureDragging;
     private static Vector2 _pictureDragLast;
     private static bool _pictureOrbitHeld;
+    private static string _pictureSettledRoomId = "";
+    private static bool _pictureTraveling;
+    private static float _pictureSavedYaw;
+    private static float _pictureSavedPitch;
+    private static bool _pictureOrbitPushed;
 
     /// <summary>Camera distance used when a layered picture is turned.</summary>
     private const float PictureOrbitFocal = 520f;
@@ -590,7 +595,9 @@ internal static class AnsiConsoleRenderer
                 if (picture.Lines.Length == 0 || picture.CellWidth < 1 || picture.CellHeight < 1)
                     continue;
 
+                PushPictureOrbit(picture);
                 DrawUprightRoomPicture(picture);
+                PopPictureOrbit();
             }
 
             ViewCamera.Current?.End();
@@ -1885,19 +1892,27 @@ internal static class AnsiConsoleRenderer
     /// <summary>Drag turns a room picture, including a floor picture. Other screens leave the orbit alone until the picture is gone.</summary>
     private static void UpdatePictureOrbit(IReadOnlyList<Tav.ScaledPicture>? pictures)
     {
-        bool orbitable = false;
-        if (pictures is not null)
+        _pictureTraveling = RoomPicturesTraveling(pictures);
+        if (!_pictureTraveling)
         {
-            foreach (Tav.ScaledPicture picture in pictures)
+            string settledId = SettledRoomPictureId(pictures);
+            if (settledId != _pictureSettledRoomId)
             {
-                if (picture.UprightInRoom || picture.FloorInRoom)
+                _pictureSettledRoomId = settledId;
+                if (!_pictureOrbitHeld)
                 {
-                    orbitable = true;
-                    break;
+                    _pictureYaw = 0f;
+                    _picturePitch = 0f;
                 }
+
+                _pictureDragging = false;
+                ViewCamera.Current?.ResetView();
             }
         }
+        else
+            _pictureDragging = false;
 
+        bool orbitable = _pictureTraveling || _pictureSettledRoomId.Length > 0;
         if (!orbitable)
         {
             if (!_pictureOrbitHeld)
@@ -1910,7 +1925,7 @@ internal static class AnsiConsoleRenderer
             return;
         }
 
-        if (_pictureOrbitHeld || !Raylib.IsWindowReady())
+        if (_pictureTraveling || _pictureOrbitHeld || !Raylib.IsWindowReady())
             return;
 
         bool down = Raylib.IsMouseButtonDown(MouseButton.MOUSE_BUTTON_LEFT);
@@ -1936,6 +1951,75 @@ internal static class AnsiConsoleRenderer
         _pictureDragLast = mouse;
         _pictureYaw = WrapPictureYaw(_pictureYaw + dx * 0.008f);
         _picturePitch = Math.Clamp(_picturePitch + dy * 0.006f, -PictureOrbitPitchLimit, PictureOrbitPitchLimit);
+    }
+
+    /// <summary>The leaving room keeps its turn until the walk or stair fade is finished.</summary>
+    private static bool RoomPicturesTraveling(IReadOnlyList<Tav.ScaledPicture>? pictures)
+    {
+        if (pictures is null)
+            return false;
+
+        int roomPictures = 0;
+        foreach (Tav.ScaledPicture picture in pictures)
+        {
+            if (!picture.UprightInRoom && !picture.FloorInRoom)
+                continue;
+
+            roomPictures++;
+            if (Math.Abs(picture.OffsetColumns) > 0.001
+                || Math.Abs(picture.OffsetRows) > 0.001
+                || picture.Opacity < 0.999)
+                return true;
+        }
+
+        return roomPictures > 1;
+    }
+
+    private static string SettledRoomPictureId(IReadOnlyList<Tav.ScaledPicture>? pictures)
+    {
+        if (pictures is null)
+            return "";
+
+        foreach (Tav.ScaledPicture picture in pictures)
+        {
+            if (!picture.UprightInRoom && !picture.FloorInRoom)
+                continue;
+
+            if (picture.RoomId.Length > 0)
+                return picture.RoomId;
+            if (picture.Title.Length > 0)
+                return picture.Title;
+            return "room";
+        }
+
+        return "";
+    }
+
+    /// <summary>Draw the arriving room at rest. The room being left keeps the turn it had.</summary>
+    private static void PushPictureOrbit(Tav.ScaledPicture picture)
+    {
+        _pictureSavedYaw = _pictureYaw;
+        _pictureSavedPitch = _picturePitch;
+        _pictureOrbitPushed = true;
+        if (!_pictureTraveling)
+            return;
+
+        string id = picture.RoomId.Length > 0 ? picture.RoomId : picture.Title;
+        if (id == _pictureSettledRoomId)
+            return;
+
+        _pictureYaw = 0f;
+        _picturePitch = 0f;
+    }
+
+    private static void PopPictureOrbit()
+    {
+        if (!_pictureOrbitPushed)
+            return;
+
+        _pictureYaw = _pictureSavedYaw;
+        _picturePitch = _pictureSavedPitch;
+        _pictureOrbitPushed = false;
     }
 
     private static float WrapPictureYaw(float yaw)

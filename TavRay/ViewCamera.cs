@@ -65,11 +65,17 @@ public class ViewCamera
         if (ctrl && (Raylib.IsKeyPressed(KeyboardKey.KEY_MINUS) || Raylib.IsKeyPressed(KeyboardKey.KEY_KP_SUBTRACT)))
             ZoomTowardCenter(1f / WheelStep);
         if (ctrl && Raylib.IsKeyPressed(KeyboardKey.KEY_ZERO))
-            Reset();
+            ResetView();
 
         UpdatePan();
         if (!Active)
-            Reset();
+            ResetView();
+    }
+
+    /// <summary>Return the picture to the settled zoom and pan.</summary>
+    public void ResetView()
+    {
+        Reset();
     }
 
     public void Begin()

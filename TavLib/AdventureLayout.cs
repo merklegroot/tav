@@ -2001,6 +2001,7 @@ public static class AdventureLayout
             CenterColumn = RoomImages.SharedCenterColumn(artLayers, sourceColumns),
             UprightInRoom = true,
             FloorInRoom = RoomImages.SharedFloor(artLayers),
+            RoomId = room.Id,
             Title = string.Join('\n', titleLines),
             OffsetColumns = offsetColumns,
             OffsetRows = offsetRows,
@@ -2073,6 +2074,9 @@ public class ScaledPicture
 
     /// <summary>Lie the picture on the tilted ground. False stands it as a facade.</summary>
     public bool FloorInRoom { get; init; }
+
+    /// <summary>Room this picture belongs to. Empty for portraits and other pictures.</summary>
+    public string RoomId { get; init; } = "";
 
     /// <summary>Room name drawn with a room picture. Empty for other pictures.</summary>
     public string Title { get; init; } = "";

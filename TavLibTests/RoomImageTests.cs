@@ -359,6 +359,7 @@ public class RoomImageTests
 
         Assert.NotNull(picture);
         Assert.True(picture.UprightInRoom);
+        Assert.Equal("castle_entrance", picture.RoomId);
         Assert.Equal(AdventureLayout.MainRoomOuterWidth, picture.CellWidth);
         Assert.Equal(AdventureLayout.MainViewRoomViewportRows, picture.CellHeight);
         Assert.All(picture.Lines, line => Assert.StartsWith(AdventureLayout.TitleArtMark, line, StringComparison.Ordinal));
